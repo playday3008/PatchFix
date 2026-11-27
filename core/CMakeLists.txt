@@ -48,7 +48,7 @@ set_target_properties(PatchFix.Core PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
-target_precompile_headers(PatchFix.Core PUBLIC
+target_precompile_headers(PatchFix.Core PRIVATE
     <Windows.h>
     <mini/ini.h>
     <spdlog/spdlog.h>

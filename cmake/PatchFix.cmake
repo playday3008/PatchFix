@@ -33,9 +33,12 @@ function(patchfix_add_game)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
     add_library(${target} SHARED ${sources})
     target_link_libraries(${target} PRIVATE PatchFix.Core)
+    target_precompile_headers(${target} REUSE_FROM PatchFix.Core)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${generated_dir}")
     set_target_properties(${target} PROPERTIES
         OUTPUT_NAME "${PATCHFIX_OUTPUT_NAME}"
+        # Unused, and a per-target define would block reusing core's precompiled header.
+        DEFINE_SYMBOL ""
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON
         CXX_EXTENSIONS OFF
