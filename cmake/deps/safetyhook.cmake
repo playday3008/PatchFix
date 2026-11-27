@@ -3,7 +3,7 @@ include(FetchContent)
 
 FetchContent_Declare(safetyhook
     GIT_REPOSITORY https://github.com/cursey/safetyhook.git
-    GIT_TAG        755a4a08aa7d0d7143331dc854235ebc2d1570f9 # main
+    GIT_TAG        f44cc070a8340f2f26649553c49533475417304d # main
     GIT_PROGRESS   TRUE
     EXCLUDE_FROM_ALL
     PATCH_COMMAND  git reset --hard HEAD
