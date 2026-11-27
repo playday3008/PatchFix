@@ -3,7 +3,7 @@ include(FetchContent)
 
 FetchContent_Declare(mINI
     GIT_REPOSITORY https://github.com/metayeti/mINI.git
-    GIT_TAG        0.9.18
+    GIT_TAG        0.9.20
     GIT_SHALLOW    TRUE
     GIT_PROGRESS   TRUE
     EXCLUDE_FROM_ALL
