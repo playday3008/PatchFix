@@ -67,6 +67,8 @@ namespace {
                 if (aligned >= region_hi) {
                     continue;
                 }
+                // VirtualFree in the destructor needs the pointee non-const.
+                // NOLINTNEXTLINE(misc-const-correctness)
                 if (void *r = VirtualAlloc(reinterpret_cast<void *>(aligned),
                                            region_hi - aligned,
                                            MEM_RESERVE,
@@ -129,7 +131,7 @@ TEST_CASE("mid hook on a RIP-relative instruction installs after near memory is 
     REQUIRE_FALSE(fresh);
     REQUIRE(fresh.error() == safetyhook::Allocator::Error::NO_MEMORY_IN_RANGE);
 
-    auto hook = safetyhook::MidHook::create(target, [](safetyhook::Context &) {});
+    auto hook = safetyhook::MidHook::create(target, [](safetyhook::Context &) -> void {});
 
     REQUIRE(hook);
     CHECK(target[0] == 0xE9);

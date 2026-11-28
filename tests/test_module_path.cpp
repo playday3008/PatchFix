@@ -1,4 +1,5 @@
 #include <clocale>
+#include <cstddef>
 
 #include <filesystem>
 #include <string>
@@ -30,6 +31,13 @@ namespace {
         }
     };
 
+    auto copy_self_to(std::filesystem::path target) -> std::filesystem::path {
+        std::filesystem::copy_file(win32::module::path(nullptr),
+                                   target,
+                                   std::filesystem::copy_options::overwrite_existing);
+        return target;
+    }
+
     // Copies this test executable into `dir` and maps it as a module, so
     // GetModuleFileNameW reports a path inside `dir`. The copy's imports are
     // not resolved and its entry point does not run.
@@ -40,13 +48,8 @@ namespace {
 
         explicit ModuleCopy(const std::filesystem::path &dir)
             : guard(dir),
-              path(dir / L"copy.exe") {
-            const auto self = win32::module::path(nullptr);
-            std::filesystem::copy_file(self,
-                                       path,
-                                       std::filesystem::copy_options::overwrite_existing);
-            module = LoadLibraryExW(path.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
-        }
+              path(copy_self_to(dir / L"copy.exe")),
+              module(LoadLibraryExW(path.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES)) {}
 
         ModuleCopy(const ModuleCopy &)                     = delete;
         ModuleCopy(ModuleCopy &&)                          = delete;
@@ -98,7 +101,7 @@ TEST_CASE("module::path returns a path longer than MAX_PATH whole", "[win32][pat
     auto dir = std::filesystem::path(L"\\\\?\\" + std::filesystem::temp_directory_path().native()) /
                (L"PatchFix long " + std::to_wstring(GetCurrentProcessId()));
     const auto root = dir;
-    while (dir.native().size() < 2 * MAX_PATH) {
+    while (dir.native().size() < 2 * std::size_t {MAX_PATH}) {
         dir /= std::wstring(60, L'd');
     }
 
