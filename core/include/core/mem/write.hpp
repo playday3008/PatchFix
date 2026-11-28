@@ -27,9 +27,11 @@ namespace mem {
         return *reinterpret_cast<const T *>(addr);
     }
 
-    /// Overwrites `count` bytes at `addr` with single-byte NOPs.
+    /// Overwrites `count` bytes at `addr` with NOPs. On ARM64 `addr` and `count`
+    /// must be multiples of the 4-byte instruction size.
     [[nodiscard]] auto nop(std::uintptr_t addr, std::size_t count) -> bool;
 
     /// Writes a return at `addr`, popping `pop` bytes of arguments when non-zero.
+    /// ARM64 has no such return, so there `pop` must be zero.
     [[nodiscard]] auto ret(std::uintptr_t addr, std::uint16_t pop = 0) -> bool;
 } // namespace mem

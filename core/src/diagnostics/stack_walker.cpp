@@ -29,10 +29,16 @@ namespace diagnostics {
         X(StackWalk64)              \
         X(SymFunctionTableAccess64) \
         X(SymGetModuleBase64)
-#else
+#elifdef PATCHFIX_ARCH_X64
 #    define DBGHELP_EXPORTS(X) \
         X(SymInitialize)       \
         X(SymFromAddr)
+#elifdef PATCHFIX_ARCH_ARM64
+#    define DBGHELP_EXPORTS(X) \
+        X(SymInitialize)       \
+        X(SymFromAddr)
+#else
+#    error Unsupported architecture
 #endif
 
         struct DbgHelp {
@@ -68,11 +74,27 @@ namespace diagnostics {
 #undef DBGHELP_EXPORTS
     } // namespace
 
-#ifndef PATCHFIX_ARCH_X86
+#ifdef PATCHFIX_ARCH_X86
+    // StackWalk64 unwinds x86 frames itself and needs no helpers.
+#elif defined(PATCHFIX_ARCH_X64) || defined(PATCHFIX_ARCH_ARM64)
     namespace {
-        // Returns from a leaf frame by hand. The stack bounds check keeps a
-        // corrupt rsp from faulting again inside the crash handler.
+        // The program counter the unwinder reads and advances.
+        auto pc(CONTEXT &ctx) -> DWORD64 & {
+#    ifdef PATCHFIX_ARCH_X64
+            return ctx.Rip;
+#    elifdef PATCHFIX_ARCH_ARM64
+            return ctx.Pc;
+#    else
+#        error Unsupported architecture
+#    endif
+        }
+
+        // Returns from a leaf frame by hand, using where its call left the
+        // return address.
         auto pop_leaf_return(CONTEXT &ctx) -> bool {
+#    ifdef PATCHFIX_ARCH_X64
+            // On top of the stack. The bounds check keeps a corrupt rsp from
+            // faulting again inside the crash handler.
             ULONG_PTR low  = 0;
             ULONG_PTR high = 0;
             GetCurrentThreadStackLimits(&low, &high);
@@ -82,8 +104,20 @@ namespace diagnostics {
             ctx.Rip = *reinterpret_cast<const DWORD64 *>(ctx.Rsp);
             ctx.Rsp += sizeof(DWORD64);
             return true;
+#    elifdef PATCHFIX_ARCH_ARM64
+            // In lr: a leaf never saves it, so it still holds the return address.
+            if (ctx.Lr == 0) {
+                return false;
+            }
+            ctx.Pc = ctx.Lr;
+            return true;
+#    else
+#        error Unsupported architecture
+#    endif
         }
     } // namespace
+#else
+#    error Unsupported architecture
 #endif
 
     auto capture_stack(const CONTEXT *ctx, std::span<StackFrame> buf) -> std::span<StackFrame> {
@@ -130,29 +164,30 @@ namespace diagnostics {
             out->address = static_cast<std::uintptr_t>(frame.AddrPC.Offset);
             ++out;
         }
-#else
+#elif defined(PATCHFIX_ARCH_X64) || defined(PATCHFIX_ARCH_ARM64)
         for (bool first = true; out != buf.end(); first = false) {
-            if (local_ctx.Rip == 0) {
+            const auto ip = pc(local_ctx);
+            if (ip == 0) {
                 break;
             }
 
-            out->address = local_ctx.Rip;
+            out->address = ip;
             ++out;
 
             DWORD64 image_base = 0;
-            auto   *fn_entry   = RtlLookupFunctionEntry(local_ctx.Rip, &image_base, nullptr);
+            auto   *fn_entry   = RtlLookupFunctionEntry(ip, &image_base, nullptr);
             if (fn_entry == nullptr) {
-                // Either a leaf function, which has not touched rsp, so its
-                // return address is on top of the stack; or code with no unwind
-                // data at all (packed sections, hook stubs, generated code).
-                // Only the faulting frame can be a leaf, and only a return
+                // Either a leaf function, which saves nothing, so its return
+                // address is still where the call left it; or code with no
+                // unwind data at all (packed sections, hook stubs, generated
+                // code). Only the faulting frame can be a leaf, and only a return
                 // address that lands in unwindable code is trusted, so the
                 // latter ends the walk instead of adding made-up frames.
                 if (!first || !pop_leaf_return(local_ctx)) {
                     break;
                 }
                 DWORD64 caller_base = 0;
-                if (RtlLookupFunctionEntry(local_ctx.Rip, &caller_base, nullptr) == nullptr) {
+                if (RtlLookupFunctionEntry(pc(local_ctx), &caller_base, nullptr) == nullptr) {
                     break;
                 }
                 continue;
@@ -162,13 +197,15 @@ namespace diagnostics {
             ULONG64     establisher_frame = 0;
             RtlVirtualUnwind(UNW_FLAG_NHANDLER,
                              image_base,
-                             local_ctx.Rip,
+                             ip,
                              fn_entry,
                              &local_ctx,
                              const_cast<void **>(&handler_data),
                              &establisher_frame,
                              nullptr);
         }
+#else
+#    error Unsupported architecture
 #endif
         return buf.first(static_cast<std::size_t>(out - buf.begin()));
     }

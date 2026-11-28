@@ -16,17 +16,26 @@
 
 #include "core/logger.hpp"
 
+#include "core/arch.hpp"
 #include "core/mem/write.hpp"
 #include "core/win32/module.hpp"
 #include "core/win32/pe.hpp"
 
 namespace vmp::debug_breakin {
     namespace {
+#if defined(PATCHFIX_ARCH_X86) || defined(PATCHFIX_ARCH_X64)
         // VMProtect's hook installer always overwrites exactly five bytes with
         // a jmp rel32, however many instruction bytes it relocated into its
         // trampoline first, so five is the full extent of the patch. Comparing
         // further risks calling a legitimate difference a patch.
         constexpr std::size_t k_prologue_bytes = 5;
+#elifdef PATCHFIX_ARCH_ARM64
+        // No VMProtect patch of this function is known on ARM64, so there is
+        // nothing to compare against.
+        constexpr std::size_t k_prologue_bytes = 0;
+#else
+#    error Unsupported architecture
+#endif
 
         auto read_file(const std::filesystem::path &path) -> std::vector<std::uint8_t> {
             std::ifstream file(path, std::ios::binary);
@@ -53,6 +62,9 @@ namespace vmp::debug_breakin {
     }
 
     auto restore() -> State {
+        if constexpr (k_prologue_bytes == 0) {
+            return State::unavailable;
+        }
         auto *ntdll = GetModuleHandleW(L"ntdll.dll");
         if (ntdll == nullptr) {
             return State::unavailable;
