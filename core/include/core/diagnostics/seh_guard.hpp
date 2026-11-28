@@ -13,9 +13,6 @@
 
 #include "core/diagnostics/crash_report.hpp"
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wlanguage-extension-token"
-
 namespace diagnostics {
     // A hook callback is default-constructed and called inside __try, which
     // cannot unwind a destructor; its name labels the crash report and log.
@@ -25,6 +22,9 @@ namespace diagnostics {
                                { F::name } -> std::convertible_to<std::string_view>;
                                f(regs);
                            };
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wlanguage-extension-token"
 
     template<HookCallback Functor>
     void guarded_callback(safetyhook::Context &regs) {
@@ -40,8 +40,8 @@ namespace diagnostics {
         }
     }
 
+#pragma clang diagnostic pop
+
     auto guarded_install(bool (*fn)(const void *), const void *addrs, std::string_view hook_name)
         -> bool;
 } // namespace diagnostics
-
-#pragma clang diagnostic pop

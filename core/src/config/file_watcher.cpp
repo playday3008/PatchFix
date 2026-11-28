@@ -22,9 +22,6 @@
 #include "core/win32/unique_handle.hpp"
 #include "core/win32/utf8.hpp"
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
-
 namespace config {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
@@ -128,6 +125,8 @@ namespace config {
         // record is bounds-checked against what ReadDirectoryChangesW actually wrote.
         std::size_t offset = 0;
         while (offset + sizeof(FILE_NOTIFY_INFORMATION) <= records.size()) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
 #ifdef START_LIFETIME_AS_AVAILABLE
             const auto *info = std::start_lifetime_as<const FILE_NOTIFY_INFORMATION>(
                 records.subspan(offset).data());
@@ -135,6 +134,7 @@ namespace config {
             const auto *info =
                 reinterpret_cast<const FILE_NOTIFY_INFORMATION *>(records.subspan(offset).data());
 #endif
+#pragma clang diagnostic pop
 
             const std::size_t name_end =
                 offsetof(FILE_NOTIFY_INFORMATION, FileName) + info->FileNameLength;
@@ -166,5 +166,3 @@ namespace config {
     }
 
 } // namespace config
-
-#pragma clang diagnostic pop

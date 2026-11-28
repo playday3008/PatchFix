@@ -9,9 +9,6 @@
 
 #include "core/diagnostics/stack_walker.hpp"
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wlanguage-extension-token"
-
 namespace {
     // Walks from a faulting CONTEXT, as the crash handler does. The filter runs
     // before unwinding, so the raising frames are still on the stack.
@@ -23,12 +20,15 @@ namespace {
         return EXCEPTION_EXECUTE_HANDLER;
     }
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wlanguage-extension-token"
     [[gnu::noinline]] void raise_and_capture() {
         __try {
             RaiseException(0xE0000001, 0, 0, nullptr);
         } __except (filter(GetExceptionInformation())) {
         }
     }
+#pragma clang diagnostic pop
 
     // Two more real frames between the raise and the test body.
     volatile int g_sink = 0;
@@ -50,8 +50,6 @@ namespace {
         return g_captured;
     }
 } // namespace
-
-#pragma clang diagnostic pop
 
 TEST_CASE("capture_stack walks past the faulting frame", "[stack_walker]") {
     std::array<diagnostics::StackFrame, diagnostics::k_max_frames> buf {};

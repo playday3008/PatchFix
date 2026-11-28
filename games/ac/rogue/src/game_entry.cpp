@@ -10,15 +10,15 @@
 #include "games/entry.hpp"
 #include "games/run.hpp"
 
+namespace games {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wlanguage-extension-token"
-
-void games::init(HMODULE hModule, const std::stop_token &stop) {
-    __try {
-        games::run<games::ac::Rogue>(hModule, stop, games::ac::rogue::registry());
-    } __except (diagnostics::fault_filter(GetExceptionInformation(), "games::init")) {
-        logger::get()->critical("Fatal exception during init — plugin disabled");
+    void init(HMODULE hModule, const std::stop_token &stop) {
+        __try {
+            games::run<games::ac::Rogue>(hModule, stop, games::ac::rogue::registry());
+        } __except (diagnostics::fault_filter(GetExceptionInformation(), "games::init")) {
+            logger::get()->critical("Fatal exception during init — plugin disabled");
+        }
     }
-}
-
 #pragma clang diagnostic pop
+} // namespace games
