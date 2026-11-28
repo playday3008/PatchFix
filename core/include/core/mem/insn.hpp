@@ -8,6 +8,9 @@
 #include <utility>
 
 namespace mem::insn {
+    inline constexpr std::uint8_t op_nop         = 0x90;
+    inline constexpr std::uint8_t op_ret         = 0xC3;
+    inline constexpr std::uint8_t op_retn        = 0xC2;
     inline constexpr std::uint8_t op_call_rel32  = 0xE8;
     inline constexpr std::uint8_t op_jmp_rel32   = 0xE9;
     inline constexpr std::uint8_t op_indirect    = 0xFF;

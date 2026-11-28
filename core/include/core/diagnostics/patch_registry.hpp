@@ -10,29 +10,29 @@
 #include <vector>
 
 namespace diagnostics::patch_registry {
-    enum class PatchType : std::uint8_t { mid_hook, byte_write };
+    enum class Type : std::uint8_t { mid_hook, byte_write };
 
-    struct PatchEntry {
+    struct Entry {
         std::uintptr_t               base {};
         std::size_t                  size {};
         std::array<std::uint8_t, 64> original_bytes {};
         std::uint8_t                 original_size {};
         std::string_view             hook_name;
-        PatchType                    type {};
+        Type                         type {};
     };
 
-    void register_patch(std::uintptr_t                base,
-                        std::size_t                   size,
-                        std::span<const std::uint8_t> original,
-                        std::string_view              hook_name,
-                        PatchType                     type);
+    void add(std::uintptr_t                base,
+             std::size_t                   size,
+             std::span<const std::uint8_t> original,
+             std::string_view              hook_name,
+             Type                          type);
 
     // Returned by value: a pointer into the backing vector outlives the lock that
-    // guards it, and a concurrent register_patch can reallocate and invalidate it
+    // guards it, and a concurrent add() can reallocate and invalidate it
     // while the crash path is still reading through it.
-    auto find_patch(std::uintptr_t addr) -> std::optional<PatchEntry>;
+    auto find(std::uintptr_t addr) -> std::optional<Entry>;
 
-    auto find_nearby(std::uintptr_t addr, std::size_t threshold = 64) -> std::optional<PatchEntry>;
+    auto find_nearby(std::uintptr_t addr, std::size_t threshold = 64) -> std::optional<Entry>;
 
-    auto all_patches() -> std::vector<PatchEntry>;
+    auto all() -> std::vector<Entry>;
 } // namespace diagnostics::patch_registry

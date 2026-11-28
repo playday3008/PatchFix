@@ -1,17 +1,19 @@
 #include "core/diagnostics/stack_walker.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 #include <algorithm>
+#include <array>
 #include <mutex>
+#include <span>
 #include <string>
 
 #include <Windows.h>
 #include <DbgHelp.h>
 
-#include "core/win32/pe.hpp"
-#include "core/win32/string.hpp"
+#include "core/win32/module.hpp"
 
 namespace diagnostics {
     namespace {
@@ -143,10 +145,6 @@ namespace diagnostics {
         return buf.first(static_cast<std::size_t>(out - buf.begin()));
     }
 
-    auto module_file_name(HMODULE module) -> std::string {
-        return win32::path_to_utf8(win32::get_module_path(module).filename());
-    }
-
     void resolve_modules(std::span<StackFrame> frames) {
         for (auto &frame : frames) {
             HMODULE hModule = nullptr;
@@ -159,7 +157,7 @@ namespace diagnostics {
             frame.module_base   = reinterpret_cast<std::uintptr_t>(hModule);
             frame.module_offset = frame.address - frame.module_base;
 
-            frame.module_name = module_file_name(hModule);
+            frame.module_name = win32::module::file_name(hModule);
         }
     }
 
@@ -178,7 +176,7 @@ namespace diagnostics {
         symbol->MaxNameLen   = k_max_sym_len - 1;
 
         // DbgHelp requires caller-side serialization. This is reachable from the
-        // per-hook callback filter, which runs on whatever game thread faulted, so
+        // fault filter of a hook callback, which runs on whatever game thread faulted, so
         // two threads can arrive here at once. try_lock rather than lock: a thread
         // already in DbgHelp may be the one that is stuck, and a crash report
         // without symbols beats a crash reporter that hangs.

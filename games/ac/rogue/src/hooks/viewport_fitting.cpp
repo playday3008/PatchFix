@@ -4,7 +4,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -105,40 +105,40 @@ namespace hooks {
 
     void HookTraits<games::ac::rogue::ViewportFittingHook>::on_reload(const Config &cfg) {
         float ar = cfg.aspect_ratio.get();
-        log::get()->trace("ViewportFittingHook: on_reload aspect_ratio={}", ar);
+        logger::get()->trace("ViewportFittingHook: on_reload aspect_ratio={}", ar);
         if (ar > 0.0F) {
             current_aspect().store(ar, std::memory_order_relaxed);
         }
     }
 
     auto HookTraits<games::ac::rogue::ViewportFittingHook>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("ViewportFittingHook: installing");
+        logger::get()->trace("ViewportFittingHook: installing");
         auto ratio_load = addrs.viewport_ratio_load.value();
         auto ratio_mul  = addrs.viewport_ratio_mul.value();
-        if (auto h = mem::make_hook<ViewportRatioLoad>(ratio_load, ratio_load + 8)) {
+        if (auto h = mem::hook::make<ViewportRatioLoad>(ratio_load, ratio_load + 8)) {
             g_ratio_load_hook = std::move(*h);
         } else {
-            log::get()->error("ViewportFittingHook: ratio_load hook failed: {}", h.error());
+            logger::get()->error("ViewportFittingHook: ratio_load hook failed: {}", h.error());
             return false;
         }
-        if (auto h = mem::make_hook<ViewportRatioMul>(ratio_mul, ratio_mul + 8)) {
+        if (auto h = mem::hook::make<ViewportRatioMul>(ratio_mul, ratio_mul + 8)) {
             g_ratio_mul_hook = std::move(*h);
         } else {
-            log::get()->error("ViewportFittingHook: ratio_mul hook failed: {}", h.error());
+            logger::get()->error("ViewportFittingHook: ratio_mul hook failed: {}", h.error());
             return false;
         }
         if (addrs.coord_transform) {
             auto ct = addrs.coord_transform.value();
-            if (auto h = mem::make_hook<CoordTransformHook>(ct, ct + 38)) {
+            if (auto h = mem::hook::make<CoordTransformHook>(ct, ct + 38)) {
                 g_coord_hook = std::move(*h);
             } else {
-                log::get()->error("ViewportFittingHook: coord_transform hook failed: {}",
-                                  h.error());
+                logger::get()->error("ViewportFittingHook: coord_transform hook failed: {}",
+                                     h.error());
                 return false;
             }
-            log::get()->trace("ViewportFittingHook: coord_transform at 0x{:X}", ct);
+            logger::get()->trace("ViewportFittingHook: coord_transform at 0x{:X}", ct);
         }
-        log::get()->trace("ViewportFittingHook: installed");
+        logger::get()->trace("ViewportFittingHook: installed");
         return true;
     }
 } // namespace hooks

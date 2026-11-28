@@ -12,7 +12,7 @@
 
 #include "core/win32/unique_handle.hpp"
 
-namespace mem {
+namespace mem::protect {
     namespace {
         using NtProtectVirtualMemory_t = NTSTATUS NTAPI(HANDLE  ProcessHandle,
                                                         PVOID  *BaseAddress,
@@ -20,7 +20,7 @@ namespace mem {
                                                         ULONG   NewProtection,
                                                         PULONG  OldProtection);
 
-        std::atomic<ProtectMethod> g_method {ProtectMethod::virtual_protect};
+        std::atomic<Method> g_method {Method::virtual_protect};
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
@@ -74,32 +74,32 @@ namespace mem {
         }
     } // namespace
 
-    void set_protect_method(ProtectMethod method) {
+    void set_method(Method method) {
         g_method.store(method, std::memory_order_release);
-        if (method == ProtectMethod::nt_protect) {
+        if (method == Method::nt_protect) {
             ensure_nt_protect();
         }
     }
 
-    auto protect_method() -> ProtectMethod {
+    auto method() -> Method {
         return g_method.load(std::memory_order_acquire);
     }
-} // namespace mem
+} // namespace mem::protect
 
 namespace mem::detail {
     auto protect(std::uintptr_t addr, std::size_t size, std::uint32_t new_protect)
         -> std::optional<std::uint32_t> {
-        if (mem::protect_method() == ProtectMethod::nt_protect) {
-            return protect_nt(addr, size, new_protect);
+        if (protect::method() == protect::Method::nt_protect) {
+            return protect::protect_nt(addr, size, new_protect);
         }
-        return protect_vp(addr, size, new_protect);
+        return protect::protect_vp(addr, size, new_protect);
     }
 
     void unprotect(std::uintptr_t addr, std::size_t size, std::uint32_t old_protect) {
-        if (mem::protect_method() == ProtectMethod::nt_protect) {
-            protect_nt(addr, size, old_protect);
+        if (protect::method() == protect::Method::nt_protect) {
+            protect::protect_nt(addr, size, old_protect);
         } else {
-            protect_vp(addr, size, old_protect);
+            protect::protect_vp(addr, size, old_protect);
         }
     }
 } // namespace mem::detail

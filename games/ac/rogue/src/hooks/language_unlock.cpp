@@ -5,7 +5,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/call.hpp"
 #include "core/mem/hook.hpp"
@@ -58,10 +58,10 @@ namespace hooks {
 
                 const bool is_steam = mem::invoke<std::uint8_t()>(s_is_steam_addr) != 0;
 
-                if (bitfield::has(orig, Language::Russian)) {
+                if (util::bitfield::has(orig, Language::Russian)) {
                     s_real_game_id = is_steam ? GameId::steam_ru : GameId::uplay_ru;
-                } else if (bitfield::has(orig, Language::Korean) &&
-                           bitfield::has(orig, Language::ChineseTrad)) {
+                } else if (util::bitfield::has(orig, Language::Korean) &&
+                           util::bitfield::has(orig, Language::ChineseTrad)) {
                     s_real_game_id = is_steam ? GameId::steam_asia : GameId::uplay_asia;
                 } else {
                     s_real_game_id = is_steam ? GameId::steam_ww : GameId::uplay_ww;
@@ -97,7 +97,7 @@ namespace hooks {
         }
 
         if (new_lang == Language::None) {
-            log::get()->warn(
+            logger::get()->warn(
                 "LanguageUnlockHook: cannot revert to default language at runtime, restart required");
             return;
         }
@@ -123,23 +123,23 @@ namespace hooks {
                                                                       2U,
                                                                       static_cast<int>(idx),
                                                                       0);
-                log::get()->info("LanguageUnlockHook: reloaded UI strings for language {}", idx);
+                logger::get()->info("LanguageUnlockHook: reloaded UI strings for language {}", idx);
             }
         }
 
         s_current_language = new_lang;
-        log::get()->info("LanguageUnlockHook: runtime language switched to {}", idx);
+        logger::get()->info("LanguageUnlockHook: runtime language switched to {}", idx);
     }
 
     auto HookTraits<games::ac::rogue::LanguageUnlockHook>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("LanguageUnlockHook: installing");
+        logger::get()->trace("LanguageUnlockHook: installing");
 
         const auto &cfg        = games::ac::rogue::registry().config<Tag>();
         const bool  unlock_all = cfg.unlock_all.get();
         s_ui_language          = cfg.ui_language.get();
 
         if (!unlock_all && s_ui_language == Language::None) {
-            log::get()->info("LanguageUnlockHook: nothing enabled, skipping");
+            logger::get()->info("LanguageUnlockHook: nothing enabled, skipping");
             return true;
         }
 
@@ -148,11 +148,11 @@ namespace hooks {
                 s_lang_idx_global = reinterpret_cast<std::uint32_t *>(
                     mem::insn::read_rel(addrs.get_language.value() + 6));
                 *s_lang_idx_global = std::to_underlying(s_ui_language);
-                log::get()->trace("LanguageUnlockHook: lang_idx=0x{:X} override={}",
-                                  reinterpret_cast<std::uintptr_t>(s_lang_idx_global),
-                                  std::to_underlying(s_ui_language));
+                logger::get()->trace("LanguageUnlockHook: lang_idx=0x{:X} override={}",
+                                     reinterpret_cast<std::uintptr_t>(s_lang_idx_global),
+                                     std::to_underlying(s_ui_language));
             } else {
-                log::get()->warn(
+                logger::get()->warn(
                     "LanguageUnlockHook: UILanguage set but GET_LANGUAGE pattern failed");
             }
 
@@ -165,10 +165,10 @@ namespace hooks {
                 s_ui_lang_global =
                     reinterpret_cast<std::uint32_t *>(mem::insn::read_rel(*get_lang_fn + 2));
                 *s_ui_lang_global = std::to_underlying(s_ui_language);
-                log::get()->trace("LanguageUnlockHook: ui_lang=0x{:X}",
-                                  reinterpret_cast<std::uintptr_t>(s_ui_lang_global));
+                logger::get()->trace("LanguageUnlockHook: ui_lang=0x{:X}",
+                                     reinterpret_cast<std::uintptr_t>(s_ui_lang_global));
             } else {
-                log::get()->warn(
+                logger::get()->warn(
                     "LanguageUnlockHook: failed to resolve GetLanguage from lang_setup");
             }
 
@@ -179,16 +179,16 @@ namespace hooks {
                 auto reload_opt = mem::insn::branch_target(loc_init + 0x20);
                 if (reload_opt) {
                     s_reload_lang_fn = *reload_opt;
-                    log::get()->trace("LanguageUnlockHook: loc_mgr_ptr=0x{:X} reload_fn=0x{:X}",
-                                      reinterpret_cast<std::uintptr_t>(s_loc_mgr_ptr),
-                                      s_reload_lang_fn);
+                    logger::get()->trace("LanguageUnlockHook: loc_mgr_ptr=0x{:X} reload_fn=0x{:X}",
+                                         reinterpret_cast<std::uintptr_t>(s_loc_mgr_ptr),
+                                         s_reload_lang_fn);
                 } else {
-                    log::get()->warn(
+                    logger::get()->warn(
                         "LanguageUnlockHook: failed to resolve reload_fn from LOC_INIT");
                     s_loc_mgr_ptr = nullptr;
                 }
             } else {
-                log::get()->info(
+                logger::get()->info(
                     "LanguageUnlockHook: LOC_INIT pattern not found, runtime switching unavailable");
             }
 
@@ -196,7 +196,7 @@ namespace hooks {
         }
 
         if (!unlock_all) {
-            log::get()->info("LanguageUnlockHook: UILanguage only (UnlockAll=false)");
+            logger::get()->info("LanguageUnlockHook: UILanguage only (UnlockAll=false)");
             return true;
         }
 
@@ -206,7 +206,7 @@ namespace hooks {
 
         auto is_steam_opt = mem::insn::branch_target(get_game_id + 0x12);
         if (!is_steam_opt) {
-            log::get()->error("LanguageUnlockHook: failed to resolve IsSteam branch target");
+            logger::get()->error("LanguageUnlockHook: failed to resolve IsSteam branch target");
             return false;
         }
         s_is_steam_addr = *is_steam_opt;
@@ -221,36 +221,36 @@ namespace hooks {
         *s_menu_bf_global  = k_all_menu;
         *s_audio_bf_global = k_all_audio;
 
-        log::get()->trace("LanguageUnlockHook: IsSteam=0x{:X}", s_is_steam_addr);
-        log::get()->trace("LanguageUnlockHook: menu_bf=0x{:X} audio_bf=0x{:X}",
-                          reinterpret_cast<std::uintptr_t>(s_menu_bf_global),
-                          reinterpret_cast<std::uintptr_t>(s_audio_bf_global));
+        logger::get()->trace("LanguageUnlockHook: IsSteam=0x{:X}", s_is_steam_addr);
+        logger::get()->trace("LanguageUnlockHook: menu_bf=0x{:X} audio_bf=0x{:X}",
+                             reinterpret_cast<std::uintptr_t>(s_menu_bf_global),
+                             reinterpret_cast<std::uintptr_t>(s_audio_bf_global));
 
-        if (auto h = mem::make_hook<LangBitfieldPatch>(lang_setup, lang_setup + 7)) {
+        if (auto h = mem::hook::make<LangBitfieldPatch>(lang_setup, lang_setup + 7)) {
             g_lang_bf_hook = std::move(*h);
         } else {
-            log::get()->error("LanguageUnlockHook: lang_bf hook failed: {}", h.error());
+            logger::get()->error("LanguageUnlockHook: lang_bf hook failed: {}", h.error());
             return false;
         }
 
         constexpr std::uintptr_t get_game_id_nop_size = 9;
         constexpr std::uintptr_t get_game_id_jmp_size = 5;
         if (!mem::nop(get_game_id, get_game_id_nop_size)) {
-            log::get()->error("LanguageUnlockHook: failed to nop get_game_id");
+            logger::get()->error("LanguageUnlockHook: failed to nop get_game_id");
             return false;
         }
-        if (auto h = mem::make_hook<GetGameIdGuard>(get_game_id)) {
+        if (auto h = mem::hook::make<GetGameIdGuard>(get_game_id)) {
             g_game_id_hook = std::move(*h);
         } else {
-            log::get()->error("LanguageUnlockHook: game_id hook failed: {}", h.error());
+            logger::get()->error("LanguageUnlockHook: game_id hook failed: {}", h.error());
             return false;
         }
         if (!mem::ret(get_game_id + get_game_id_jmp_size)) {
-            log::get()->error("LanguageUnlockHook: failed to write ret after get_game_id hook");
+            logger::get()->error("LanguageUnlockHook: failed to write ret after get_game_id hook");
             return false;
         }
 
-        log::get()->trace("LanguageUnlockHook: installed");
+        logger::get()->trace("LanguageUnlockHook: installed");
         return true;
     }
 } // namespace hooks

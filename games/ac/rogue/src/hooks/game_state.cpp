@@ -6,7 +6,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
@@ -45,7 +45,7 @@ namespace hooks {
         // instruction is gone, so nothing else would set it.
         void write_pause_flag(std::uintptr_t base, std::uint8_t value, std::string_view site) {
             if (base == 0) {
-                log::get()->warn("GameStateHook: {} with a null state pointer", site);
+                logger::get()->warn("GameStateHook: {} with a null state pointer", site);
                 return;
             }
 
@@ -56,14 +56,16 @@ namespace hooks {
             // pointer the other hooks read.
             if (game_state_ptr().load(std::memory_order_relaxed) == nullptr) {
                 game_state_ptr().store(state, std::memory_order_relaxed);
-                log::get()->info("GameStateHook: adopted GameState* at 0x{:X} from {}", base, site);
+                logger::get()->info("GameStateHook: adopted GameState* at 0x{:X} from {}",
+                                    base,
+                                    site);
             }
 
-            log::get()->trace("GameStateHook: {} (pause_mode={}, is_ready={}, state_index={})",
-                              site,
-                              state->pause_mode,
-                              state->is_ready,
-                              state->state_index);
+            logger::get()->trace("GameStateHook: {} (pause_mode={}, is_ready={}, state_index={})",
+                                 site,
+                                 state->pause_mode,
+                                 state->is_ready,
+                                 state->state_index);
         }
 
         struct GameUnpause {
@@ -95,53 +97,53 @@ namespace hooks {
     } // namespace
 
     auto HookTraits<games::ac::rogue::GameStateHook>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("GameStateHook: installing");
+        logger::get()->trace("GameStateHook: installing");
 
         auto pattern_addr = addrs.game_state_global.value();
         g_global_var_addr = mem::insn::read_rel(pattern_addr + 3);
         auto gs_ptr       = mem::read<std::uintptr_t>(g_global_var_addr);
 
-        log::get()->trace("GameStateHook: g_pGameState global at 0x{:X}, instance at 0x{:X}",
-                          g_global_var_addr,
-                          gs_ptr);
+        logger::get()->trace("GameStateHook: g_pGameState global at 0x{:X}, instance at 0x{:X}",
+                             g_global_var_addr,
+                             gs_ptr);
 
         if (gs_ptr != 0) {
             auto *state = reinterpret_cast<games::ac::rogue::GameState *>(gs_ptr);
             game_state_ptr().store(state, std::memory_order_relaxed);
-            log::get()->trace("GameStateHook: cached GameState* (is_ready={}, pause_mode={}, "
-                              "state_index={})",
-                              state->is_ready,
-                              state->pause_mode,
-                              state->state_index);
+            logger::get()->trace("GameStateHook: cached GameState* (is_ready={}, pause_mode={}, "
+                                 "state_index={})",
+                                 state->is_ready,
+                                 state->pause_mode,
+                                 state->state_index);
         } else {
-            log::get()->warn("GameStateHook: g_pGameState null at install, will late-resolve");
+            logger::get()->warn("GameStateHook: g_pGameState null at install, will late-resolve");
         }
 
         auto unpause = addrs.game_unpause.value();
         auto pause   = addrs.game_pause.value();
-        if (auto h = mem::make_hook<GameUnpause>(unpause, unpause + 7)) {
+        if (auto h = mem::hook::make<GameUnpause>(unpause, unpause + 7)) {
             g_unpause_hook = std::move(*h);
         } else {
-            log::get()->error("GameStateHook: unpause hook failed: {}", h.error());
+            logger::get()->error("GameStateHook: unpause hook failed: {}", h.error());
             return false;
         }
-        if (auto h = mem::make_hook<GamePause>(pause, pause + 8)) {
+        if (auto h = mem::hook::make<GamePause>(pause, pause + 8)) {
             g_pause_hook = std::move(*h);
         } else {
-            log::get()->error("GameStateHook: pause hook failed: {}", h.error());
+            logger::get()->error("GameStateHook: pause hook failed: {}", h.error());
             return false;
         }
         if (addrs.game_pause2) {
             auto pause2 = addrs.game_pause2.value();
-            if (auto h = mem::make_hook<GamePause2>(pause2, pause2 + 7)) {
+            if (auto h = mem::hook::make<GamePause2>(pause2, pause2 + 7)) {
                 g_pause2_hook = std::move(*h);
             } else {
-                log::get()->error("GameStateHook: pause2 hook failed: {}", h.error());
+                logger::get()->error("GameStateHook: pause2 hook failed: {}", h.error());
                 return false;
             }
-            log::get()->trace("GameStateHook: pause2 hook at 0x{:X}", pause2);
+            logger::get()->trace("GameStateHook: pause2 hook at 0x{:X}", pause2);
         }
-        log::get()->trace("GameStateHook: installed");
+        logger::get()->trace("GameStateHook: installed");
         return true;
     }
 } // namespace hooks

@@ -1,28 +1,24 @@
 #include <memory>
+#include <stop_token>
 #include <thread>
 #include <tuple>
 
 #include <Windows.h>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
+#include "core/config/file_watcher.hpp"
 #include "core/diagnostics/address_registry.hpp"
 #include "core/diagnostics/crash_handler.hpp"
 #include "core/diagnostics/crash_journal.hpp"
 #include "core/diagnostics/unhandled_filter.hpp"
-#include "core/mem/trampoline_pool.hpp"
+#ifdef _WIN64
+#    include "core/mem/trampoline_pool.hpp"
+#endif
 #include "core/vmp/integrity_bypass.hpp"
 #include "core/win32/timer_resolution.hpp"
 
 #include "games/entry.hpp"
-
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wexit-time-destructors"
-auto watcher() -> std::unique_ptr<FileWatcher> & {
-    static std::unique_ptr<FileWatcher> instance;
-    return instance;
-}
-#pragma clang diagnostic pop
 
 namespace {
 #pragma clang diagnostic push
@@ -39,8 +35,8 @@ namespace {
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hModule);
-        diagnostics::register_plugin_module(hModule);
-        diagnostics::install_veh();
+        diagnostics::address_registry::register_plugin_module(hModule);
+        diagnostics::crash_handler::install();
 #ifdef _WIN64
         // Before the init thread: the game claims memory near its image while
         // init waits on VMProtect, leaving no room for trampolines by hook time.
@@ -48,7 +44,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved) {
         mem::trampoline_pool::reserve_near_main_image();
 #endif
         g_init_thread = std::make_unique<std::jthread>(
-            [hModule](const std::stop_token &stop) -> void { game_init(hModule, stop); });
+            [hModule](const std::stop_token &stop) -> void { games::init(hModule, stop); });
     } else if (reason == DLL_PROCESS_DETACH) {
         // Neither thread may be joined here. DllMain runs under the loader lock,
         // and both the init thread (LoadLibraryA for dbghelp) and the watcher
@@ -59,9 +55,9 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved) {
             g_init_thread->request_stop();
             std::ignore = g_init_thread.release();
         }
-        if (watcher()) {
-            watcher()->stop();
-            std::ignore = watcher().release();
+        if (config::watcher()) {
+            config::watcher()->stop();
+            std::ignore = config::watcher().release();
         }
 
         // On process exit the OS reclaims everything, and the remaining calls all
@@ -75,13 +71,13 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved) {
             return TRUE;
         }
 
-        vmp::uninstall();
-        win32::restore_timer_resolution();
+        vmp::integrity_bypass::uninstall();
+        win32::timer_resolution::restore();
         diagnostics::crash_journal::write_session_clean();
         diagnostics::crash_journal::close();
-        diagnostics::uninstall_unhandled_filter();
-        diagnostics::uninstall_veh();
-        log::shutdown();
+        diagnostics::unhandled_filter::uninstall();
+        diagnostics::crash_handler::uninstall();
+        logger::shutdown();
     }
     return TRUE;
 }

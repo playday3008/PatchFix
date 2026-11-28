@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -29,7 +30,7 @@ namespace games::ac::rogue {
         HorPlus  = 2,
         _count,
     };
-    static_assert(bitfield::counted_enum<FovMode>);
+    static_assert(util::bitfield::counted_enum<FovMode>);
 
     [[nodiscard]] auto compute_hor_plus_correction() -> float;
 

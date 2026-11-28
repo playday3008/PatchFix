@@ -6,19 +6,19 @@
 #include <type_traits>
 #include <utility>
 
-namespace bitfield {
+namespace util::bitfield::detail {
+    template<std::size_t Bits>
+    using uint_for_bits = std::conditional_t<
+        (Bits <= 8),
+        std::uint8_t,
+        std::conditional_t<(Bits <= 16),
+                           std::uint16_t,
+                           std::conditional_t<(Bits <= 32), std::uint32_t, std::uint64_t>>>;
+} // namespace util::bitfield::detail
+
+namespace util::bitfield {
     template<typename E>
     concept counted_enum = std::is_enum_v<E> && requires { E::_count; };
-
-    namespace detail {
-        template<std::size_t Bits>
-        using uint_for_bits = std::conditional_t<
-            (Bits <= 8),
-            std::uint8_t,
-            std::conditional_t<(Bits <= 16),
-                               std::uint16_t,
-                               std::conditional_t<(Bits <= 32), std::uint32_t, std::uint64_t>>>;
-    } // namespace detail
 
     template<counted_enum E>
     using mask_t = detail::uint_for_bits<std::to_underlying(E::_count)>;
@@ -48,4 +48,4 @@ namespace bitfield {
     consteval auto make_all() -> mask_t<E> {
         return make(static_cast<E>(0), E::_count);
     }
-} // namespace bitfield
+} // namespace util::bitfield

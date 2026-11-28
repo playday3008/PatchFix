@@ -1,19 +1,20 @@
 #include "core/diagnostics/unhandled_filter.hpp"
 
 #include <atomic>
-#include <safetyhook.hpp>
 #include <utility>
 
 #include <Windows.h>
 
-namespace diagnostics {
+#include <safetyhook.hpp>
+
+namespace diagnostics::unhandled_filter {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
     namespace {
         safetyhook::InlineHook                    g_hook;
         std::atomic<LPTOP_LEVEL_EXCEPTION_FILTER> g_previous {nullptr};
-        std::atomic<CrashReporter>                g_report {nullptr};
+        std::atomic<Reporter>                     g_report {nullptr};
 
         // A reporter that faults, or a chained filter that calls back into the
         // top-level filter, re-enters on the same thread. Report only once.
@@ -29,7 +30,7 @@ namespace diagnostics {
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wlanguage-extension-token"
-    auto WINAPI unhandled_filter(EXCEPTION_POINTERS *ep) -> LONG {
+    auto WINAPI filter(EXCEPTION_POINTERS *ep) -> LONG {
         auto *report = g_report.load(std::memory_order_acquire);
         // A stack overflow leaves a few KB of stack, far less than the reporter
         // needs; its stack probe would fault again and the process would die
@@ -51,7 +52,7 @@ namespace diagnostics {
     }
 #pragma clang diagnostic pop
 
-    auto install_unhandled_filter(CrashReporter report) -> bool {
+    auto install(Reporter report) -> bool {
         if (g_hook) {
             return true;
         }
@@ -78,7 +79,7 @@ namespace diagnostics {
         g_hook = std::move(*result);
 
         g_report.store(report, std::memory_order_release);
-        g_previous.store(g_hook.stdcall<LPTOP_LEVEL_EXCEPTION_FILTER>(&unhandled_filter),
+        g_previous.store(g_hook.stdcall<LPTOP_LEVEL_EXCEPTION_FILTER>(&filter),
                          std::memory_order_release);
 
         if (!g_hook.enable()) {
@@ -90,7 +91,7 @@ namespace diagnostics {
         return true;
     }
 
-    void uninstall_unhandled_filter() {
+    void uninstall() {
         if (!g_hook) {
             return;
         }
@@ -98,4 +99,4 @@ namespace diagnostics {
         SetUnhandledExceptionFilter(g_previous.exchange(nullptr));
         g_report.store(nullptr, std::memory_order_release);
     }
-} // namespace diagnostics
+} // namespace diagnostics::unhandled_filter

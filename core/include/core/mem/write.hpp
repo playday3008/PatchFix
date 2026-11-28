@@ -4,66 +4,61 @@
 #include <cstdint>
 #include <cstring>
 
+#include <array>
 #include <type_traits>
 
 #include <Windows.h>
 
 #include "core/diagnostics/hook_context.hpp"
 #include "core/diagnostics/patch_registry.hpp"
+#include "core/mem/insn.hpp"
 #include "core/mem/protect.hpp"
 
-namespace mem {
-    inline constexpr std::uint8_t op_nop  = 0x90;
-    inline constexpr std::uint8_t op_ret  = 0xC3;
-    inline constexpr std::uint8_t op_retn = 0xC2;
-
+namespace mem::detail {
 #pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
 
-    [[nodiscard]] inline auto write(std::uintptr_t addr, const void *data, std::size_t size)
-        -> bool {
-        auto old = detail::protect(addr, size, PAGE_EXECUTE_READWRITE);
+    // Unprotects the range, records it in the patch registry under the running
+    // hook's name, lets fill write the new bytes, then restores protection.
+    template<typename Fill>
+    [[nodiscard]] auto patch(std::uintptr_t addr, std::size_t size, Fill fill) -> bool {
+        auto old = protect(addr, size, PAGE_EXECUTE_READWRITE);
         if (!old) {
             return false;
         }
-        auto hook_name = diagnostics::current_hook_name();
+        auto hook_name = diagnostics::hook_context::name();
         if (!hook_name.empty()) {
             const auto *src = reinterpret_cast<const std::uint8_t *>(addr);
-            diagnostics::patch_registry::register_patch(
-                addr,
-                size,
-                {src, size},
-                hook_name,
-                diagnostics::patch_registry::PatchType::byte_write);
+            diagnostics::patch_registry::add(addr,
+                                             size,
+                                             {src, size},
+                                             hook_name,
+                                             diagnostics::patch_registry::Type::byte_write);
         }
-        std::memcpy(reinterpret_cast<void *>(addr), data, size);
+        fill(reinterpret_cast<void *>(addr));
         FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(addr), size);
-        detail::unprotect(addr, size, *old);
+        unprotect(addr, size, *old);
         return true;
+    }
+
+#pragma clang diagnostic pop
+} // namespace mem::detail
+
+namespace mem {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
+
+    [[nodiscard]] inline auto write(std::uintptr_t addr, const void *data, std::size_t size)
+        -> bool {
+        return detail::patch(addr, size, [&](void *dst) -> void { std::memcpy(dst, data, size); });
     }
 
     template<typename T>
         requires std::is_trivially_copyable_v<T>
     [[nodiscard]] inline auto write(std::uintptr_t addr, T value) -> bool {
-        auto old = detail::protect(addr, sizeof(T), PAGE_EXECUTE_READWRITE);
-        if (!old) {
-            return false;
-        }
-        auto hook_name = diagnostics::current_hook_name();
-        if (!hook_name.empty()) {
-            const auto *src = reinterpret_cast<const std::uint8_t *>(addr);
-            diagnostics::patch_registry::register_patch(
-                addr,
-                sizeof(T),
-                {src, sizeof(T)},
-                hook_name,
-                diagnostics::patch_registry::PatchType::byte_write);
-        }
-        *reinterpret_cast<T *>(addr) = value;
-        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(addr), sizeof(T));
-        detail::unprotect(addr, sizeof(T), *old);
-        return true;
+        return detail::patch(addr, sizeof(T), [&](void *dst) -> void {
+            std::memcpy(dst, &value, sizeof(T));
+        });
     }
 
     template<typename T>
@@ -73,49 +68,19 @@ namespace mem {
     }
 
     [[nodiscard]] inline auto nop(std::uintptr_t addr, std::size_t count) -> bool {
-        auto old = detail::protect(addr, count, PAGE_EXECUTE_READWRITE);
-        if (!old) {
-            return false;
-        }
-        auto hook_name = diagnostics::current_hook_name();
-        if (!hook_name.empty()) {
-            const auto *src = reinterpret_cast<const std::uint8_t *>(addr);
-            diagnostics::patch_registry::register_patch(
-                addr,
-                count,
-                {src, count},
-                hook_name,
-                diagnostics::patch_registry::PatchType::byte_write);
-        }
-        std::memset(reinterpret_cast<void *>(addr), op_nop, count);
-        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(addr), count);
-        detail::unprotect(addr, count, *old);
-        return true;
+        return detail::patch(addr, count, [&](void *dst) -> void {
+            std::memset(dst, insn::op_nop, count);
+        });
     }
 
     [[nodiscard]] inline auto ret(std::uintptr_t addr, std::uint16_t pop = 0) -> bool {
         if (pop == 0) {
-            return write<std::uint8_t>(addr, op_ret);
+            return write<std::uint8_t>(addr, insn::op_ret);
         }
-        auto old = detail::protect(addr, 3, PAGE_EXECUTE_READWRITE);
-        if (!old) {
-            return false;
-        }
-        auto hook_name = diagnostics::current_hook_name();
-        if (!hook_name.empty()) {
-            const auto *src = reinterpret_cast<const std::uint8_t *>(addr);
-            diagnostics::patch_registry::register_patch(
-                addr,
-                3,
-                {src, 3},
-                hook_name,
-                diagnostics::patch_registry::PatchType::byte_write);
-        }
-        *reinterpret_cast<std::uint8_t *>(addr)      = op_retn;
-        *reinterpret_cast<std::uint16_t *>(addr + 1) = pop;
-        FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void *>(addr), 3);
-        detail::unprotect(addr, 3, *old);
-        return true;
+        const std::array<std::uint8_t, 3> bytes {insn::op_retn,
+                                                 static_cast<std::uint8_t>(pop & 0xFFU),
+                                                 static_cast<std::uint8_t>(pop >> 8U)};
+        return write(addr, bytes.data(), bytes.size());
     }
 
 #pragma clang diagnostic pop

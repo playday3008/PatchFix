@@ -9,7 +9,7 @@
 
 #include <spdlog/spdlog.h>
 
-class log {
+class logger {
   public:
     struct detail {
         static consteval auto extract_logger_name(const char *filepath) -> std::string_view;
@@ -25,21 +25,25 @@ class log {
                         detail::extract_logger_name(std::source_location::current().file_name()))
         -> std::shared_ptr<spdlog::logger>;
 
-    log(const log &)                     = delete;
-    log(log &&)                          = delete;
-    auto operator=(const log &) -> log & = delete;
-    auto operator=(log &&) -> log &      = delete;
+    // For exception filters and handlers: no lock and no name lookup, unlike get().
+    // Writing a message still allocates.
+    static auto crash() -> spdlog::logger &;
 
-    ~log();
+    logger(const logger &)                     = delete;
+    logger(logger &&)                          = delete;
+    auto operator=(const logger &) -> logger & = delete;
+    auto operator=(logger &&) -> logger &      = delete;
+
+    ~logger();
 
   private:
-    log(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles);
+    logger(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles);
 
     struct Impl;
     std::unique_ptr<Impl> m;
 };
 
-consteval auto log::detail::extract_logger_name(const char *filepath) -> std::string_view {
+consteval auto logger::detail::extract_logger_name(const char *filepath) -> std::string_view {
     const std::string_view path(filepath);
 
     auto        last_sep   = path.find_last_of("/\\");

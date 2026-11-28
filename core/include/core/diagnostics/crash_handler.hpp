@@ -1,6 +1,6 @@
 #pragma once
 
-namespace diagnostics {
-    void install_veh();
-    void uninstall_veh();
-} // namespace diagnostics
+namespace diagnostics::crash_handler {
+    void install();
+    void uninstall();
+} // namespace diagnostics::crash_handler

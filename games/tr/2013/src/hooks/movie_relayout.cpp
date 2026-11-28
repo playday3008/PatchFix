@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/write.hpp"
 
@@ -32,12 +32,12 @@ namespace hooks {
             }
 
             if (!mem::write<std::uint8_t>(g_branch, every_frame ? k_op_jo : k_op_jge)) {
-                log::get()->error("TR2013 MovieRelayoutHook: failed to write branch opcode");
+                logger::get()->error("TR2013 MovieRelayoutHook: failed to write branch opcode");
                 return;
             }
 
-            log::get()->info("TR2013 MovieRelayoutHook: per-frame relayout {}",
-                             every_frame ? "on" : "off");
+            logger::get()->info("TR2013 MovieRelayoutHook: per-frame relayout {}",
+                                every_frame ? "on" : "off");
         }
     } // namespace
 
@@ -51,16 +51,16 @@ namespace hooks {
         // The address is the second opcode byte of the jge; refuse anything else.
         auto opcode = mem::read<std::uint8_t>(branch_addr);
         if (mem::read<std::uint8_t>(branch_addr - 1) != 0x0F || opcode != k_op_jge) {
-            log::get()->error("TR2013 MovieRelayoutHook: expected jge at 0x{:X}, found 0x{:02X}",
-                              branch_addr - 1,
-                              opcode);
+            logger::get()->error("TR2013 MovieRelayoutHook: expected jge at 0x{:X}, found 0x{:02X}",
+                                 branch_addr - 1,
+                                 opcode);
             return false;
         }
 
         g_branch = branch_addr;
         apply_patch(games::tr::tr2013::registry().config<Tag>().every_frame.get());
 
-        log::get()->info("TR2013 MovieRelayoutHook: installed at 0x{:X}", branch_addr - 1);
+        logger::get()->info("TR2013 MovieRelayoutHook: installed at 0x{:X}", branch_addr - 1);
         return true;
     }
 } // namespace hooks

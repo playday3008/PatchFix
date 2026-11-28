@@ -8,7 +8,7 @@
 
 #include <Windows.h>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 #include "core/win32/timer_resolution.hpp"
@@ -67,13 +67,13 @@ namespace hooks {
         void apply_timer_resolution(float cap) {
             if (games::tr::tr2013::frame_period(cap, g_ticks_per_second) == 0) {
                 g_may_sleep.store(false, std::memory_order_relaxed);
-                win32::restore_timer_resolution();
+                win32::timer_resolution::restore();
                 return;
             }
-            const bool raised = win32::raise_timer_resolution();
+            const bool raised = win32::timer_resolution::raise();
             g_may_sleep.store(raised, std::memory_order_relaxed);
             if (!raised) {
-                log::get()->warn(
+                logger::get()->warn(
                     "TR2013 FrameLimiterHook: failed to raise timer resolution, waiting without Sleep");
             }
         }
@@ -102,16 +102,16 @@ namespace hooks {
         g_ticks_per_second = frequency.QuadPart;
 
         auto addr   = addrs.frame_timestep.value();
-        auto result = mem::make_hook<LimitFrame>(addr);
+        auto result = mem::hook::make<LimitFrame>(addr);
         if (!result) {
-            log::get()->error("TR2013 FrameLimiterHook: {}", result.error());
+            logger::get()->error("TR2013 FrameLimiterHook: {}", result.error());
             return false;
         }
         g_hook = std::move(*result);
 
         apply_timer_resolution(games::tr::tr2013::registry().config<Tag>().cap.get());
 
-        log::get()->info("TR2013 FrameLimiterHook: installed at 0x{:X}", addr);
+        logger::get()->info("TR2013 FrameLimiterHook: installed at 0x{:X}", addr);
         return true;
     }
 

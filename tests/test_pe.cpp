@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -5,7 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "core/vmp/detail/pe_file.hpp"
+#include "core/win32/pe.hpp"
 
 namespace {
     // Minimal PE far enough along to exercise the section walk: e_lfanew, a COFF
@@ -47,31 +48,31 @@ namespace {
 TEST_CASE("rva_to_file_offset translates through the section table") {
     auto img = make_image();
 
-    REQUIRE(vmp::detail::rva_to_file_offset(img, 0x1000) == 0x400);
-    REQUIRE(vmp::detail::rva_to_file_offset(img, 0x1234) == 0x634);
-    REQUIRE(vmp::detail::rva_to_file_offset(img, 0x4000) == 0x2400);
+    REQUIRE(win32::pe::rva_to_file_offset(img, 0x1000) == 0x400);
+    REQUIRE(win32::pe::rva_to_file_offset(img, 0x1234) == 0x634);
+    REQUIRE(win32::pe::rva_to_file_offset(img, 0x4000) == 0x2400);
 }
 
 TEST_CASE("rva_to_file_offset spans a section larger in memory than on disk") {
     auto img = make_image();
     // Past the 0x200 bytes of raw data but inside the 0x1000 virtual size: the
     // section still owns this RVA, so the walk must not skip past it.
-    REQUIRE(vmp::detail::rva_to_file_offset(img, 0x4800) == 0x2C00);
+    REQUIRE(win32::pe::rva_to_file_offset(img, 0x4800) == 0x2C00);
 }
 
 TEST_CASE("rva_to_file_offset rejects an RVA in no section") {
     auto img = make_image();
-    REQUIRE_FALSE(vmp::detail::rva_to_file_offset(img, 0x500).has_value());
-    REQUIRE_FALSE(vmp::detail::rva_to_file_offset(img, 0x9000).has_value());
+    REQUIRE_FALSE(win32::pe::rva_to_file_offset(img, 0x500).has_value());
+    REQUIRE_FALSE(win32::pe::rva_to_file_offset(img, 0x9000).has_value());
 }
 
 TEST_CASE("rva_to_file_offset refuses a truncated image") {
     const std::vector<std::uint8_t> tiny(0x20, 0);
-    REQUIRE_FALSE(vmp::detail::rva_to_file_offset(tiny, 0x1000).has_value());
+    REQUIRE_FALSE(win32::pe::rva_to_file_offset(tiny, 0x1000).has_value());
 }
 
 TEST_CASE("read_at refuses to run off the end") {
     const std::array<std::uint8_t, 4> buf {1, 2, 3, 4};
-    REQUIRE(vmp::detail::read_at<std::uint32_t>(buf, 0).has_value());
-    REQUIRE_FALSE(vmp::detail::read_at<std::uint32_t>(buf, 1).has_value());
+    REQUIRE(win32::pe::detail::read_at<std::uint32_t>(buf, 0).has_value());
+    REQUIRE_FALSE(win32::pe::detail::read_at<std::uint32_t>(buf, 1).has_value());
 }

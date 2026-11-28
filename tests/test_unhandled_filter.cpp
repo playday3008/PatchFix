@@ -34,7 +34,7 @@ namespace {
     void reentrant_report(EXCEPTION_POINTERS *ep) {
         ++g_reports;
         if (g_depth++ == 0) {
-            std::ignore = diagnostics::unhandled_filter(ep);
+            std::ignore = diagnostics::unhandled_filter::filter(ep);
         }
     }
 
@@ -44,13 +44,13 @@ namespace {
     }
 
     struct Installed {
-        explicit Installed(diagnostics::CrashReporter report) {
+        explicit Installed(diagnostics::unhandled_filter::Reporter report) {
             g_reports = g_a_calls = g_b_calls = g_depth = 0;
             g_a_ep                                      = nullptr;
-            REQUIRE(diagnostics::install_unhandled_filter(report));
+            REQUIRE(diagnostics::unhandled_filter::install(report));
         }
         ~Installed() {
-            diagnostics::uninstall_unhandled_filter();
+            diagnostics::unhandled_filter::uninstall();
             SetUnhandledExceptionFilter(nullptr);
         }
         Installed(const Installed &)                     = delete;
@@ -81,7 +81,7 @@ TEST_CASE("chains to a filter set before install", "[unhandled_filter]") {
     const Installed installed(count_report);
     FakeException   ex;
 
-    CHECK(diagnostics::unhandled_filter(ex.get()) == EXCEPTION_EXECUTE_HANDLER);
+    CHECK(diagnostics::unhandled_filter::filter(ex.get()) == EXCEPTION_EXECUTE_HANDLER);
     CHECK(g_reports == 1);
     CHECK(g_a_calls == 1);
 }
@@ -94,7 +94,7 @@ TEST_CASE("the hook keeps ours on top and chains to the latest filter", "[unhand
     CHECK(SetUnhandledExceptionFilter(fake_a) == nullptr);
     CHECK(SetUnhandledExceptionFilter(fake_b) == &fake_a);
 
-    CHECK(diagnostics::unhandled_filter(ex.get()) == EXCEPTION_EXECUTE_HANDLER);
+    CHECK(diagnostics::unhandled_filter::filter(ex.get()) == EXCEPTION_EXECUTE_HANDLER);
     CHECK(g_b_calls == 1);
     CHECK(g_a_calls == 0);
 }
@@ -105,7 +105,7 @@ TEST_CASE("a null previous filter continues the search", "[unhandled_filter]") {
 
     SetUnhandledExceptionFilter(nullptr);
 
-    CHECK(diagnostics::unhandled_filter(ex.get()) == EXCEPTION_CONTINUE_SEARCH);
+    CHECK(diagnostics::unhandled_filter::filter(ex.get()) == EXCEPTION_CONTINUE_SEARCH);
     CHECK(g_reports == 1);
 }
 
@@ -115,7 +115,7 @@ TEST_CASE("re-entry skips the report but still chains", "[unhandled_filter]") {
 
     SetUnhandledExceptionFilter(fake_a);
 
-    CHECK(diagnostics::unhandled_filter(ex.get()) == EXCEPTION_EXECUTE_HANDLER);
+    CHECK(diagnostics::unhandled_filter::filter(ex.get()) == EXCEPTION_EXECUTE_HANDLER);
     CHECK(g_reports == 1);
     CHECK(g_a_calls == 2);
 }
@@ -124,7 +124,7 @@ TEST_CASE("uninstall restores the previous filter", "[unhandled_filter]") {
     {
         const Installed installed(count_report);
         SetUnhandledExceptionFilter(fake_a);
-        diagnostics::uninstall_unhandled_filter();
+        diagnostics::unhandled_filter::uninstall();
 
         CHECK(SetUnhandledExceptionFilter(nullptr) == &fake_a);
     }
@@ -136,7 +136,7 @@ TEST_CASE("a stack overflow skips the report but still chains", "[unhandled_filt
 
     SetUnhandledExceptionFilter(fake_a);
 
-    CHECK(diagnostics::unhandled_filter(ex.get()) == EXCEPTION_EXECUTE_HANDLER);
+    CHECK(diagnostics::unhandled_filter::filter(ex.get()) == EXCEPTION_EXECUTE_HANDLER);
     CHECK(g_reports == 0);
     CHECK(g_a_calls == 1);
 }
@@ -147,7 +147,7 @@ TEST_CASE("a faulting reporter still chains the original exception", "[unhandled
 
     SetUnhandledExceptionFilter(fake_a);
 
-    CHECK(diagnostics::unhandled_filter(ex.get()) == EXCEPTION_EXECUTE_HANDLER);
+    CHECK(diagnostics::unhandled_filter::filter(ex.get()) == EXCEPTION_EXECUTE_HANDLER);
     CHECK(g_reports == 1);
     CHECK(g_a_calls == 1);
     CHECK(g_a_ep == ex.get());

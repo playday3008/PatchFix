@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/write.hpp"
 
@@ -30,12 +30,13 @@ namespace hooks {
 
             auto opcode = disable ? k_op_jmp : k_op_jnz;
             if (!mem::write<std::uint8_t>(g_branch, opcode)) {
-                log::get()->error("Syndicate CameraSmoothingHook: failed to write branch opcode");
+                logger::get()->error(
+                    "Syndicate CameraSmoothingHook: failed to write branch opcode");
                 return;
             }
 
-            log::get()->trace("Syndicate CameraSmoothingHook: smoothing {}",
-                              disable ? "disabled" : "enabled");
+            logger::get()->trace("Syndicate CameraSmoothingHook: smoothing {}",
+                                 disable ? "disabled" : "enabled");
         }
     } // namespace
 
@@ -44,7 +45,7 @@ namespace hooks {
     }
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("Syndicate CameraSmoothingHook: installing");
+        logger::get()->trace("Syndicate CameraSmoothingHook: installing");
 
         auto branch_addr = addrs.camera_smoothing_jnz.value();
 
@@ -52,7 +53,7 @@ namespace hooks {
         // not the jnz the signature was written for.
         auto opcode = mem::read<std::uint8_t>(branch_addr);
         if (opcode != k_op_jnz) {
-            log::get()->error(
+            logger::get()->error(
                 "Syndicate CameraSmoothingHook: expected jnz at 0x{:X}, found 0x{:02X}",
                 branch_addr,
                 opcode);
@@ -60,11 +61,12 @@ namespace hooks {
         }
 
         g_branch = branch_addr;
-        log::get()->trace("Syndicate CameraSmoothingHook: smoothing branch at 0x{:X}", branch_addr);
+        logger::get()->trace("Syndicate CameraSmoothingHook: smoothing branch at 0x{:X}",
+                             branch_addr);
 
         apply_smoothing_patch(games::ac::syndicate::registry().config<Tag>().disable.get());
 
-        log::get()->info("Syndicate CameraSmoothingHook: installed");
+        logger::get()->info("Syndicate CameraSmoothingHook: installed");
         return true;
     }
 } // namespace hooks

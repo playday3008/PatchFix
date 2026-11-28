@@ -33,51 +33,51 @@ namespace games::ac::syndicate {
         LocTest     = 23,
         _count,
     };
-    static_assert(bitfield::counted_enum<Language>);
+    static_assert(util::bitfield::counted_enum<Language>);
 
-    using bf = bitfield::mask_t<Language>;
+    using bf = util::bitfield::mask_t<Language>;
 
     // clang-format off
 
     // All languages that exist across any SKU (PCGamingWiki cross-reference)
     inline constexpr bf k_all_menu =
-        bitfield::bit(Language::English)     |
-        bitfield::bit(Language::French)      |
-        bitfield::bit(Language::Spanish)     |
-        bitfield::bit(Language::Polish)      |
-        bitfield::bit(Language::German)      |
-        bitfield::bit(Language::ChineseTrad) |
-        bitfield::bit(Language::ChineseSimp) |
-        bitfield::bit(Language::Hungarian)   |
-        bitfield::bit(Language::Italian)     |
-        bitfield::bit(Language::Japanese)    |
-        bitfield::bit(Language::Czech)       |
-        bitfield::bit(Language::Korean)      |
-        bitfield::bit(Language::Russian)     |
-        bitfield::bit(Language::Dutch)       |
-        bitfield::bit(Language::Danish)      |
-        bitfield::bit(Language::Norwegian)   |
-        bitfield::bit(Language::Swedish)     |
-        bitfield::bit(Language::Brazil)      |
-        bitfield::bit(Language::Finnish)     |
-        bitfield::bit(Language::Arabic)      |
-        bitfield::bit(Language::Mexican);
+        util::bitfield::bit(Language::English)     |
+        util::bitfield::bit(Language::French)      |
+        util::bitfield::bit(Language::Spanish)     |
+        util::bitfield::bit(Language::Polish)      |
+        util::bitfield::bit(Language::German)      |
+        util::bitfield::bit(Language::ChineseTrad) |
+        util::bitfield::bit(Language::ChineseSimp) |
+        util::bitfield::bit(Language::Hungarian)   |
+        util::bitfield::bit(Language::Italian)     |
+        util::bitfield::bit(Language::Japanese)    |
+        util::bitfield::bit(Language::Czech)       |
+        util::bitfield::bit(Language::Korean)      |
+        util::bitfield::bit(Language::Russian)     |
+        util::bitfield::bit(Language::Dutch)       |
+        util::bitfield::bit(Language::Danish)      |
+        util::bitfield::bit(Language::Norwegian)   |
+        util::bitfield::bit(Language::Swedish)     |
+        util::bitfield::bit(Language::Brazil)      |
+        util::bitfield::bit(Language::Finnish)     |
+        util::bitfield::bit(Language::Arabic)      |
+        util::bitfield::bit(Language::Mexican);
     static_assert(k_all_menu == 0x007BFFFEU);
 
     inline constexpr bf k_all_subtitle = k_all_menu;
     static_assert(k_all_subtitle == 0x007BFFFEU);
 
     inline constexpr bf k_all_audio =
-        bitfield::bit(Language::English)     |
-        bitfield::bit(Language::French)      |
-        bitfield::bit(Language::Spanish)     |
-        bitfield::bit(Language::German)      |
-        bitfield::bit(Language::Italian)     |
-        bitfield::bit(Language::Japanese)    |
-        bitfield::bit(Language::Russian)     |
-        bitfield::bit(Language::Brazil)      |
-        bitfield::bit(Language::Arabic)      |
-        bitfield::bit(Language::Mexican);
+        util::bitfield::bit(Language::English)     |
+        util::bitfield::bit(Language::French)      |
+        util::bitfield::bit(Language::Spanish)     |
+        util::bitfield::bit(Language::German)      |
+        util::bitfield::bit(Language::Italian)     |
+        util::bitfield::bit(Language::Japanese)    |
+        util::bitfield::bit(Language::Russian)     |
+        util::bitfield::bit(Language::Brazil)      |
+        util::bitfield::bit(Language::Arabic)      |
+        util::bitfield::bit(Language::Mexican);
     static_assert(k_all_audio == 0x0068262EU);
 
     // clang-format on

@@ -2,6 +2,6 @@
 
 #include <Windows.h>
 
-namespace diagnostics {
-    void write_minidump(EXCEPTION_POINTERS *ep);
-} // namespace diagnostics
+namespace diagnostics::minidump {
+    void write(EXCEPTION_POINTERS *ep);
+} // namespace diagnostics::minidump

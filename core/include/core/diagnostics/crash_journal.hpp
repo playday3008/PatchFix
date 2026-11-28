@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace diagnostics::crash_journal {
-    struct JournalState {
+    struct State {
         bool                     clean {};
         std::vector<std::string> hooks_active;
         std::string              timestamp;
@@ -17,6 +17,6 @@ namespace diagnostics::crash_journal {
     void write_hook_installed(std::string_view hook_name);
     void write_init_complete();
     void write_session_clean();
-    auto read_previous() -> JournalState;
+    auto read_previous() -> State;
     void close();
 } // namespace diagnostics::crash_journal

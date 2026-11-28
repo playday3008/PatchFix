@@ -38,28 +38,28 @@ namespace games::ac::rogue {
         LocTest     = 22,
         _count,
     };
-    static_assert(bitfield::counted_enum<Language>);
+    static_assert(util::bitfield::counted_enum<Language>);
 
-    using bf = bitfield::mask_t<Language>;
+    using bf = util::bitfield::mask_t<Language>;
 
     // clang-format off
 
     // All languages that exist across any SKU (PCGamingWiki cross-reference)
     inline constexpr bf k_all_menu =
-        bitfield::bit(Language::English)     |
-        bitfield::bit(Language::French)      |
-        bitfield::bit(Language::Spanish)     |
-        bitfield::bit(Language::Polish)      |
-        bitfield::bit(Language::German)      |
-        bitfield::bit(Language::ChineseTrad) |
-        bitfield::bit(Language::Italian)     |
-        bitfield::bit(Language::Japanese)    |
-        bitfield::bit(Language::Korean)      |
-        bitfield::bit(Language::Russian)     |
-        bitfield::bit(Language::Dutch)       |
-        bitfield::bit(Language::Brazil)      |
-        bitfield::bit(Language::Arabic)      |
-        bitfield::bit(Language::Mexican);
+        util::bitfield::bit(Language::English)     |
+        util::bitfield::bit(Language::French)      |
+        util::bitfield::bit(Language::Spanish)     |
+        util::bitfield::bit(Language::Polish)      |
+        util::bitfield::bit(Language::German)      |
+        util::bitfield::bit(Language::ChineseTrad) |
+        util::bitfield::bit(Language::Italian)     |
+        util::bitfield::bit(Language::Japanese)    |
+        util::bitfield::bit(Language::Korean)      |
+        util::bitfield::bit(Language::Russian)     |
+        util::bitfield::bit(Language::Dutch)       |
+        util::bitfield::bit(Language::Brazil)      |
+        util::bitfield::bit(Language::Arabic)      |
+        util::bitfield::bit(Language::Mexican);
     static_assert(k_all_menu == 0x00343B7EU);
 
     // Rogue shares one bitfield for UI + subtitles
@@ -67,13 +67,13 @@ namespace games::ac::rogue {
     static_assert(k_all_subtitle == 0x00343B7EU);
 
     inline constexpr bf k_all_audio =
-        bitfield::bit(Language::English)     |
-        bitfield::bit(Language::French)      |
-        bitfield::bit(Language::Spanish)     |
-        bitfield::bit(Language::German)      |
-        bitfield::bit(Language::Italian)     |
-        bitfield::bit(Language::Russian)     |
-        bitfield::bit(Language::Brazil);
+        util::bitfield::bit(Language::English)     |
+        util::bitfield::bit(Language::French)      |
+        util::bitfield::bit(Language::Spanish)     |
+        util::bitfield::bit(Language::German)      |
+        util::bitfield::bit(Language::Italian)     |
+        util::bitfield::bit(Language::Russian)     |
+        util::bitfield::bit(Language::Brazil);
     static_assert(k_all_audio == 0x0004112EU);
 
     inline constexpr auto k_language_names = std::to_array<std::pair<std::string_view, Language>>({

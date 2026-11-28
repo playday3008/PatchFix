@@ -4,7 +4,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -88,31 +88,31 @@ namespace hooks {
     } // namespace
 
     auto HookTraits<games::ac::rogue::ViewportScalingHook>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("ViewportScalingHook: installing");
+        logger::get()->trace("ViewportScalingHook: installing");
         auto start = addrs.scaling_branch_start.value();
         auto end   = addrs.scaling_branch_end.value();
         if (end <= start) {
-            log::get()->trace("ViewportScalingHook: invalid range 0x{:X}-0x{:X}", start, end);
+            logger::get()->trace("ViewportScalingHook: invalid range 0x{:X}-0x{:X}", start, end);
             return false;
         }
-        if (auto h = mem::make_hook<ViewportScalingBranch>(start, end)) {
+        if (auto h = mem::hook::make<ViewportScalingBranch>(start, end)) {
             g_scaling_branch_hook = std::move(*h);
         } else {
-            log::get()->error("ViewportScalingHook: scaling_branch hook failed: {}", h.error());
+            logger::get()->error("ViewportScalingHook: scaling_branch hook failed: {}", h.error());
             return false;
         }
         if (addrs.scaling_offsets) {
             auto offsets = addrs.scaling_offsets.value();
-            if (auto h = mem::make_hook<ScalingOffsetsHook>(offsets, offsets + 20)) {
+            if (auto h = mem::hook::make<ScalingOffsetsHook>(offsets, offsets + 20)) {
                 g_scaling_offsets_hook = std::move(*h);
             } else {
-                log::get()->error("ViewportScalingHook: scaling_offsets hook failed: {}",
-                                  h.error());
+                logger::get()->error("ViewportScalingHook: scaling_offsets hook failed: {}",
+                                     h.error());
                 return false;
             }
-            log::get()->trace("ViewportScalingHook: scaling_offsets at 0x{:X}", offsets);
+            logger::get()->trace("ViewportScalingHook: scaling_offsets at 0x{:X}", offsets);
         }
-        log::get()->trace("ViewportScalingHook: installed");
+        logger::get()->trace("ViewportScalingHook: installed");
         return true;
     }
 } // namespace hooks

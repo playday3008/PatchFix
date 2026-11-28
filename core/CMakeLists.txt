@@ -8,7 +8,7 @@ add_library(PatchFix.Core OBJECT
     src/mem/trampoline_pool.cpp
     src/vmp/integrity_bypass.cpp
     src/vmp/debug_breakin.cpp
-    src/vmp/pe_sections.cpp
+    src/win32/module.cpp
     src/win32/pe.cpp
     src/win32/timer_resolution.cpp
     src/diagnostics/stack_walker.cpp
@@ -18,7 +18,6 @@ add_library(PatchFix.Core OBJECT
     src/diagnostics/crash_handler.cpp
     src/diagnostics/unhandled_filter.cpp
     src/diagnostics/seh_guard.cpp
-    src/diagnostics/crash_logger.cpp
     src/diagnostics/patch_registry.cpp
     src/diagnostics/hook_context.cpp
     src/diagnostics/crash_journal.cpp

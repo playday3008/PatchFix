@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -28,7 +29,7 @@ namespace games::ac::rogue {
         ForceMulti  = 2,
         _count,
     };
-    static_assert(bitfield::counted_enum<MultiMonitor>);
+    static_assert(util::bitfield::counted_enum<MultiMonitor>);
 
     struct DisplayDetectionHook {};
 } // namespace games::ac::rogue

@@ -60,12 +60,12 @@ namespace mem::trampoline_pool {
 
     void reserve_near_main_image() {
         const auto lo       = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
-        const auto sections = win32::enumerate_sections(nullptr);
+        const auto sections = win32::pe::sections(nullptr);
         if (sections.empty()) {
             main_image_result() = std::unexpected(std::string("main image has no sections"));
             return;
         }
-        const auto hi = std::ranges::max(sections, {}, &win32::SectionInfo::end).end();
+        const auto hi = std::ranges::max(sections, {}, &win32::pe::Section::end).end();
 
         main_image_result() = reserve(lo, hi);
     }

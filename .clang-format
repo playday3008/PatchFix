@@ -85,6 +85,8 @@ IncludeCategories:
   # External libraries
   - Regex: '^<(injector|mini|safetyhook|spdlog|zydis)/'
     Priority: 40
+  - Regex: '^<safetyhook\.hpp>'
+    Priority: 40
   - Regex: '^<Hooking\.Patterns\.h>'
     Priority: 40
   # Angle-bracket fallback

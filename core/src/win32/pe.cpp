@@ -1,14 +1,18 @@
 #include "core/win32/pe.hpp"
 
-#include <filesystem>
+#include <cstdint>
+
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include <Windows.h>
 
-namespace win32 {
-    auto enumerate_sections(HMODULE hModule) -> std::vector<SectionInfo> {
+namespace win32::pe {
+    auto sections(HMODULE hModule) -> std::vector<Section> {
         auto base = reinterpret_cast<std::uintptr_t>(
             hModule != nullptr ? hModule : GetModuleHandleA(nullptr));
 
@@ -24,13 +28,13 @@ namespace win32 {
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
-        auto sections = std::span(IMAGE_FIRST_SECTION(nt), nt->FileHeader.NumberOfSections);
+        auto headers = std::span(IMAGE_FIRST_SECTION(nt), nt->FileHeader.NumberOfSections);
 #pragma clang diagnostic pop
 
-        std::vector<SectionInfo> result;
-        result.reserve(sections.size());
+        std::vector<Section> result;
+        result.reserve(headers.size());
 
-        for (const auto &sec : sections) {
+        for (const auto &sec : headers) {
             const auto *raw_name = reinterpret_cast<const char *>(sec.Name);
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
@@ -47,34 +51,12 @@ namespace win32 {
         return result;
     }
 
-    auto find_section(HMODULE hModule, std::string_view name) -> std::optional<SectionInfo> {
-        for (auto &sec : enumerate_sections(hModule)) {
+    auto find_section(HMODULE hModule, std::string_view name) -> std::optional<Section> {
+        for (auto &sec : sections(hModule)) {
             if (sec.name == name) {
                 return sec;
             }
         }
         return std::nullopt;
     }
-
-    auto get_module_path(HMODULE hModule) -> std::filesystem::path {
-        // Paths can exceed MAX_PATH where long paths are enabled. A result that
-        // fills the buffer may be truncated, so grow until it does not.
-        constexpr DWORD k_max_len = 32768;
-        std::wstring    buf(MAX_PATH, L'\0');
-        while (true) {
-            const DWORD len =
-                GetModuleFileNameW(hModule, buf.data(), static_cast<DWORD>(buf.size()));
-            if (len == 0) {
-                return {};
-            }
-            if (len < buf.size()) {
-                buf.resize(len);
-                return {std::move(buf)};
-            }
-            if (buf.size() >= k_max_len) {
-                return {};
-            }
-            buf.resize(buf.size() * 2);
-        }
-    }
-} // namespace win32
+} // namespace win32::pe

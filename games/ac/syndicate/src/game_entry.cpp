@@ -2,22 +2,22 @@
 
 #include <Windows.h>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
-#include "core/diagnostics/crash_logger.hpp"
 #include "core/diagnostics/crash_report.hpp"
 
 #include "games/ac/syndicate/registry.hpp"
-#include "games/game_init.hpp"
+#include "games/entry.hpp"
+#include "games/run.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wlanguage-extension-token"
 
-void game_init(HMODULE hModule, const std::stop_token &stop) {
+void games::init(HMODULE hModule, const std::stop_token &stop) {
     __try {
-        game_init_impl<games::ac::Syndicate>(hModule, stop, games::ac::syndicate::registry());
-    } __except (diagnostics::install_fault_filter(GetExceptionInformation(), "game_init")) {
-        log::get()->critical("Fatal exception during init — plugin disabled");
+        games::run<games::ac::Syndicate>(hModule, stop, games::ac::syndicate::registry());
+    } __except (diagnostics::fault_filter(GetExceptionInformation(), "games::init")) {
+        logger::get()->critical("Fatal exception during init — plugin disabled");
     }
 }
 

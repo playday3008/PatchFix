@@ -1,12 +1,13 @@
 #include "games/ac/syndicate/hooks/fps_unlock.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 
 #include <algorithm>
 #include <array>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
@@ -47,37 +48,37 @@ namespace hooks {
                                   uncap ? g_original_frame_time : 1000.0F / target);
 
             if (!gate_ok || !branch_ok || !time_ok) {
-                log::get()->error("FPSUnlockHook: failed to write {} patch "
-                                  "(flag gate {}, sleep branch {}, frame time {})",
-                                  uncap ? "uncap" : "cap",
-                                  gate_ok ? "ok" : "FAILED",
-                                  branch_ok ? "ok" : "FAILED",
-                                  time_ok ? "ok" : "FAILED");
+                logger::get()->error("FPSUnlockHook: failed to write {} patch "
+                                     "(flag gate {}, sleep branch {}, frame time {})",
+                                     uncap ? "uncap" : "cap",
+                                     gate_ok ? "ok" : "FAILED",
+                                     branch_ok ? "ok" : "FAILED",
+                                     time_ok ? "ok" : "FAILED");
                 return;
             }
 
             if (uncap) {
-                log::get()->trace("FPSUnlockHook: uncapped (restored flag gate)");
+                logger::get()->trace("FPSUnlockHook: uncapped (restored flag gate)");
             } else {
-                log::get()->trace("FPSUnlockHook: capped to {:.1f} FPS ({:.4f} ms)",
-                                  target,
-                                  1000.0F / target);
+                logger::get()->trace("FPSUnlockHook: capped to {:.1f} FPS ({:.4f} ms)",
+                                     target,
+                                     1000.0F / target);
             }
         }
     } // namespace
 
     void HookTraits<Tag>::on_reload(const Config &cfg) {
         float target = cfg.target.get();
-        log::get()->trace("FPSUnlockHook: on_reload target={}", target);
+        logger::get()->trace("FPSUnlockHook: on_reload target={}", target);
         apply_fps_patch(target);
     }
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
         g_sleep_branch_addr = addrs.fps_sleep_branch.value();
         g_flag_gate_addr    = g_sleep_branch_addr - 10;
-        log::get()->trace("FPSUnlockHook: sleep branch at 0x{:X}, flag gate at 0x{:X}",
-                          g_sleep_branch_addr,
-                          g_flag_gate_addr);
+        logger::get()->trace("FPSUnlockHook: sleep branch at 0x{:X}, flag gate at 0x{:X}",
+                             g_sleep_branch_addr,
+                             g_flag_gate_addr);
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
@@ -88,16 +89,16 @@ namespace hooks {
 
         auto mulss_addr   = addrs.fps_frame_time.value();
         g_frame_time_addr = mem::insn::read_rel(mulss_addr + 4, 4);
-        log::get()->trace("FPSUnlockHook: frame time constant at 0x{:X}", g_frame_time_addr);
+        logger::get()->trace("FPSUnlockHook: frame time constant at 0x{:X}", g_frame_time_addr);
 
         g_original_frame_time = mem::read<float>(g_frame_time_addr);
-        log::get()->trace("FPSUnlockHook: original frame time = {:.4f} ms ({:.1f} FPS)",
-                          g_original_frame_time,
-                          1000.0F / g_original_frame_time);
+        logger::get()->trace("FPSUnlockHook: original frame time = {:.4f} ms ({:.1f} FPS)",
+                             g_original_frame_time,
+                             1000.0F / g_original_frame_time);
 
         apply_fps_patch(games::ac::syndicate::registry().config<Tag>().target.get());
 
-        log::get()->trace("FPSUnlockHook: installed");
+        logger::get()->trace("FPSUnlockHook: installed");
         return true;
     }
 } // namespace hooks

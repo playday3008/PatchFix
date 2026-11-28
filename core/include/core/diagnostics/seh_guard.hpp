@@ -9,7 +9,7 @@
 
 #include <safetyhook/context.hpp>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/diagnostics/crash_report.hpp"
 
@@ -34,9 +34,9 @@ namespace diagnostics {
         }
         __try {
             Functor {}(regs);
-        } __except (callback_fault_filter(GetExceptionInformation(), Functor::name)) {
+        } __except (fault_filter(GetExceptionInformation(), Functor::name)) {
             s_faulted.store(true, std::memory_order_relaxed);
-            log::get(Functor::name)->critical("Hook callback crashed — permanently disabled");
+            logger::get(Functor::name)->critical("Hook callback crashed — permanently disabled");
         }
     }
 

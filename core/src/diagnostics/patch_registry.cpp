@@ -1,6 +1,10 @@
 #include "core/diagnostics/patch_registry.hpp"
 
+#include <cstddef>
+#include <cstdint>
+
 #include <algorithm>
+#include <mutex>
 #include <optional>
 #include <shared_mutex>
 #include <vector>
@@ -10,17 +14,17 @@ namespace diagnostics::patch_registry {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        std::shared_mutex       g_mutex;
-        std::vector<PatchEntry> g_patches;
+        std::shared_mutex  g_mutex;
+        std::vector<Entry> g_patches;
 #pragma clang diagnostic pop
     } // namespace
 
-    void register_patch(std::uintptr_t                base,
-                        std::size_t                   size,
-                        std::span<const std::uint8_t> original,
-                        std::string_view              hook_name,
-                        PatchType                     type) {
-        PatchEntry entry;
+    void add(std::uintptr_t                base,
+             std::size_t                   size,
+             std::span<const std::uint8_t> original,
+             std::string_view              hook_name,
+             Type                          type) {
+        Entry entry;
         entry.base      = base;
         entry.size      = size;
         entry.hook_name = hook_name;
@@ -31,7 +35,7 @@ namespace diagnostics::patch_registry {
         entry.original_size = static_cast<std::uint8_t>(copy_size);
 
         const std::unique_lock<std::shared_mutex> lock(g_mutex);
-        auto it = std::ranges::lower_bound(g_patches, base, {}, &PatchEntry::base);
+        auto it = std::ranges::lower_bound(g_patches, base, {}, &Entry::base);
 
         // Keep the first record for an address. A reload rewrites the same site
         // repeatedly, and re-registering would both record the already-patched
@@ -43,9 +47,9 @@ namespace diagnostics::patch_registry {
         g_patches.insert(it, entry);
     }
 
-    auto find_patch(std::uintptr_t addr) -> std::optional<PatchEntry> {
+    auto find(std::uintptr_t addr) -> std::optional<Entry> {
         const std::shared_lock<std::shared_mutex> lock(g_mutex);
-        auto it = std::ranges::upper_bound(g_patches, addr, {}, &PatchEntry::base);
+        auto it = std::ranges::upper_bound(g_patches, addr, {}, &Entry::base);
         if (it != g_patches.begin()) {
             --it;
             if (addr >= it->base && addr < it->base + it->size) {
@@ -55,12 +59,12 @@ namespace diagnostics::patch_registry {
         return std::nullopt;
     }
 
-    auto find_nearby(std::uintptr_t addr, std::size_t threshold) -> std::optional<PatchEntry> {
+    auto find_nearby(std::uintptr_t addr, std::size_t threshold) -> std::optional<Entry> {
         const std::shared_lock<std::shared_mutex> lock(g_mutex);
-        auto it = std::ranges::lower_bound(g_patches, addr, {}, &PatchEntry::base);
+        auto it = std::ranges::lower_bound(g_patches, addr, {}, &Entry::base);
 
-        std::optional<PatchEntry> best;
-        std::size_t               best_dist = threshold + 1;
+        std::optional<Entry> best;
+        std::size_t          best_dist = threshold + 1;
 
         if (it != g_patches.begin()) {
             auto prev     = std::prev(it);
@@ -84,7 +88,7 @@ namespace diagnostics::patch_registry {
         return best;
     }
 
-    auto all_patches() -> std::vector<PatchEntry> {
+    auto all() -> std::vector<Entry> {
         const std::shared_lock<std::shared_mutex> lock(g_mutex);
         return {g_patches.begin(), g_patches.end()};
     }

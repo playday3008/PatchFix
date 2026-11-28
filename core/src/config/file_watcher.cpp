@@ -5,152 +5,166 @@
 #include <array>
 #include <atomic>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <stop_token>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <version>
 #if defined(__cpp_lib_start_lifetime_as) && __cpp_lib_start_lifetime_as >= 202311L
-#    include <memory>
 #    define START_LIFETIME_AS_AVAILABLE
 #endif
 
 #include <Windows.h>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
-#include "core/win32/string.hpp"
 #include "core/win32/unique_handle.hpp"
+#include "core/win32/utf8.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
 
-FileWatcher::FileWatcher(const std::filesystem::path &file_path, Callback on_change)
-    : m_dir_path(file_path.parent_path().empty() ? std::filesystem::path(".")
-                                                 : file_path.parent_path()),
-      m_file_name(file_path.filename()),
-      m_on_change(std::move(on_change)),
-      m_thread([this](const std::stop_token &token) -> void { watch_loop(token); }) {}
+namespace config {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+    auto watcher() -> std::unique_ptr<FileWatcher> & {
+        static std::unique_ptr<FileWatcher> instance;
+        return instance;
+    }
+#pragma clang diagnostic pop
 
-void FileWatcher::stop() {
-    m_stopping.store(true, std::memory_order_release);
-    m_thread.request_stop();
-}
+    FileWatcher::FileWatcher(const std::filesystem::path &file_path, Callback on_change)
+        : m_dir_path(file_path.parent_path().empty() ? std::filesystem::path(".")
+                                                     : file_path.parent_path()),
+          m_file_name(file_path.filename()),
+          m_on_change(std::move(on_change)),
+          m_thread([this](const std::stop_token &token) -> void { watch_loop(token); }) {}
 
-void FileWatcher::watch_loop(const std::stop_token &token) {
-    log::get()->trace("FileWatcher: opening directory {}", win32::path_to_utf8(m_dir_path));
-    const win32::UniqueHandle<> dir_handle(
-        CreateFileW(m_dir_path.c_str(),
-                    FILE_LIST_DIRECTORY,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                    nullptr,
-                    OPEN_EXISTING,
-                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
-                    nullptr));
-    if (!dir_handle) {
-        log::get()->warn("FileWatcher: failed to open directory");
-        return;
+    void FileWatcher::stop() {
+        m_stopping.store(true, std::memory_order_release);
+        m_thread.request_stop();
     }
 
-    win32::UniqueHandle<win32::NullInvalid> stop_event(CreateEventA(nullptr, TRUE, FALSE, nullptr));
-    const std::stop_callback on_stop(token, [&] -> void { SetEvent(stop_event.get()); });
-
-    alignas(DWORD) std::array<std::byte, 4096> buffer {};
-    OVERLAPPED                                 overlapped {};
-
-    const win32::UniqueHandle<win32::NullInvalid> event_handle(
-        CreateEventA(nullptr, TRUE, FALSE, nullptr));
-    overlapped.hEvent = event_handle.get();
-
-    while (!token.stop_requested()) {
-        ResetEvent(overlapped.hEvent);
-        const BOOL ok = ReadDirectoryChangesW(dir_handle.get(),
-                                              buffer.data(),
-                                              static_cast<DWORD>(buffer.size()),
-                                              FALSE,
-                                              FILE_NOTIFY_CHANGE_LAST_WRITE,
-                                              nullptr,
-                                              &overlapped,
-                                              nullptr);
-        if (ok == FALSE) {
-            log::get()->warn("FileWatcher: ReadDirectoryChangesW failed");
-            break;
+    void FileWatcher::watch_loop(const std::stop_token &token) {
+        logger::get()->trace("FileWatcher: opening directory {}",
+                             win32::utf8::from_path(m_dir_path));
+        const win32::UniqueHandle<> dir_handle(
+            CreateFileW(m_dir_path.c_str(),
+                        FILE_LIST_DIRECTORY,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        nullptr,
+                        OPEN_EXISTING,
+                        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+                        nullptr));
+        if (!dir_handle) {
+            logger::get()->warn("FileWatcher: failed to open directory");
+            return;
         }
 
-        std::array  events = {overlapped.hEvent, stop_event.get()};
-        const DWORD wait   = WaitForMultipleObjects(2, events.data(), FALSE, INFINITE);
-        if (wait == WAIT_FAILED) {
-            log::get()->warn("FileWatcher: wait failed, hot-reload stopped");
-            break;
-        }
-        if (wait != WAIT_OBJECT_0) {
-            break;
-        }
+        win32::UniqueHandle<win32::NullInvalid> stop_event(
+            CreateEventA(nullptr, TRUE, FALSE, nullptr));
+        const std::stop_callback on_stop(token, [&] -> void { SetEvent(stop_event.get()); });
 
-        DWORD bytes_returned = 0;
-        if (GetOverlappedResult(dir_handle.get(), &overlapped, &bytes_returned, FALSE) == FALSE) {
-            continue;
-        }
-        if (bytes_returned == 0) {
-            continue;
-        }
+        alignas(DWORD) std::array<std::byte, 4096> buffer {};
+        OVERLAPPED                                 overlapped {};
 
-        if (records_name_our_file(std::span(buffer).first(bytes_returned))) {
-            // Coalesce the burst of writes an editor makes when saving. Waiting on
-            // the stop event rather than sleeping keeps shutdown prompt and stops
-            // us from running the callback on the way out.
-            constexpr DWORD k_debounce_ms = 100;
-            if (WaitForSingleObject(stop_event.get(), k_debounce_ms) == WAIT_OBJECT_0) {
-                return;
+        const win32::UniqueHandle<win32::NullInvalid> event_handle(
+            CreateEventA(nullptr, TRUE, FALSE, nullptr));
+        overlapped.hEvent = event_handle.get();
+
+        while (!token.stop_requested()) {
+            ResetEvent(overlapped.hEvent);
+            const BOOL ok = ReadDirectoryChangesW(dir_handle.get(),
+                                                  buffer.data(),
+                                                  static_cast<DWORD>(buffer.size()),
+                                                  FALSE,
+                                                  FILE_NOTIFY_CHANGE_LAST_WRITE,
+                                                  nullptr,
+                                                  &overlapped,
+                                                  nullptr);
+            if (ok == FALSE) {
+                logger::get()->warn("FileWatcher: ReadDirectoryChangesW failed");
+                break;
             }
-            if (m_stopping.load(std::memory_order_acquire)) {
-                return;
+
+            std::array  events = {overlapped.hEvent, stop_event.get()};
+            const DWORD wait   = WaitForMultipleObjects(2, events.data(), FALSE, INFINITE);
+            if (wait == WAIT_FAILED) {
+                logger::get()->warn("FileWatcher: wait failed, hot-reload stopped");
+                break;
             }
-            m_on_change();
+            if (wait != WAIT_OBJECT_0) {
+                break;
+            }
+
+            DWORD bytes_returned = 0;
+            if (GetOverlappedResult(dir_handle.get(), &overlapped, &bytes_returned, FALSE) ==
+                FALSE) {
+                continue;
+            }
+            if (bytes_returned == 0) {
+                continue;
+            }
+
+            if (records_name_our_file(std::span(buffer).first(bytes_returned))) {
+                // Coalesce the burst of writes an editor makes when saving. Waiting on
+                // the stop event rather than sleeping keeps shutdown prompt and stops
+                // us from running the callback on the way out.
+                constexpr DWORD k_debounce_ms = 100;
+                if (WaitForSingleObject(stop_event.get(), k_debounce_ms) == WAIT_OBJECT_0) {
+                    return;
+                }
+                if (m_stopping.load(std::memory_order_acquire)) {
+                    return;
+                }
+                m_on_change();
+            }
         }
     }
-}
 
-auto FileWatcher::records_name_our_file(std::span<const std::byte> records) const -> bool {
-    // Offsets come from the kernel, but the buffer is a fixed-size local, so every
-    // record is bounds-checked against what ReadDirectoryChangesW actually wrote.
-    std::size_t offset = 0;
-    while (offset + sizeof(FILE_NOTIFY_INFORMATION) <= records.size()) {
+    auto FileWatcher::records_name_our_file(std::span<const std::byte> records) const -> bool {
+        // Offsets come from the kernel, but the buffer is a fixed-size local, so every
+        // record is bounds-checked against what ReadDirectoryChangesW actually wrote.
+        std::size_t offset = 0;
+        while (offset + sizeof(FILE_NOTIFY_INFORMATION) <= records.size()) {
 #ifdef START_LIFETIME_AS_AVAILABLE
-        const auto *info =
-            std::start_lifetime_as<const FILE_NOTIFY_INFORMATION>(records.subspan(offset).data());
+            const auto *info = std::start_lifetime_as<const FILE_NOTIFY_INFORMATION>(
+                records.subspan(offset).data());
 #else
-        const auto *info =
-            reinterpret_cast<const FILE_NOTIFY_INFORMATION *>(records.subspan(offset).data());
+            const auto *info =
+                reinterpret_cast<const FILE_NOTIFY_INFORMATION *>(records.subspan(offset).data());
 #endif
 
-        const std::size_t name_end =
-            offsetof(FILE_NOTIFY_INFORMATION, FileName) + info->FileNameLength;
-        if (offset + name_end > records.size()) {
-            log::get()->warn("FileWatcher: truncated change record, ignoring");
-            return false;
-        }
-
-        try {
-            const std::wstring_view name(static_cast<LPCWCH>(info->FileName),
-                                         info->FileNameLength / sizeof(WCHAR));
-            if (std::filesystem::path(name) == m_file_name) {
-                log::get()->trace("FileWatcher: change detected for {}",
-                                  win32::wchar_to_utf8(name.data(), static_cast<int>(name.size())));
-                return true;
+            const std::size_t name_end =
+                offsetof(FILE_NOTIFY_INFORMATION, FileName) + info->FileNameLength;
+            if (offset + name_end > records.size()) {
+                logger::get()->warn("FileWatcher: truncated change record, ignoring");
+                return false;
             }
-        } catch (const std::exception &e) {
-            log::get()->warn("FileWatcher: wchar_to_utf8 failed: {}", e.what());
-            return false;
-        }
 
-        if (info->NextEntryOffset == 0) {
-            return false;
+            try {
+                const std::wstring_view name(static_cast<LPCWCH>(info->FileName),
+                                             info->FileNameLength / sizeof(WCHAR));
+                if (std::filesystem::path(name) == m_file_name) {
+                    logger::get()->trace("FileWatcher: change detected for {}",
+                                         win32::utf8::from_wide(name.data(),
+                                                                static_cast<int>(name.size())));
+                    return true;
+                }
+            } catch (const std::exception &e) {
+                logger::get()->warn("FileWatcher: from_wide failed: {}", e.what());
+                return false;
+            }
+
+            if (info->NextEntryOffset == 0) {
+                return false;
+            }
+            offset += info->NextEntryOffset;
         }
-        offset += info->NextEntryOffset;
+        return false;
     }
-    return false;
-}
+
+} // namespace config
 
 #pragma clang diagnostic pop

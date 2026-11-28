@@ -27,7 +27,7 @@ namespace games {
         { game_data<G>::vmp_section_prefix } -> std::convertible_to<std::string_view>;
     };
 
-    // game_init_impl requires this of the game it is instantiated for, so a
+    // games::run requires this of the game it is instantiated for, so a
     // game_data that lacks a member fails at the game's entry point. A
     // `vmprotect` declared without its section prefix fails here too, rather
     // than silently reading as not packed.

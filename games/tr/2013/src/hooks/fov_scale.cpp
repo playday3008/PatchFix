@@ -1,11 +1,13 @@
 #include "games/tr/2013/hooks/fov_scale.hpp"
 
+#include <cstdint>
+
 #include <algorithm>
 #include <numbers>
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -86,9 +88,9 @@ namespace hooks {
 
         template<typename Functor>
         auto install_one(mem::MidHook &slot, std::uintptr_t addr) -> bool {
-            auto result = mem::make_hook<Functor>(addr);
+            auto result = mem::hook::make<Functor>(addr);
             if (!result) {
-                log::get()->error("TR2013 FovScaleHook: 0x{:X}: {}", addr, result.error());
+                logger::get()->error("TR2013 FovScaleHook: 0x{:X}: {}", addr, result.error());
                 return false;
             }
             slot = std::move(*result);
@@ -105,11 +107,11 @@ namespace hooks {
             return false;
         }
 
-        log::get()->info("TR2013 FovScaleHook: installed at 0x{:X}, 0x{:X}, 0x{:X}, 0x{:X}",
-                         addrs.fov_exploration_store.value(),
-                         addrs.fov_aim_store.value(),
-                         addrs.fov_force_store.value(),
-                         addrs.fov_anchored_store.value());
+        logger::get()->info("TR2013 FovScaleHook: installed at 0x{:X}, 0x{:X}, 0x{:X}, 0x{:X}",
+                            addrs.fov_exploration_store.value(),
+                            addrs.fov_aim_store.value(),
+                            addrs.fov_force_store.value(),
+                            addrs.fov_anchored_store.value());
         return true;
     }
 } // namespace hooks

@@ -5,15 +5,13 @@
 
 #include <optional>
 
-#include <Windows.h>
+namespace mem::protect {
+    enum class Method : std::uint8_t { virtual_protect, nt_protect };
 
-namespace mem {
-    enum class ProtectMethod : std::uint8_t { virtual_protect, nt_protect };
+    void set_method(Method method);
 
-    void set_protect_method(ProtectMethod method);
-
-    auto protect_method() -> ProtectMethod;
-} // namespace mem
+    auto method() -> Method;
+} // namespace mem::protect
 
 namespace mem::detail {
     auto protect(std::uintptr_t addr, std::size_t size, std::uint32_t new_protect)

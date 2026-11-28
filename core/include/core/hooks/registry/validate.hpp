@@ -5,7 +5,7 @@
 #include "core/hooks/registry/dep_list.hpp"
 #include "core/hooks/registry/hook_traits.hpp"
 
-namespace hooks {
+namespace hooks::detail {
     template<typename Tag, typename List>
     constexpr bool is_in_list = false;
 
@@ -51,4 +51,4 @@ namespace hooks {
         static_assert(patterns_are_disjoint<Tag>(),
                       "A pattern cannot be both required and optional");
     };
-} // namespace hooks
+} // namespace hooks::detail

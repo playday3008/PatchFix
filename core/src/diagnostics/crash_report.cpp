@@ -2,8 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
+#include <algorithm>
 #include <array>
 #include <ranges>
 #include <span>
@@ -13,10 +13,12 @@
 
 #include <spdlog/spdlog.h>
 
-#include "core/diagnostics/crash_logger.hpp"
+#include "core/logger.hpp"
+
 #include "core/diagnostics/minidump.hpp"
 #include "core/diagnostics/patch_registry.hpp"
 #include "core/diagnostics/stack_walker.hpp"
+#include "core/win32/module.hpp"
 
 namespace diagnostics {
     namespace {
@@ -38,72 +40,74 @@ namespace diagnostics {
                 type_str = "UNKNOWN";
             }
 
-            log().critical("  Access violation: {} at address 0x{:016X}", type_str, fault_addr);
+            logger::crash().critical("  Access violation: {} at address 0x{:016X}",
+                                     type_str,
+                                     fault_addr);
         }
 
         void log_registers(const CONTEXT *ctx) {
 #ifdef _M_IX86
-            log().critical("  EAX={:08X}  EBX={:08X}  ECX={:08X}  EDX={:08X}",
-                           ctx->Eax,
-                           ctx->Ebx,
-                           ctx->Ecx,
-                           ctx->Edx);
-            log().critical("  ESI={:08X}  EDI={:08X}  EBP={:08X}  ESP={:08X}",
-                           ctx->Esi,
-                           ctx->Edi,
-                           ctx->Ebp,
-                           ctx->Esp);
-            log().critical("  EIP={:08X}  EFLAGS={:08X}", ctx->Eip, ctx->EFlags);
+            logger::crash().critical("  EAX={:08X}  EBX={:08X}  ECX={:08X}  EDX={:08X}",
+                                     ctx->Eax,
+                                     ctx->Ebx,
+                                     ctx->Ecx,
+                                     ctx->Edx);
+            logger::crash().critical("  ESI={:08X}  EDI={:08X}  EBP={:08X}  ESP={:08X}",
+                                     ctx->Esi,
+                                     ctx->Edi,
+                                     ctx->Ebp,
+                                     ctx->Esp);
+            logger::crash().critical("  EIP={:08X}  EFLAGS={:08X}", ctx->Eip, ctx->EFlags);
 #else
-            log().critical("  RAX={:016X}  RBX={:016X}  RCX={:016X}  RDX={:016X}",
-                           ctx->Rax,
-                           ctx->Rbx,
-                           ctx->Rcx,
-                           ctx->Rdx);
-            log().critical("  RSI={:016X}  RDI={:016X}  RBP={:016X}  RSP={:016X}",
-                           ctx->Rsi,
-                           ctx->Rdi,
-                           ctx->Rbp,
-                           ctx->Rsp);
-            log().critical("  R8 ={:016X}  R9 ={:016X}  R10={:016X}  R11={:016X}",
-                           ctx->R8,
-                           ctx->R9,
-                           ctx->R10,
-                           ctx->R11);
-            log().critical("  R12={:016X}  R13={:016X}  R14={:016X}  R15={:016X}",
-                           ctx->R12,
-                           ctx->R13,
-                           ctx->R14,
-                           ctx->R15);
-            log().critical("  RIP={:016X}  RFLAGS={:016X}", ctx->Rip, ctx->EFlags);
+            logger::crash().critical("  RAX={:016X}  RBX={:016X}  RCX={:016X}  RDX={:016X}",
+                                     ctx->Rax,
+                                     ctx->Rbx,
+                                     ctx->Rcx,
+                                     ctx->Rdx);
+            logger::crash().critical("  RSI={:016X}  RDI={:016X}  RBP={:016X}  RSP={:016X}",
+                                     ctx->Rsi,
+                                     ctx->Rdi,
+                                     ctx->Rbp,
+                                     ctx->Rsp);
+            logger::crash().critical("  R8 ={:016X}  R9 ={:016X}  R10={:016X}  R11={:016X}",
+                                     ctx->R8,
+                                     ctx->R9,
+                                     ctx->R10,
+                                     ctx->R11);
+            logger::crash().critical("  R12={:016X}  R13={:016X}  R14={:016X}  R15={:016X}",
+                                     ctx->R12,
+                                     ctx->R13,
+                                     ctx->R14,
+                                     ctx->R15);
+            logger::crash().critical("  RIP={:016X}  RFLAGS={:016X}", ctx->Rip, ctx->EFlags);
 #endif
         }
 
         void log_stack_trace(std::span<const StackFrame> frames) {
-            log().critical("  Stack trace ({} frames):", frames.size());
+            logger::crash().critical("  Stack trace ({} frames):", frames.size());
             for (const auto [i, frame] : std::views::enumerate(frames)) {
                 if (frame.module_base != 0) {
                     if (frame.has_symbol) {
-                        log().critical("    #{:02d}  {}+0x{:X} ({} +0x{:X})",
-                                       i,
-                                       frame.module_name,
-                                       frame.module_offset,
-                                       frame.symbol_name.data(),
-                                       frame.symbol_offset);
+                        logger::crash().critical("    #{:02d}  {}+0x{:X} ({} +0x{:X})",
+                                                 i,
+                                                 frame.module_name,
+                                                 frame.module_offset,
+                                                 frame.symbol_name.data(),
+                                                 frame.symbol_offset);
                     } else {
-                        log().critical("    #{:02d}  {}+0x{:X}",
-                                       i,
-                                       frame.module_name,
-                                       frame.module_offset);
+                        logger::crash().critical("    #{:02d}  {}+0x{:X}",
+                                                 i,
+                                                 frame.module_name,
+                                                 frame.module_offset);
                     }
                 } else {
-                    log().critical("    #{:02d}  0x{:016X}", i, frame.address);
+                    logger::crash().critical("    #{:02d}  0x{:016X}", i, frame.address);
                 }
             }
         }
 
-        void log_patch_bytes(const patch_registry::PatchEntry &patch) {
-            auto &logger     = log();
+        void log_patch_bytes(const patch_registry::Entry &patch) {
+            auto &crash_log  = logger::crash();
             auto  format_hex = [](std::span<const std::uint8_t> data) -> std::string {
                 std::string result;
                 result.reserve(data.size() * 3);
@@ -125,7 +129,7 @@ namespace diagnostics {
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
             auto orig_span =
                 std::span<const std::uint8_t>(patch.original_bytes.data(), patch.original_size);
-            logger.critical("VEH: >>> Original: {}", format_hex(orig_span));
+            crash_log.critical("VEH: >>> Original: {}", format_hex(orig_span));
 
             // We are already handling a fault, and the patch site is a plausible
             // candidate for the page that caused it, so read it the way that fails
@@ -138,11 +142,11 @@ namespace diagnostics {
                                   current.data(),
                                   copy_size,
                                   &read) == FALSE) {
-                logger.critical("VEH: >>> Current:  <unreadable>");
+                crash_log.critical("VEH: >>> Current:  <unreadable>");
                 return;
             }
-            logger.critical("VEH: >>> Current:  {}",
-                            format_hex(std::span<const std::uint8_t>(current.data(), read)));
+            crash_log.critical("VEH: >>> Current:  {}",
+                               format_hex(std::span<const std::uint8_t>(current.data(), read)));
 #pragma clang diagnostic pop
         }
 
@@ -163,7 +167,7 @@ namespace diagnostics {
 
             tl_in_fault_handler = true;
             log_crash_report(ep, context);
-            write_minidump(ep);
+            minidump::write(ep);
             tl_in_fault_handler = false;
 
             return EXCEPTION_EXECUTE_HANDLER;
@@ -214,15 +218,15 @@ namespace diagnostics {
     }
 
     void log_crash_report(EXCEPTION_POINTERS *ep, std::string_view context_name) {
-        auto *rec    = ep->ExceptionRecord;
-        auto  code   = static_cast<std::uint32_t>(rec->ExceptionCode);
-        auto &logger = log();
+        auto *rec       = ep->ExceptionRecord;
+        auto  code      = static_cast<std::uint32_t>(rec->ExceptionCode);
+        auto &crash_log = logger::crash();
 
-        logger.critical("=== CRASH in {} ===", context_name);
-        logger.critical("  Exception: {} (0x{:08X}) at 0x{:016X}",
-                        exception_code_name(code),
-                        code,
-                        reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress));
+        crash_log.critical("=== CRASH in {} ===", context_name);
+        crash_log.critical("  Exception: {} (0x{:08X}) at 0x{:016X}",
+                           exception_code_name(code),
+                           code,
+                           reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress));
 
         if (code == EXCEPTION_ACCESS_VIOLATION) {
             log_access_violation_detail(rec);
@@ -236,15 +240,15 @@ namespace diagnostics {
         resolve_symbols(frames);
         log_stack_trace(frames);
 
-        logger.critical("=== END CRASH REPORT ===");
-        logger.flush();
+        crash_log.critical("=== END CRASH REPORT ===");
+        crash_log.flush();
     }
 
     void log_crash_report_lightweight(EXCEPTION_POINTERS *ep) {
-        auto *rec    = ep->ExceptionRecord;
-        auto  code   = static_cast<std::uint32_t>(rec->ExceptionCode);
-        auto *ctx    = ep->ContextRecord;
-        auto &logger = log();
+        auto *rec       = ep->ExceptionRecord;
+        auto  code      = static_cast<std::uint32_t>(rec->ExceptionCode);
+        auto *ctx       = ep->ContextRecord;
+        auto &crash_log = logger::crash();
 
         auto fault_addr = reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress);
 
@@ -256,41 +260,41 @@ namespace diagnostics {
         if (has_module) {
             auto       base          = reinterpret_cast<std::uintptr_t>(hModule);
             auto       module_offset = fault_addr - base;
-            const auto module_name   = module_file_name(hModule);
+            const auto module_name   = win32::module::file_name(hModule);
             if (module_name.empty()) {
                 has_module = false;
             } else {
-                logger.critical("VEH: {} (0x{:08X}) at {}+0x{:X}",
-                                exception_code_name(code),
-                                code,
-                                module_name,
-                                module_offset);
+                crash_log.critical("VEH: {} (0x{:08X}) at {}+0x{:X}",
+                                   exception_code_name(code),
+                                   code,
+                                   module_name,
+                                   module_offset);
             }
         }
         if (!has_module) {
-            logger.critical("VEH: {} (0x{:08X}) at 0x{:016X}",
-                            exception_code_name(code),
-                            code,
-                            fault_addr);
+            crash_log.critical("VEH: {} (0x{:08X}) at 0x{:016X}",
+                               exception_code_name(code),
+                               code,
+                               fault_addr);
         }
 
-        logger.critical("VEH: IP={:016X} SP={:016X} BP={:016X}",
-                        context_ip(ctx),
-                        context_sp(ctx),
-                        context_bp(ctx));
-        logger.flush();
+        crash_log.critical("VEH: IP={:016X} SP={:016X} BP={:016X}",
+                           context_ip(ctx),
+                           context_sp(ctx),
+                           context_bp(ctx));
+        crash_log.flush();
     }
 
     void log_patch_attribution(EXCEPTION_POINTERS *ep) {
         auto rip = context_ip(ep->ContextRecord);
 
-        if (const auto patch = patch_registry::find_patch(rip)) {
-            log().critical("VEH: >>> Address patched by hook '{}' ({}, {} bytes at 0x{:X})",
-                           patch->hook_name,
-                           patch->type == patch_registry::PatchType::mid_hook ? "mid_hook"
-                                                                              : "byte_write",
-                           patch->size,
-                           patch->base);
+        if (const auto patch = patch_registry::find(rip)) {
+            logger::crash().critical(
+                "VEH: >>> Address patched by hook '{}' ({}, {} bytes at 0x{:X})",
+                patch->hook_name,
+                patch->type == patch_registry::Type::mid_hook ? "mid_hook" : "byte_write",
+                patch->size,
+                patch->base);
             log_patch_bytes(*patch);
             return;
         }
@@ -298,7 +302,7 @@ namespace diagnostics {
         if (const auto patch = patch_registry::find_nearby(rip, 64)) {
             auto past_end = patch->base + patch->size;
             auto distance = (rip >= past_end) ? rip - past_end : patch->base - rip;
-            log().critical(
+            logger::crash().critical(
                 "VEH: >>> Suspect: address is {} bytes from hook '{}' patch site (0x{:X}, {} bytes)",
                 distance,
                 patch->hook_name,
@@ -307,11 +311,7 @@ namespace diagnostics {
         }
     }
 
-    auto callback_fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int {
-        return fault_filter_impl(ep, hook_name);
-    }
-
-    auto install_fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int {
+    auto fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int {
         return fault_filter_impl(ep, hook_name);
     }
 } // namespace diagnostics

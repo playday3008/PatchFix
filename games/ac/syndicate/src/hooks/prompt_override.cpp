@@ -5,7 +5,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -52,25 +52,25 @@ namespace hooks {
     } // namespace
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("Syndicate PromptOverrideHook: installing");
+        logger::get()->trace("Syndicate PromptOverrideHook: installing");
 
         auto fn_addr = addrs.get_active_device_type.value();
         g_ret_addr   = fn_addr + 0x1F;
 
-        log::get()->trace("PromptOverrideHook: get_active_device_type at 0x{:X}, ret at 0x{:X}",
-                          fn_addr,
-                          g_ret_addr);
+        logger::get()->trace("PromptOverrideHook: get_active_device_type at 0x{:X}, ret at 0x{:X}",
+                             fn_addr,
+                             g_ret_addr);
 
-        auto hook_result = mem::make_hook<OverrideDeviceType>(fn_addr);
+        auto hook_result = mem::hook::make<OverrideDeviceType>(fn_addr);
         if (!hook_result) {
-            log::get()->error("PromptOverrideHook: hook failed: {}", hook_result.error());
+            logger::get()->error("PromptOverrideHook: hook failed: {}", hook_result.error());
             return false;
         }
         g_hook = std::move(*hook_result);
 
         const auto &cfg = games::ac::syndicate::registry().config<Tag>();
-        log::get()->info("PromptOverrideHook: installed (type={})",
-                         std::to_underlying(cfg.type.get()));
+        logger::get()->info("PromptOverrideHook: installed (type={})",
+                            std::to_underlying(cfg.type.get()));
         return true;
     }
 } // namespace hooks

@@ -1,4 +1,3 @@
-#include <cstddef>
 #include <cstdint>
 
 #include <algorithm>

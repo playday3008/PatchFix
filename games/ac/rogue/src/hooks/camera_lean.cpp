@@ -9,7 +9,7 @@
 
 #include <Windows.h>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
@@ -137,9 +137,9 @@ namespace hooks {
         const auto fps = std::max(cfg.reference_fps.get(), 0.0F);
         g_reference_fps.store(fps, std::memory_order_relaxed);
         if (fps <= 0.0F) {
-            log::get()->trace("CameraLean: lean disabled");
+            logger::get()->trace("CameraLean: lean disabled");
         } else {
-            log::get()->trace("CameraLean: reference fps {:.1f}", fps);
+            logger::get()->trace("CameraLean: reference fps {:.1f}", fps);
         }
     }
 
@@ -150,25 +150,25 @@ namespace hooks {
 
         // mov rax, [rip+disp32] inside the function that applies the FX rotation.
         g_camera_manager = mem::insn::read_rel(addrs.camera_manager_load.value() + 3);
-        log::get()->trace("CameraLean: camera manager global at 0x{:X}", g_camera_manager);
+        logger::get()->trace("CameraLean: camera manager global at 0x{:X}", g_camera_manager);
 
-        auto frame = mem::make_hook<SampleFrameTime>(addrs.camera_interpolate.value());
+        auto frame = mem::hook::make<SampleFrameTime>(addrs.camera_interpolate.value());
         if (!frame) {
-            log::get()->error("CameraLean: frame hook failed: {}", frame.error());
+            logger::get()->error("CameraLean: frame hook failed: {}", frame.error());
             return false;
         }
         g_frame_hook = std::move(*frame);
 
-        auto weight = mem::make_hook<ScaleTrackWeight>(addrs.track_weight_site.value());
+        auto weight = mem::hook::make<ScaleTrackWeight>(addrs.track_weight_site.value());
         if (!weight) {
-            log::get()->error("CameraLean: weight hook failed: {}", weight.error());
+            logger::get()->error("CameraLean: weight hook failed: {}", weight.error());
             g_frame_hook.reset();
             return false;
         }
         g_weight_hook = std::move(*weight);
 
         on_reload(games::ac::rogue::registry().config<Tag>());
-        log::get()->info("CameraLean: installed");
+        logger::get()->info("CameraLean: installed");
         return true;
     }
 } // namespace hooks

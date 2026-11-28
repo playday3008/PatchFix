@@ -9,25 +9,25 @@
 #include "core/hooks/registry/dep_list.hpp"
 #include "core/hooks/registry/hook_traits.hpp"
 
+namespace hooks::detail {
+    template<typename Tag>
+    struct HookState {
+        HookTraits<Tag>::Config config;
+        std::atomic<bool>       enabled {true};
+        // Written on the init thread, read on the watcher thread during reload.
+        std::atomic<bool> installed {false};
+    };
+
+    template<typename List>
+    struct make_storage;
+
+    template<typename... Tags>
+    struct make_storage<hook_list<Tags...>> {
+        using type = std::tuple<HookState<Tags>...>;
+    };
+} // namespace hooks::detail
+
 namespace hooks {
-    namespace detail {
-        template<typename Tag>
-        struct HookState {
-            HookTraits<Tag>::Config config;
-            std::atomic<bool>       enabled {true};
-            // Written on the init thread, read on the watcher thread during reload.
-            std::atomic<bool> installed {false};
-        };
-
-        template<typename List>
-        struct make_storage;
-
-        template<typename... Tags>
-        struct make_storage<hook_list<Tags...>> {
-            using type = std::tuple<HookState<Tags>...>;
-        };
-    } // namespace detail
-
     template<typename HookList>
     class Registry {
         using Storage = detail::make_storage<HookList>::type;

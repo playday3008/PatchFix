@@ -4,7 +4,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -72,7 +72,7 @@ namespace hooks {
             return;
         }
 
-        log::get()->info(
+        logger::get()->info(
             "DisplayDetection: reload mode={}, w={}, h={} — flag written by callback each frame",
             std::to_underlying(cfg.multi_monitor.get()),
             w,
@@ -80,15 +80,16 @@ namespace hooks {
     }
 
     auto HookTraits<games::ac::rogue::DisplayDetectionHook>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("DisplayDetectionHook: installing at 0x{:X}", addrs.display_flag.value());
+        logger::get()->trace("DisplayDetectionHook: installing at 0x{:X}",
+                             addrs.display_flag.value());
         auto addr = addrs.display_flag.value();
-        if (auto h = mem::make_hook<DisplayFlagHook>(addr, addr + 7)) {
+        if (auto h = mem::hook::make<DisplayFlagHook>(addr, addr + 7)) {
             g_display_hook = std::move(*h);
         } else {
-            log::get()->error("DisplayDetectionHook: hook failed: {}", h.error());
+            logger::get()->error("DisplayDetectionHook: hook failed: {}", h.error());
             return false;
         }
-        log::get()->trace("DisplayDetectionHook: installed");
+        logger::get()->trace("DisplayDetectionHook: installed");
         return true;
     }
 } // namespace hooks

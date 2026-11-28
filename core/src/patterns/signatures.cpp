@@ -21,7 +21,7 @@ namespace {
     };
 
     auto find_text_range() -> ScanRange {
-        auto text = win32::find_section(nullptr, ".text");
+        auto text = win32::pe::find_section(nullptr, ".text");
         if (!text) {
             return {};
         }

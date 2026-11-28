@@ -5,7 +5,7 @@ add_executable(PatchFix.Tests
     test_topo_sort.cpp
     test_pattern_report.cpp
     test_registry_reload.cpp
-    test_pe_file.cpp
+    test_pe.cpp
     test_stack_walker.cpp
     test_trampoline_pool.cpp
     test_unhandled_filter.cpp
@@ -14,6 +14,7 @@ add_executable(PatchFix.Tests
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/unhandled_filter.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/logger.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/mem/trampoline_pool.cpp"
+    "${CMAKE_SOURCE_DIR}/core/src/win32/module.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/win32/pe.cpp"
 )
 

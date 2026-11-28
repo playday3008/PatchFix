@@ -5,7 +5,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 #include "core/mem/write.hpp"
@@ -32,7 +32,8 @@ namespace hooks {
                 auto pid = static_cast<std::uint16_t>(regs.rax & 0xFFFFU);
 
                 if (pid == k_ds4_v1_pid || pid == k_ds4_v2_pid) {
-                    log::get()->trace("DS4v2FixHook: DS4 controller detected (PID=0x{:04X})", pid);
+                    logger::get()->trace("DS4v2FixHook: DS4 controller detected (PID=0x{:04X})",
+                                         pid);
                     return;
                 }
 
@@ -43,23 +44,24 @@ namespace hooks {
     } // namespace
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("Syndicate DS4v2FixHook: installing");
+        logger::get()->trace("Syndicate DS4v2FixHook: installing");
 
         auto match_addr = addrs.ds4_type_classify.value();
-        log::get()->trace("Syndicate DS4v2FixHook: DS4 PID check at 0x{:X}", match_addr);
+        logger::get()->trace("Syndicate DS4v2FixHook: DS4 PID check at 0x{:X}", match_addr);
 
         auto jnz_disp = mem::read<std::int8_t>(match_addr + 9);
         g_skip_target = match_addr + 10 + static_cast<std::uintptr_t>(jnz_disp);
-        log::get()->trace("Syndicate DS4v2FixHook: skip target at 0x{:X}", g_skip_target);
+        logger::get()->trace("Syndicate DS4v2FixHook: skip target at 0x{:X}", g_skip_target);
 
-        auto hook_result = mem::make_hook<CheckDS4PID>(match_addr, match_addr + 10);
+        auto hook_result = mem::hook::make<CheckDS4PID>(match_addr, match_addr + 10);
         if (!hook_result) {
-            log::get()->error("Syndicate DS4v2FixHook: hook failed: {}", hook_result.error());
+            logger::get()->error("Syndicate DS4v2FixHook: hook failed: {}", hook_result.error());
             return false;
         }
         g_hook = std::move(*hook_result);
 
-        log::get()->info("Syndicate DS4v2FixHook: installed — DS4 v2 (PID 0x09CC) now recognized");
+        logger::get()->info(
+            "Syndicate DS4v2FixHook: installed — DS4 v2 (PID 0x09CC) now recognized");
         return true;
     }
 } // namespace hooks

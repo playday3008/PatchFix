@@ -7,7 +7,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -65,31 +65,31 @@ namespace hooks {
     void HookTraits<Tag>::on_reload(const Config &cfg) {
         const float factor = cfg.factor.get();
         if (factor < games::ac::rogue::k_mouse_min_factor) {
-            log::get()->warn("MouseSmoothing: SmoothingFactor {} is below the {} floor, "
-                             "compensation off",
-                             factor,
-                             games::ac::rogue::k_mouse_min_factor);
+            logger::get()->warn("MouseSmoothing: SmoothingFactor {} is below the {} floor, "
+                                "compensation off",
+                                factor,
+                                games::ac::rogue::k_mouse_min_factor);
         } else if (factor >= 1.0F) {
-            log::get()->info("MouseSmoothing: SmoothingFactor 1.0, compensation off");
+            logger::get()->info("MouseSmoothing: SmoothingFactor 1.0, compensation off");
         } else {
-            log::get()->trace("MouseSmoothing: SmoothingFactor {}", factor);
+            logger::get()->trace("MouseSmoothing: SmoothingFactor {}", factor);
         }
     }
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
         auto addr = addrs.mouse_state_update.value();
-        log::get()->trace("MouseSmoothingHook: installing at 0x{:X}", addr);
+        logger::get()->trace("MouseSmoothingHook: installing at 0x{:X}", addr);
 
-        if (auto h = mem::make_hook<MouseSmoothingFunctor>(addr)) {
+        if (auto h = mem::hook::make<MouseSmoothingFunctor>(addr)) {
             g_mouse_hook = std::move(*h);
         } else {
-            log::get()->error("MouseSmoothingHook: hook failed: {}", h.error());
+            logger::get()->error("MouseSmoothingHook: hook failed: {}", h.error());
             return false;
         }
 
         on_reload(games::ac::rogue::registry().config<Tag>());
 
-        log::get()->info("MouseSmoothingHook: installed");
+        logger::get()->info("MouseSmoothingHook: installed");
         return true;
     }
 } // namespace hooks

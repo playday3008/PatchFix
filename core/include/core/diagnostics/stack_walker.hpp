@@ -24,7 +24,6 @@ namespace diagnostics {
     };
 
     auto capture_stack(const CONTEXT *ctx, std::span<StackFrame> buf) -> std::span<StackFrame>;
-    auto module_file_name(HMODULE module) -> std::string;
     void resolve_modules(std::span<StackFrame> frames);
     void resolve_symbols(std::span<StackFrame> frames);
 } // namespace diagnostics
