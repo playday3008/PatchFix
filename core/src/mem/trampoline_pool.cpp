@@ -11,6 +11,8 @@
 
 #include <safetyhook/allocator.hpp>
 
+#include "core/logger.hpp"
+
 #include "core/win32/pe.hpp"
 
 namespace mem::trampoline_pool {
@@ -59,6 +61,9 @@ namespace mem::trampoline_pool {
     }
 
     void reserve_near_main_image() {
+        if constexpr (!k_needed) {
+            return;
+        }
         const auto lo       = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
         const auto sections = win32::pe::sections(nullptr);
         if (sections.empty()) {
@@ -70,7 +75,16 @@ namespace mem::trampoline_pool {
         main_image_result() = reserve(lo, hi);
     }
 
-    auto main_image_reservation() -> const std::expected<std::uintptr_t, std::string> & {
-        return main_image_result();
+    void log_main_image_reservation() {
+        if constexpr (!k_needed) {
+            return;
+        }
+        if (const auto &pool = main_image_result()) {
+            logger::get()->info("Trampoline pool: {} KiB at 0x{:X}", k_size / 1024, *pool);
+        } else {
+            logger::get()->warn(
+                "Trampoline pool unavailable ({}); hooks at RIP-relative sites may fail",
+                pool.error());
+        }
     }
 } // namespace mem::trampoline_pool

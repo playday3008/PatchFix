@@ -18,9 +18,7 @@
 #include "core/diagnostics/minidump.hpp"
 #include "core/diagnostics/unhandled_filter.hpp"
 #include "core/mem/protect.hpp"
-#ifdef _WIN64
-#    include "core/mem/trampoline_pool.hpp"
-#endif
+#include "core/mem/trampoline_pool.hpp"
 #include "core/patterns/signatures.hpp"
 #include "core/vmp/debug_breakin.hpp"
 #include "core/vmp/integrity_bypass.hpp"
@@ -167,17 +165,7 @@ namespace games {
                 "full report");
         }
 
-#ifdef _WIN64
-        if (const auto &pool = mem::trampoline_pool::main_image_reservation()) {
-            logger::get()->info("Trampoline pool: {} KiB at 0x{:X}",
-                                mem::trampoline_pool::k_size / 1024,
-                                *pool);
-        } else {
-            logger::get()->warn(
-                "Trampoline pool unavailable ({}); hooks at RIP-relative sites may fail",
-                pool.error());
-        }
-#endif
+        mem::trampoline_pool::log_main_image_reservation();
 
         auto ini_path = dll_dir / (log_name + ".ini");
         detail::init_hooks<G>(registry, ini_path, stop);

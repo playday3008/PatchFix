@@ -90,12 +90,11 @@ namespace {
         auto operator=(NearMemoryHog &&) -> NearMemoryHog &      = delete;
     };
 
-    // The pool exists for x64 rel32 reach; x86 rel32 covers the whole address
-    // space, and the hog below would exhaust all of it.
-    void skip_unless_x64() {
-#ifndef _WIN64
-        SKIP("trampoline pool is x64-only");
-#endif
+    // On x86 the hog below would also exhaust the whole address space.
+    void skip_unless_needed() {
+        if (!mem::trampoline_pool::k_needed) {
+            SKIP("no trampoline pool on this architecture");
+        }
     }
 
     // mov eax, [rip+0]; ret; then padding so the hook has room to overwrite.
@@ -106,7 +105,7 @@ namespace {
 } // namespace
 
 TEST_CASE("pool is within rel32 reach of both ends of the range", "[trampoline_pool]") {
-    skip_unless_x64();
+    skip_unless_needed();
     const auto image = test_image();
 
     auto pool = mem::trampoline_pool::reserve(image.lo, image.hi);
@@ -118,7 +117,7 @@ TEST_CASE("pool is within rel32 reach of both ends of the range", "[trampoline_p
 
 TEST_CASE("mid hook on a RIP-relative instruction installs after near memory is exhausted",
           "[trampoline_pool]") {
-    skip_unless_x64();
+    skip_unless_needed();
     const auto image = test_image();
     REQUIRE(mem::trampoline_pool::reserve(image.lo, image.hi));
 

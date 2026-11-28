@@ -12,9 +12,7 @@
 #include "core/diagnostics/crash_handler.hpp"
 #include "core/diagnostics/crash_journal.hpp"
 #include "core/diagnostics/unhandled_filter.hpp"
-#ifdef _WIN64
-#    include "core/mem/trampoline_pool.hpp"
-#endif
+#include "core/mem/trampoline_pool.hpp"
 #include "core/vmp/integrity_bypass.hpp"
 #include "core/win32/timer_resolution.hpp"
 
@@ -37,12 +35,9 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved) {
         DisableThreadLibraryCalls(hModule);
         diagnostics::address_registry::register_plugin_module(hModule);
         diagnostics::crash_handler::install();
-#ifdef _WIN64
         // Before the init thread: the game claims memory near its image while
         // init waits on VMProtect, leaving no room for trampolines by hook time.
-        // x86 rel32 reaches the whole address space, so it needs no reservation.
         mem::trampoline_pool::reserve_near_main_image();
-#endif
         g_init_thread = std::make_unique<std::jthread>(
             [hModule](const std::stop_token &stop) -> void { games::init(hModule, stop); });
     } else if (reason == DLL_PROCESS_DETACH) {
