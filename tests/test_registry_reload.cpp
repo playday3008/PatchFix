@@ -35,7 +35,11 @@ namespace {
     Calls g_dependent;
 
     // Names of the hooks whose on_disable ran, in call order.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+#pragma clang diagnostic ignored "-Wglobal-constructors"
     std::vector<std::string> g_disable_order;
+#pragma clang diagnostic pop
 
     void reset_calls() {
         g_base      = {};

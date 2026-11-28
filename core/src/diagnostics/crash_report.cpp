@@ -126,7 +126,6 @@ namespace diagnostics {
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
             auto orig_span =
                 std::span<const std::uint8_t>(patch.original_bytes.data(), patch.original_size);
             crash_log.critical("VEH: >>> Original: {}", format_hex(orig_span));

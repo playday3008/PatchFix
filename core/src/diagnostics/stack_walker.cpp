@@ -17,11 +17,7 @@
 
 namespace diagnostics {
     namespace {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wexit-time-destructors"
-#pragma clang diagnostic ignored "-Wglobal-constructors"
         std::mutex g_dbghelp_mutex;
-#pragma clang diagnostic pop
 
         // Every dbghelp export used here, as X(name). Each becomes a `p<name>`
         // member typed from the SDK declaration and resolved by that name.

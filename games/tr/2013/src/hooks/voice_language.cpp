@@ -78,6 +78,8 @@ namespace hooks {
                     return;
                 }
                 auto *vtable = *static_cast<SetInt **>(settings);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
                 // Indexes the game's vtable.
                 // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
                 if (!vtable[k_set_int_slot](settings, nullptr, "VOLanguage", 0, language)) {
@@ -86,6 +88,7 @@ namespace hooks {
                         language);
                     return;
                 }
+#pragma clang diagnostic pop
                 logger::get()->info("TR2013 VoiceLanguageHook: saved voice language {}", language);
             }
         };
@@ -177,9 +180,12 @@ namespace hooks {
             if (addrs.vo_japanese_dir_flag) {
                 // The pattern lands on the flag's absolute address in a cmp.
                 std::uintptr_t flag = 0;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
                 std::memcpy(&flag,
                             reinterpret_cast<const void *>(addrs.vo_japanese_dir_flag.value()),
                             sizeof(flag));
+#pragma clang diagnostic pop
                 g_japanese_dir = reinterpret_cast<const std::uint8_t *>(flag);
             }
             auto list_addr   = addrs.vo_menu_list_check.value();

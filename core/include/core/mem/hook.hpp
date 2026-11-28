@@ -72,7 +72,10 @@ namespace mem::hook {
         // top, applying the transform twice, so refuse to install instead.
         const std::size_t         size = end > addr ? end - addr : 0;
         std::vector<std::uint8_t> saved(size);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
         std::memcpy(saved.data(), reinterpret_cast<const void *>(addr), size);
+#pragma clang diagnostic pop
         if (size != 0 && !nop(addr, size)) {
             return std::unexpected("MidHook: failed to erase the replaced instructions");
         }

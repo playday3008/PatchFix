@@ -47,7 +47,10 @@ namespace hooks {
 
         auto read_u32(std::uintptr_t addr) -> std::uint32_t {
             std::uint32_t value = 0;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
             std::memcpy(&value, reinterpret_cast<const void *>(addr), sizeof(value));
+#pragma clang diagnostic pop
             return value;
         }
 
@@ -67,9 +70,12 @@ namespace hooks {
                 if (slot_info_size == 0 || inflated_size != state_size) {
                     return;
                 }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
                 std::memcpy(reinterpret_cast<void *>(regs.esi + state_size),
                             reinterpret_cast<const void *>(regs.esi),
                             slot_info_size);
+#pragma clang diagnostic pop
                 logger::get()->info(
                     "TR2013 SaveCompatibilityHook: filled slot info of a save without it");
             }
@@ -135,7 +141,10 @@ namespace hooks {
                         scratch_len);
                     return;
                 }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
                 std::memcpy(dest, scratch.data(), dest_size);
+#pragma clang diagnostic pop
                 *dest_len = dest_size;
                 regs.eax  = 0;
                 logger::get()->info(
