@@ -22,6 +22,42 @@
 #include "core/win32/module.hpp"
 
 namespace diagnostics {
+    auto context_ip(const CONTEXT *ctx) -> std::uintptr_t {
+#ifdef PATCHFIX_ARCH_X86
+        return static_cast<std::uintptr_t>(ctx->Eip);
+#elifdef PATCHFIX_ARCH_X64
+        return static_cast<std::uintptr_t>(ctx->Rip);
+#elifdef PATCHFIX_ARCH_ARM64
+        return static_cast<std::uintptr_t>(ctx->Pc);
+#else
+#    error Unsupported architecture
+#endif
+    }
+
+    auto context_sp(const CONTEXT *ctx) -> std::uintptr_t {
+#ifdef PATCHFIX_ARCH_X86
+        return static_cast<std::uintptr_t>(ctx->Esp);
+#elifdef PATCHFIX_ARCH_X64
+        return static_cast<std::uintptr_t>(ctx->Rsp);
+#elifdef PATCHFIX_ARCH_ARM64
+        return static_cast<std::uintptr_t>(ctx->Sp);
+#else
+#    error Unsupported architecture
+#endif
+    }
+
+    auto context_fp(const CONTEXT *ctx) -> std::uintptr_t {
+#ifdef PATCHFIX_ARCH_X86
+        return static_cast<std::uintptr_t>(ctx->Ebp);
+#elifdef PATCHFIX_ARCH_X64
+        return static_cast<std::uintptr_t>(ctx->Rbp);
+#elifdef PATCHFIX_ARCH_ARM64
+        return static_cast<std::uintptr_t>(ctx->Fp);
+#else
+#    error Unsupported architecture
+#endif
+    }
+
     namespace {
         void log_access_violation_detail(const EXCEPTION_RECORD *rec) {
             if (rec->NumberParameters < 2) {
