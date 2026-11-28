@@ -46,7 +46,7 @@ namespace diagnostics {
         }
 
         void log_registers(const CONTEXT *ctx) {
-#ifdef _M_IX86
+#if defined(_X86_)
             logger::crash().critical("  EAX={:08X}  EBX={:08X}  ECX={:08X}  EDX={:08X}",
                                      ctx->Eax,
                                      ctx->Ebx,
@@ -58,7 +58,7 @@ namespace diagnostics {
                                      ctx->Ebp,
                                      ctx->Esp);
             logger::crash().critical("  EIP={:08X}  EFLAGS={:08X}", ctx->Eip, ctx->EFlags);
-#else
+#elif defined(_AMD64_)
             logger::crash().critical("  RAX={:016X}  RBX={:016X}  RCX={:016X}  RDX={:016X}",
                                      ctx->Rax,
                                      ctx->Rbx,
@@ -80,6 +80,50 @@ namespace diagnostics {
                                      ctx->R14,
                                      ctx->R15);
             logger::crash().critical("  RIP={:016X}  RFLAGS={:016X}", ctx->Rip, ctx->EFlags);
+#elif defined(_ARM64_)
+            logger::crash().critical("  X0 ={:016X}  X1 ={:016X}  X2 ={:016X}  X3 ={:016X}",
+                                     ctx->X0,
+                                     ctx->X1,
+                                     ctx->X2,
+                                     ctx->X3);
+            logger::crash().critical("  X4 ={:016X}  X5 ={:016X}  X6 ={:016X}  X7 ={:016X}",
+                                     ctx->X4,
+                                     ctx->X5,
+                                     ctx->X6,
+                                     ctx->X7);
+            logger::crash().critical("  X8 ={:016X}  X9 ={:016X}  X10={:016X}  X11={:016X}",
+                                     ctx->X8,
+                                     ctx->X9,
+                                     ctx->X10,
+                                     ctx->X11);
+            logger::crash().critical("  X12={:016X}  X13={:016X}  X14={:016X}  X15={:016X}",
+                                     ctx->X12,
+                                     ctx->X13,
+                                     ctx->X14,
+                                     ctx->X15);
+            logger::crash().critical("  X16={:016X}  X17={:016X}  X18={:016X}  X19={:016X}",
+                                     ctx->X16,
+                                     ctx->X17,
+                                     ctx->X18,
+                                     ctx->X19);
+            logger::crash().critical("  X20={:016X}  X21={:016X}  X22={:016X}  X23={:016X}",
+                                     ctx->X20,
+                                     ctx->X21,
+                                     ctx->X22,
+                                     ctx->X23);
+            logger::crash().critical("  X24={:016X}  X25={:016X}  X26={:016X}  X27={:016X}",
+                                     ctx->X24,
+                                     ctx->X25,
+                                     ctx->X26,
+                                     ctx->X27);
+            logger::crash().critical("  X28={:016X}  FP ={:016X}  LR ={:016X}  SP ={:016X}",
+                                     ctx->X28,
+                                     ctx->Fp,
+                                     ctx->Lr,
+                                     ctx->Sp);
+            logger::crash().critical("  PC ={:016X}  CPSR={:08X}", ctx->Pc, ctx->Cpsr);
+#else
+#    error Unsupported architecture
 #endif
         }
 
@@ -277,10 +321,10 @@ namespace diagnostics {
                                fault_addr);
         }
 
-        crash_log.critical("VEH: IP={:016X} SP={:016X} BP={:016X}",
+        crash_log.critical("VEH: IP={:016X} SP={:016X} FP={:016X}",
                            context_ip(ctx),
                            context_sp(ctx),
-                           context_bp(ctx));
+                           context_fp(ctx));
         crash_log.flush();
     }
 

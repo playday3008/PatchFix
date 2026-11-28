@@ -9,24 +9,36 @@
 namespace diagnostics {
     /// Instruction, stack and frame pointer of a CONTEXT, for either architecture.
     [[nodiscard]] inline auto context_ip(const CONTEXT *ctx) -> std::uintptr_t {
-#ifdef _M_IX86
+#if defined(_X86_)
         return static_cast<std::uintptr_t>(ctx->Eip);
-#else
+#elif defined(_AMD64_)
         return static_cast<std::uintptr_t>(ctx->Rip);
+#elif defined(_ARM64_)
+        return static_cast<std::uintptr_t>(ctx->Pc);
+#else
+#    error Unsupported architecture
 #endif
     }
     [[nodiscard]] inline auto context_sp(const CONTEXT *ctx) -> std::uintptr_t {
-#ifdef _M_IX86
+#if defined(_X86_)
         return static_cast<std::uintptr_t>(ctx->Esp);
-#else
+#elif defined(_AMD64_)
         return static_cast<std::uintptr_t>(ctx->Rsp);
+#elif defined(_ARM64_)
+        return static_cast<std::uintptr_t>(ctx->Sp);
+#else
+#    error Unsupported architecture
 #endif
     }
-    [[nodiscard]] inline auto context_bp(const CONTEXT *ctx) -> std::uintptr_t {
-#ifdef _M_IX86
+    [[nodiscard]] inline auto context_fp(const CONTEXT *ctx) -> std::uintptr_t {
+#if defined(_X86_)
         return static_cast<std::uintptr_t>(ctx->Ebp);
-#else
+#elif defined(_AMD64_)
         return static_cast<std::uintptr_t>(ctx->Rbp);
+#elif defined(_ARM64_)
+        return static_cast<std::uintptr_t>(ctx->Fp);
+#else
+#    error Unsupported architecture
 #endif
     }
 
