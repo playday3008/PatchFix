@@ -6,36 +6,38 @@
 
 #include <Windows.h>
 
+#include "core/arch.hpp"
+
 namespace diagnostics {
     /// Instruction, stack and frame pointer of a CONTEXT, for either architecture.
     [[nodiscard]] inline auto context_ip(const CONTEXT *ctx) -> std::uintptr_t {
-#if defined(_X86_)
+#ifdef PATCHFIX_ARCH_X86
         return static_cast<std::uintptr_t>(ctx->Eip);
-#elif defined(_AMD64_)
+#elifdef PATCHFIX_ARCH_X64
         return static_cast<std::uintptr_t>(ctx->Rip);
-#elif defined(_ARM64_)
+#elifdef PATCHFIX_ARCH_ARM64
         return static_cast<std::uintptr_t>(ctx->Pc);
 #else
 #    error Unsupported architecture
 #endif
     }
     [[nodiscard]] inline auto context_sp(const CONTEXT *ctx) -> std::uintptr_t {
-#if defined(_X86_)
+#ifdef PATCHFIX_ARCH_X86
         return static_cast<std::uintptr_t>(ctx->Esp);
-#elif defined(_AMD64_)
+#elifdef PATCHFIX_ARCH_X64
         return static_cast<std::uintptr_t>(ctx->Rsp);
-#elif defined(_ARM64_)
+#elifdef PATCHFIX_ARCH_ARM64
         return static_cast<std::uintptr_t>(ctx->Sp);
 #else
 #    error Unsupported architecture
 #endif
     }
     [[nodiscard]] inline auto context_fp(const CONTEXT *ctx) -> std::uintptr_t {
-#if defined(_X86_)
+#ifdef PATCHFIX_ARCH_X86
         return static_cast<std::uintptr_t>(ctx->Ebp);
-#elif defined(_AMD64_)
+#elifdef PATCHFIX_ARCH_X64
         return static_cast<std::uintptr_t>(ctx->Rbp);
-#elif defined(_ARM64_)
+#elifdef PATCHFIX_ARCH_ARM64
         return static_cast<std::uintptr_t>(ctx->Fp);
 #else
 #    error Unsupported architecture

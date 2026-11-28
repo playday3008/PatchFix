@@ -13,6 +13,7 @@
 #include <Windows.h>
 #include <DbgHelp.h>
 
+#include "core/arch.hpp"
 #include "core/win32/module.hpp"
 
 namespace diagnostics {
@@ -21,7 +22,7 @@ namespace diagnostics {
 
         // Every dbghelp export used here, as X(name). Each becomes a `p<name>`
         // member typed from the SDK declaration and resolved by that name.
-#ifdef _M_IX86
+#ifdef PATCHFIX_ARCH_X86
 #    define DBGHELP_EXPORTS(X)      \
         X(SymInitialize)            \
         X(SymFromAddr)              \
@@ -75,7 +76,7 @@ namespace diagnostics {
 #pragma clang diagnostic pop
 
         auto out = buf.begin();
-#ifdef _M_IX86
+#ifdef PATCHFIX_ARCH_X86
         // x86 has no unwind tables. StackWalk64 follows the EBP chain and uses
         // FPO records where symbols provide them, so a frame-pointer-omitting
         // function without symbols can end the walk early.

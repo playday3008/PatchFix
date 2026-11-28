@@ -15,6 +15,7 @@
 
 #include "core/logger.hpp"
 
+#include "core/arch.hpp"
 #include "core/diagnostics/minidump.hpp"
 #include "core/diagnostics/patch_registry.hpp"
 #include "core/diagnostics/stack_walker.hpp"
@@ -46,7 +47,7 @@ namespace diagnostics {
         }
 
         void log_registers(const CONTEXT *ctx) {
-#if defined(_X86_)
+#ifdef PATCHFIX_ARCH_X86
             logger::crash().critical("  EAX={:08X}  EBX={:08X}  ECX={:08X}  EDX={:08X}",
                                      ctx->Eax,
                                      ctx->Ebx,
@@ -58,7 +59,7 @@ namespace diagnostics {
                                      ctx->Ebp,
                                      ctx->Esp);
             logger::crash().critical("  EIP={:08X}  EFLAGS={:08X}", ctx->Eip, ctx->EFlags);
-#elif defined(_AMD64_)
+#elifdef PATCHFIX_ARCH_X64
             logger::crash().critical("  RAX={:016X}  RBX={:016X}  RCX={:016X}  RDX={:016X}",
                                      ctx->Rax,
                                      ctx->Rbx,
@@ -80,7 +81,7 @@ namespace diagnostics {
                                      ctx->R14,
                                      ctx->R15);
             logger::crash().critical("  RIP={:016X}  RFLAGS={:016X}", ctx->Rip, ctx->EFlags);
-#elif defined(_ARM64_)
+#elifdef PATCHFIX_ARCH_ARM64
             logger::crash().critical("  X0 ={:016X}  X1 ={:016X}  X2 ={:016X}  X3 ={:016X}",
                                      ctx->X0,
                                      ctx->X1,

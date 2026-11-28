@@ -7,6 +7,8 @@
 #include <optional>
 #include <utility>
 
+#include "core/arch.hpp"
+
 namespace mem::insn {
     inline constexpr std::uint8_t op_nop         = 0x90;
     inline constexpr std::uint8_t op_ret         = 0xC3;
@@ -61,7 +63,7 @@ namespace mem::insn {
                 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
                 auto modrm = *reinterpret_cast<const std::uint8_t *>(addr + 1);
                 if (modrm == modrm_call_rip || modrm == modrm_jmp_rip) {
-#ifdef _M_IX86
+#ifdef PATCHFIX_ARCH_X86
                     // x86 encodes this form as an absolute [disp32], not RIP-relative.
                     std::uint32_t disp = 0;
                     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
