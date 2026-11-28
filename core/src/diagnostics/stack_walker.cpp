@@ -68,6 +68,24 @@ namespace diagnostics {
 #undef DBGHELP_EXPORTS
     } // namespace
 
+#ifndef PATCHFIX_ARCH_X86
+    namespace {
+        // Returns from a leaf frame by hand. The stack bounds check keeps a
+        // corrupt rsp from faulting again inside the crash handler.
+        auto pop_leaf_return(CONTEXT &ctx) -> bool {
+            ULONG_PTR low  = 0;
+            ULONG_PTR high = 0;
+            GetCurrentThreadStackLimits(&low, &high);
+            if (ctx.Rsp < low || ctx.Rsp > high - sizeof(DWORD64)) {
+                return false;
+            }
+            ctx.Rip = *reinterpret_cast<const DWORD64 *>(ctx.Rsp);
+            ctx.Rsp += sizeof(DWORD64);
+            return true;
+        }
+    } // namespace
+#endif
+
     auto capture_stack(const CONTEXT *ctx, std::span<StackFrame> buf) -> std::span<StackFrame> {
         CONTEXT local_ctx {};
 #pragma clang diagnostic push
@@ -113,7 +131,7 @@ namespace diagnostics {
             ++out;
         }
 #else
-        while (out != buf.end()) {
+        for (bool first = true; out != buf.end(); first = false) {
             if (local_ctx.Rip == 0) {
                 break;
             }
@@ -124,7 +142,20 @@ namespace diagnostics {
             DWORD64 image_base = 0;
             auto   *fn_entry   = RtlLookupFunctionEntry(local_ctx.Rip, &image_base, nullptr);
             if (fn_entry == nullptr) {
-                break;
+                // Either a leaf function, which has not touched rsp, so its
+                // return address is on top of the stack; or code with no unwind
+                // data at all (packed sections, hook stubs, generated code).
+                // Only the faulting frame can be a leaf, and only a return
+                // address that lands in unwindable code is trusted, so the
+                // latter ends the walk instead of adding made-up frames.
+                if (!first || !pop_leaf_return(local_ctx)) {
+                    break;
+                }
+                DWORD64 caller_base = 0;
+                if (RtlLookupFunctionEntry(local_ctx.Rip, &caller_base, nullptr) == nullptr) {
+                    break;
+                }
+                continue;
             }
 
             const void *handler_data      = nullptr;

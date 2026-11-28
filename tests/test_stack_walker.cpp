@@ -49,6 +49,26 @@ namespace {
         level1();
         return g_captured;
     }
+
+    // Faults without a prologue of its own, so x64 emits no unwind entry for
+    // it and the walk has to recover the caller from the top of the stack.
+    [[gnu::noinline]] auto leaf_read(const volatile int *p) -> int {
+        return *p;
+    }
+
+    // Read through a volatile so the compiler cannot see the null and fold the
+    // faulting load away.
+    const volatile int *volatile g_bad_ptr = nullptr;
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wlanguage-extension-token"
+    [[gnu::noinline]] void fault_in_leaf() {
+        __try {
+            g_sink = leaf_read(g_bad_ptr);
+        } __except (filter(GetExceptionInformation())) {
+        }
+    }
+#pragma clang diagnostic pop
 } // namespace
 
 TEST_CASE("capture_stack walks past the faulting frame", "[stack_walker]") {
@@ -65,4 +85,14 @@ TEST_CASE("capture_stack stops at the buffer size", "[stack_walker]") {
     std::array<diagnostics::StackFrame, 2> buf {};
 
     CHECK(capture_into(buf) == 2);
+}
+
+TEST_CASE("capture_stack walks out of a leaf function", "[stack_walker]") {
+    std::array<diagnostics::StackFrame, diagnostics::k_max_frames> buf {};
+    g_buf      = buf;
+    g_captured = 0;
+    fault_in_leaf();
+
+    // The leaf, fault_in_leaf, and at least this test body above them.
+    REQUIRE(g_captured >= 3);
 }
