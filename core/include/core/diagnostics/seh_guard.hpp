@@ -5,7 +5,7 @@
 #include <string_view>
 #include <type_traits>
 
-#include <Windows.h>
+#include <excpt.h>
 
 #include <safetyhook/context.hpp>
 
