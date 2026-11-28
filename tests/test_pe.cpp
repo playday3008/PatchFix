@@ -1,46 +1,67 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
+#include <bit>
+#include <iterator>
 #include <vector>
+
+#include <Windows.h>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "core/win32/pe.hpp"
 
 namespace {
-    // Minimal PE far enough along to exercise the section walk: e_lfanew, a COFF
-    // header giving the section count and optional-header size, and one section.
+    template<typename T>
+    void put(std::vector<std::uint8_t> &img, std::size_t offset, const T &value) {
+        const auto bytes = std::bit_cast<std::array<std::uint8_t, sizeof(T)>>(value);
+        std::ranges::copy(bytes, std::next(img.begin(), static_cast<std::ptrdiff_t>(offset)));
+    }
+
+    auto section(std::uint32_t rva,
+                 std::uint32_t virtual_size,
+                 std::uint32_t raw_ptr,
+                 std::uint32_t raw_size) -> IMAGE_SECTION_HEADER {
+        return {
+            .Name                 = {},
+            .Misc                 = {.VirtualSize = virtual_size},
+            .VirtualAddress       = rva,
+            .SizeOfRawData        = raw_size,
+            .PointerToRawData     = raw_ptr,
+            .PointerToRelocations = 0,
+            .PointerToLinenumbers = 0,
+            .NumberOfRelocations  = 0,
+            .NumberOfLinenumbers  = 0,
+            .Characteristics      = 0,
+        };
+    }
+
+    // Minimal PE far enough along to exercise the section walk: the DOS and NT
+    // signatures, a file header giving the section count and optional-header
+    // size, and two sections.
     auto make_image() -> std::vector<std::uint8_t> {
-        std::vector<std::uint8_t> img(0x400, 0);
+        std::vector<std::uint8_t> img(0x3000, 0);
 
-        constexpr std::uint32_t pe = 0x80;
-        img[0x3C]                  = pe;
+        constexpr std::size_t   nt                   = 0x80;
+        constexpr std::uint16_t optional_header_size = 8;
+        IMAGE_DOS_HEADER        dos {};
+        dos.e_magic  = IMAGE_DOS_SIGNATURE;
+        dos.e_lfanew = nt;
+        put(img, 0, dos);
+        put(img, nt, DWORD {IMAGE_NT_SIGNATURE});
 
-        auto put16 = [&img](std::size_t off, std::uint16_t v) -> void {
-            img[off]     = static_cast<std::uint8_t>(v & 0xFF);
-            img[off + 1] = static_cast<std::uint8_t>(v >> 8);
-        };
-        auto put32 = [&img](std::size_t off, std::uint32_t v) -> void {
-            for (std::size_t i = 0; i < 4; ++i) {
-                img[off + i] = static_cast<std::uint8_t>((v >> (i * 8)) & 0xFF);
-            }
-        };
+        IMAGE_FILE_HEADER file {};
+        file.NumberOfSections     = 2;
+        file.SizeOfOptionalHeader = optional_header_size;
+        put(img, nt + offsetof(IMAGE_NT_HEADERS32, FileHeader), file);
 
-        put16(pe + 6, 2);  // section count
-        put16(pe + 20, 8); // optional header size
-
-        auto table = pe + 24 + 8;
+        const auto table = nt + offsetof(IMAGE_NT_HEADERS32, OptionalHeader) + optional_header_size;
         // .text: rva 0x1000 size 0x2000, raw at 0x400 size 0x2000
-        put32(table + 8, 0x2000);
-        put32(table + 12, 0x1000);
-        put32(table + 16, 0x2000);
-        put32(table + 20, 0x400);
+        put(img, table, section(0x1000, 0x2000, 0x400, 0x2000));
         // .data: rva 0x4000 virtual 0x1000 but only 0x200 on disk, raw at 0x2400
-        put32(table + 40 + 8, 0x1000);
-        put32(table + 40 + 12, 0x4000);
-        put32(table + 40 + 16, 0x200);
-        put32(table + 40 + 20, 0x2400);
+        put(img, table + sizeof(IMAGE_SECTION_HEADER), section(0x4000, 0x1000, 0x2400, 0x200));
         return img;
     }
 } // namespace
@@ -60,6 +81,12 @@ TEST_CASE("rva_to_file_offset spans a section larger in memory than on disk") {
     REQUIRE(win32::pe::rva_to_file_offset(img, 0x4800) == 0x2C00);
 }
 
+TEST_CASE("rva_to_file_offset rejects an offset past the end of the file") {
+    auto img = make_image();
+    img.resize(0x2C00);
+    REQUIRE_FALSE(win32::pe::rva_to_file_offset(img, 0x4800).has_value());
+}
+
 TEST_CASE("rva_to_file_offset rejects an RVA in no section") {
     auto img = make_image();
     REQUIRE_FALSE(win32::pe::rva_to_file_offset(img, 0x500).has_value());
@@ -71,8 +98,18 @@ TEST_CASE("rva_to_file_offset refuses a truncated image") {
     REQUIRE_FALSE(win32::pe::rva_to_file_offset(tiny, 0x1000).has_value());
 }
 
-TEST_CASE("read_at refuses to run off the end") {
-    const std::array<std::uint8_t, 4> buf {1, 2, 3, 4};
-    REQUIRE(win32::pe::detail::read_at<std::uint32_t>(buf, 0).has_value());
-    REQUIRE_FALSE(win32::pe::detail::read_at<std::uint32_t>(buf, 1).has_value());
+TEST_CASE("rva_to_file_offset refuses an image without PE signatures") {
+    auto img  = make_image();
+    img.at(0) = 0;
+    REQUIRE_FALSE(win32::pe::rva_to_file_offset(img, 0x1000).has_value());
+
+    img          = make_image();
+    img.at(0x80) = 0;
+    REQUIRE_FALSE(win32::pe::rva_to_file_offset(img, 0x1000).has_value());
+}
+
+TEST_CASE("rva_to_file_offset refuses a section table past the end of the file") {
+    auto img = make_image();
+    img.resize(0xA0);
+    REQUIRE_FALSE(win32::pe::rva_to_file_offset(img, 0x1000).has_value());
 }
