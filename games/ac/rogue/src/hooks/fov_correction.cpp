@@ -47,13 +47,19 @@ namespace hooks {
         struct FOVCorrectionFunctor {
             [[maybe_unused]] static constexpr std::string_view name = "FOVCorrection";
 
-            [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                auto *camera = reinterpret_cast<games::ac::rogue::CameraSettings *>(regs.rbx);
+            /// Replays the erased `movss dword ptr [rbx+0x40], xmm6`.
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                reinterpret_cast<games::ac::rogue::CameraSettings *>(regs.rbx)->fov =
+                    regs.xmm6.f32[0];
+            }
 
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 if (!games::ac::rogue::registry().enabled<Tag>()) {
-                    camera->fov = regs.xmm6.f32[0];
+                    replay(regs);
                     return;
                 }
+
+                auto *camera = reinterpret_cast<games::ac::rogue::CameraSettings *>(regs.rbx);
 
                 float fov = regs.xmm6.f32[0];
 

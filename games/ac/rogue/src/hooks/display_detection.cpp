@@ -1,5 +1,8 @@
 #include "games/ac/rogue/hooks/display_detection.hpp"
 
+#include <cmath>
+#include <cstdint>
+
 #include <atomic>
 #include <string_view>
 #include <utility>
@@ -30,6 +33,34 @@ namespace hooks {
         struct DisplayFlagHook {
             [[maybe_unused]] static constexpr std::string_view name = "DisplayDetection";
 
+            /// Replays the erased `comiss xmm1, xmm0; jae +2; mov edx, esi`.
+            ///
+            /// Unordered (NaN) compares leave CF set, so the `mov` runs for them too.
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                constexpr std::uintptr_t k_cf = 1U << 0U;
+                constexpr std::uintptr_t k_pf = 1U << 2U;
+                constexpr std::uintptr_t k_af = 1U << 4U;
+                constexpr std::uintptr_t k_zf = 1U << 6U;
+                constexpr std::uintptr_t k_sf = 1U << 7U;
+                constexpr std::uintptr_t k_of = 1U << 11U;
+
+                const float    a     = regs.xmm1.f32[0];
+                const float    b     = regs.xmm0.f32[0];
+                std::uintptr_t flags = regs.rflags & ~(k_cf | k_pf | k_af | k_zf | k_sf | k_of);
+                if (std::isnan(a) || std::isnan(b)) {
+                    flags |= k_zf | k_pf | k_cf;
+                } else if (a < b) {
+                    flags |= k_cf;
+                } else if (a == b) {
+                    flags |= k_zf;
+                }
+                regs.rflags = flags;
+
+                if ((flags & k_cf) != 0) {
+                    regs.rdx = static_cast<std::uint32_t>(regs.rsi);
+                }
+            }
+
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const auto *display =
                     reinterpret_cast<const games::ac::rogue::DisplaySettings *>(regs.rbx);
@@ -37,9 +68,7 @@ namespace hooks {
                 g_cached_height.store(display->height, std::memory_order_relaxed);
 
                 if (!games::ac::rogue::registry().enabled<Tag>()) {
-                    if (regs.xmm1.f32[0] < regs.xmm0.f32[0]) {
-                        regs.rdx = regs.rsi;
-                    }
+                    replay(regs);
                     return;
                 }
 

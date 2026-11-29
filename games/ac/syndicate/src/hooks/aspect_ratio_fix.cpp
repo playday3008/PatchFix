@@ -41,8 +41,11 @@ namespace hooks {
         struct MirrorAspect {
             [[maybe_unused]] static constexpr std::string_view name = "AspectRatioFix";
 
+            /// Replays the erased `mov rcx, [rip+disp32]`.
+            [[maybe_unused]] static void replay(mem::Registers &regs) { regs.rcx = *s_rcx_source; }
+
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                regs.rcx = *s_rcx_source;
+                replay(regs);
 
                 if (!games::ac::syndicate::registry().enabled<Tag>()) {
                     return;

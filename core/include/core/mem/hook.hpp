@@ -82,10 +82,10 @@ namespace mem::hook {
     }
 
     /// Like the single-address overload, but first overwrites `[addr, end)` with NOPs so `Functor`
-    /// can replace those instructions by emulating them. An `end` at or before `addr` erases
-    /// nothing. Refuses to install if the erase fails, and puts the original bytes back if the hook
-    /// then fails to install.
-    template<diagnostics::HookCallback Functor>
+    /// can replace those instructions by emulating them. After a fault `Functor::replay` keeps
+    /// emulating them. An `end` at or before `addr` erases nothing. Refuses to install if the erase
+    /// fails, and puts the original bytes back if the hook then fails to install.
+    template<diagnostics::ReplayingHookCallback Functor>
     [[nodiscard]] auto make(std::uintptr_t addr, std::uintptr_t end)
         -> std::expected<MidHook, std::string> {
         // Callers that pass an end emulate the instructions they erase. If the

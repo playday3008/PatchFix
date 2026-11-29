@@ -33,6 +33,7 @@ namespace hooks {
         };
 
         std::uintptr_t  s_is_steam_addr    = 0;
+        std::uintptr_t  s_set_audio_lang   = 0;
         std::uint32_t  *s_menu_bf_global   = nullptr;
         std::uint32_t  *s_audio_bf_global  = nullptr;
         std::uint32_t  *s_lang_idx_global  = nullptr;
@@ -52,6 +53,13 @@ namespace hooks {
 
         struct LangBitfieldPatch {
             [[maybe_unused]] static constexpr std::string_view name = "LanguageUnlock/Bitfield";
+
+            /// Replays the erased `mov ecx, ebx` and `call SetAudioLanguage`.
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                regs.rcx = static_cast<std::uint32_t>(regs.rbx);
+                mem::invoke<void(std::uint32_t)>(s_set_audio_lang,
+                                                 static_cast<std::uint32_t>(regs.rcx));
+            }
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
                 auto orig = *s_menu_bf_global;
@@ -210,6 +218,13 @@ namespace hooks {
             return false;
         }
         s_is_steam_addr = *is_steam_opt;
+
+        auto set_audio_opt = mem::insn::branch_target(lang_setup + 2);
+        if (!set_audio_opt) {
+            logger::get()->error("LanguageUnlockHook: failed to resolve SetAudioLanguage target");
+            return false;
+        }
+        s_set_audio_lang = *set_audio_opt;
 
         s_menu_bf_global =
             reinterpret_cast<std::uint32_t *>(mem::insn::read_rel(lang_bf_write + 2));

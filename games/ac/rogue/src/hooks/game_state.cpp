@@ -71,6 +71,11 @@ namespace hooks {
         struct GameUnpause {
             [[maybe_unused]] static constexpr std::string_view name = "GameState/Unpause";
 
+            /// Replays the erased `mov byte [rcx+2C0h], 0`.
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                reinterpret_cast<games::ac::rogue::GameState *>(regs.rcx)->pause_flag = 0;
+            }
+
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 is_in_game().store(true, std::memory_order_relaxed);
                 write_pause_flag(regs.rcx, 0, "unpause");
@@ -80,6 +85,11 @@ namespace hooks {
         struct GamePause {
             [[maybe_unused]] static constexpr std::string_view name = "GameState/Pause";
 
+            /// Replays the erased `mov byte [r8+2C0h], 1`.
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                reinterpret_cast<games::ac::rogue::GameState *>(regs.r8)->pause_flag = 1;
+            }
+
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 is_in_game().store(false, std::memory_order_relaxed);
                 write_pause_flag(regs.r8, 1, "pause");
@@ -88,6 +98,11 @@ namespace hooks {
 
         struct GamePause2 {
             [[maybe_unused]] static constexpr std::string_view name = "GameState/Pause2";
+
+            /// Replays the erased `mov byte [rdi+2C0h], 1`.
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                reinterpret_cast<games::ac::rogue::GameState *>(regs.rdi)->pause_flag = 1;
+            }
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 is_in_game().store(false, std::memory_order_relaxed);

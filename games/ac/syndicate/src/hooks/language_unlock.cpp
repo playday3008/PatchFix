@@ -57,8 +57,14 @@ namespace hooks {
                 regs.rsi = s_eff_subtitle;
                 regs.rbx = s_eff_audio;
 
-                *s_menu_bf_global   = s_eff_menu;
-                *s_audio_bf_global  = s_eff_audio;
+                replay(regs);
+            }
+
+            /// Replays the erased `mov [menu_bf], edi`, `mov [audio_bf], ebx` and
+            /// `mov [rip+disp32], eax`.
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                *s_menu_bf_global   = static_cast<std::uint32_t>(regs.rdi);
+                *s_audio_bf_global  = static_cast<std::uint32_t>(regs.rbx);
                 *s_eax_store_global = static_cast<std::uint32_t>(regs.rax);
             }
         };

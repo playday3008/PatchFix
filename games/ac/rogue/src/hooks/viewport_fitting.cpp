@@ -1,5 +1,8 @@
 #include "games/ac/rogue/hooks/viewport_fitting.hpp"
 
+#include <cmath>
+#include <cstdint>
+
 #include <atomic>
 #include <string_view>
 #include <utility>
@@ -33,10 +36,19 @@ namespace hooks {
         struct ViewportRatioLoad {
             [[maybe_unused]] static constexpr std::string_view name = "ViewportFitting/RatioLoad";
 
+            /// Replays the erased `movss xmm0, [rip+disp32]` (9/16), which also zeroes the upper
+            /// lanes of xmm0.
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                regs.xmm0.f32[0] = Data::k_inv_default_aspect;
+                regs.xmm0.u32[1] = 0;
+                regs.xmm0.u32[2] = 0;
+                regs.xmm0.u32[3] = 0;
+            }
+
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 if (!games::ac::rogue::registry().enabled<Tag>() ||
                     !is_in_game().load(std::memory_order_relaxed)) {
-                    regs.xmm0.f32[0] = Data::k_inv_default_aspect;
+                    replay(regs);
                     return;
                 }
                 const float ar = games::ac::rogue::registry().config<Tag>().aspect_ratio.get();
@@ -59,10 +71,15 @@ namespace hooks {
         struct ViewportRatioMul {
             [[maybe_unused]] static constexpr std::string_view name = "ViewportFitting/RatioMul";
 
+            /// Replays the erased `mulss xmm4, [rip+disp32]` (16/9).
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                regs.xmm4.f32[0] *= Data::k_default_aspect;
+            }
+
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 if (!games::ac::rogue::registry().enabled<Tag>() ||
                     !is_in_game().load(std::memory_order_relaxed)) {
-                    regs.xmm4.f32[0] *= Data::k_default_aspect;
+                    replay(regs);
                     return;
                 }
                 const float ar = games::ac::rogue::registry().config<Tag>().aspect_ratio.get();
@@ -84,21 +101,56 @@ namespace hooks {
             [[maybe_unused]] static constexpr std::string_view name =
                 "ViewportFitting/CoordTransform";
 
-            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+            /// Replays the erased `movaps xmm2, xmm0` and `mulss xmm2, [rip+disp32]` (9/16), then
+            /// `comiss xmm1, xmm2` with its `ja` taken to `mulss xmm3, xmm1`, `divss xmm3, xmm2`
+            /// and `movss [r10+4], xmm3` or else `mulss xmm0, [r10]`, `mulss xmm1, [rip+disp32]`
+            /// (16/9) together with `divss xmm0, xmm1` and `movss [r10], xmm0`.
+            ///
+            /// The `ja` target lies before the hook and both paths end in `ret`, with `end` on the
+            /// fall-through `ret`, so the target block runs here in place of a rip redirect. An
+            /// unordered (NaN) compare does not take the `ja`.
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                constexpr std::uintptr_t k_cf = 1U << 0U;
+                constexpr std::uintptr_t k_pf = 1U << 2U;
+                constexpr std::uintptr_t k_af = 1U << 4U;
+                constexpr std::uintptr_t k_zf = 1U << 6U;
+                constexpr std::uintptr_t k_sf = 1U << 7U;
+                constexpr std::uintptr_t k_of = 1U << 11U;
+
                 auto *a5 = reinterpret_cast<games::ac::rogue::Vec2f *>(regs.r10);
 
+                regs.xmm2 = regs.xmm0;
+                regs.xmm2.f32[0] *= Data::k_inv_default_aspect;
+
+                const float    h        = regs.xmm1.f32[0];
+                const float    fitted_h = regs.xmm2.f32[0];
+                std::uintptr_t flags    = regs.rflags & ~(k_cf | k_pf | k_af | k_zf | k_sf | k_of);
+                if (std::isnan(h) || std::isnan(fitted_h)) {
+                    flags |= k_zf | k_pf | k_cf;
+                } else if (h < fitted_h) {
+                    flags |= k_cf;
+                } else if (h == fitted_h) {
+                    flags |= k_zf;
+                }
+                regs.rflags = flags;
+
+                if ((flags & (k_cf | k_zf)) == 0) {
+                    regs.xmm3.f32[0] *= regs.xmm1.f32[0];
+                    regs.xmm3.f32[0] /= regs.xmm2.f32[0];
+                    a5->y = regs.xmm3.f32[0];
+                } else {
+                    regs.xmm0.f32[0] *= a5->x;
+                    regs.xmm1.f32[0] *= Data::k_default_aspect;
+                    regs.xmm0.f32[0] /= regs.xmm1.f32[0];
+                    a5->x = regs.xmm0.f32[0];
+                }
+            }
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 if (games::ac::rogue::registry().enabled<Tag>()) {
                     return;
                 }
-
-                const float w        = regs.xmm0.f32[0];
-                const float h        = regs.xmm1.f32[0];
-                const float fitted_h = w * Data::k_inv_default_aspect;
-                if (h > fitted_h) {
-                    a5->y = regs.xmm3.f32[0] * h / fitted_h;
-                } else {
-                    a5->x = (w * a5->x) / (h * Data::k_default_aspect);
-                }
+                replay(regs);
             }
         };
     } // namespace
