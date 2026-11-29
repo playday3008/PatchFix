@@ -8,29 +8,43 @@
 #include <string_view>
 
 namespace games {
+    /// One signature to resolve at startup. `games::run()` scans the game's code for `bytes` and
+    /// stores the match plus `offset` in `field`; a signature that matches zero or several times
+    /// leaves `field` empty and is logged under `name`.
     template<typename Addrs>
     struct ScanEntry {
-        std::string_view              name;
+        /// Signature name, shown in the scan log and when the registry reports a missing optional
+        /// pattern.
+        std::string_view name;
+        /// Member of `Addrs` that receives the resolved address.
         std::optional<std::uintptr_t> Addrs::*field;
-        std::ptrdiff_t                        offset {};
-        std::string_view                      bytes;
+        /// Signed byte offset added to the start of the match, so the address may point inside the
+        /// signature.
+        std::ptrdiff_t offset {};
+        /// Hex byte pattern in Hooking.Patterns syntax, where `?` matches any byte.
+        std::string_view bytes;
     };
 
+    /// Per-game constants, signatures and resolved addresses, specialized once per game
+    /// tag. `ValidGameData` lists the members every specialization must provide.
     template<typename GameTag>
     struct game_data;
 
-    // A packed game must declare the section-name prefix its packer emits, so
-    // the bypass never has to guess which sections belong to the packer.
+    /// Satisfied when `game_data<G>` declares both `vmprotect` and `vmp_section_prefix`. A packed
+    /// game must declare the section-name prefix its packer emits, so the bypass never has
+    /// to guess which sections belong to the packer.
     template<typename G>
     concept HasVmprotect = requires {
         { game_data<G>::vmprotect } -> std::convertible_to<bool>;
         { game_data<G>::vmp_section_prefix } -> std::convertible_to<std::string_view>;
     };
 
-    // games::run requires this of the game it is instantiated for, so a
-    // game_data that lacks a member fails at the game's entry point. A
-    // `vmprotect` declared without its section prefix fails here too, rather
-    // than silently reading as not packed.
+    /// Satisfied when `game_data<G>` provides `name`, `exe_name`, `scan_entries` and
+    /// `ResolvedAddresses`, plus `vmp_section_prefix` whenever it declares `vmprotect`.
+    ///
+    /// `games::run` requires this of the game it is instantiated for, so a `game_data` that lacks a
+    /// member fails at the game's entry point. A `vmprotect` declared without its section prefix
+    /// fails here too, rather than silently reading as not packed.
     template<typename G>
     concept ValidGameData = requires {
         { game_data<G>::name } -> std::convertible_to<std::string_view>;
@@ -39,6 +53,7 @@ namespace games {
         typename game_data<G>::ResolvedAddresses;
     } && (!requires { game_data<G>::vmprotect; } || HasVmprotect<G>);
 
+    /// `game_data<G>::vmprotect`, or `false` when the game does not declare it.
     template<typename G>
     inline constexpr bool game_is_vmprotect = [] -> bool {
         if constexpr (HasVmprotect<G>) {

@@ -27,8 +27,13 @@
 #include "core/hooks/registry/registry.hpp" // NOLINT(misc-header-include-cycle)
 
 namespace hooks::detail {
+    /// Compile-time dependency graph and type-erased per-hook operations behind
+    /// `Registry<HookList>`. Instantiating it fails to compile when any hook fails
+    /// `validate_hook_deps` or the dependency graph has a cycle.
     template<typename HookList>
     struct RegistryOps {
+        /// Instantiates `validate_hook_deps` for every hook in the list, so its static asserts
+        /// fire at compile time. Always true when it compiles.
         template<typename... Tags>
         static constexpr auto validate_all(hook_list<Tags...> /*unused*/) -> bool {
             return (sizeof(validate_hook_deps<Tags, HookList>) && ...);
@@ -36,6 +41,8 @@ namespace hooks::detail {
 
         static_assert(validate_all(HookList {}));
 
+        /// Position of `Tag` in `Tags`, or `sizeof...(Tags)` when it is absent. `validate_all`
+        /// already rejects a dependency outside `HookList`, so the fallback is never used.
         template<typename Tag, typename... Tags>
         static constexpr auto hook_idx_in(hook_list<Tags...> /*unused*/) -> std::size_t {
             constexpr std::array matches = {std::is_same_v<Tag, Tags>...};
@@ -47,44 +54,61 @@ namespace hooks::detail {
             return sizeof...(Tags);
         }
 
+        /// Index of `Tag` in `HookList`; the same index selects its entry in every per-hook array
+        /// here.
         template<typename Tag>
         static constexpr std::size_t hook_idx = hook_idx_in<Tag>(HookList {});
 
+        /// `HookList` indices of the dependencies `HookTraits<Tag>` declares. The arrays are static
+        /// so the spans in `HookOps` and the `build_*_deps` tables can point at them.
         template<typename Tag>
         struct DepIndices {
+            /// Maps `HookTraits<Tag>::hard_deps` to their indices, in declaration order.
             static constexpr auto compute_hard() {
                 return []<typename... Deps>(dep_list<Deps...>) -> auto {
                     return std::array<std::size_t, sizeof...(Deps)> {hook_idx<Deps>...};
                 }(typename HookTraits<Tag>::hard_deps {});
             }
+            /// Maps `HookTraits<Tag>::soft_deps` to their indices, in declaration order.
             static constexpr auto compute_soft() {
                 return []<typename... Deps>(dep_list<Deps...>) -> auto {
                     return std::array<std::size_t, sizeof...(Deps)> {hook_idx<Deps>...};
                 }(typename HookTraits<Tag>::soft_deps {});
             }
-            static constexpr auto hard = compute_hard();
-            static constexpr auto soft = compute_soft();
+            static constexpr auto hard = compute_hard(); ///< Backs `HookOps::hard_deps` for this
+                                                         ///< hook.
+            static constexpr auto soft = compute_soft(); ///< Backs `HookOps::soft_deps` for this
+                                                         ///< hook.
         };
 
+        /// Number of tags in a `hook_list`.
         template<typename... Tags>
         static constexpr auto hook_list_size(hook_list<Tags...> /*unused*/) -> std::size_t {
             return sizeof...(Tags);
         }
 
+        /// Number of hooks in `HookList`, and the size of every per-hook array here.
         static constexpr std::size_t N = hook_list_size(HookList {});
 
+        /// Hard dependency indices of every hook, indexed by `hook_idx`.
         template<typename... Tags>
         static constexpr auto build_hard_deps(hook_list<Tags...> /*unused*/) {
             return std::array<std::span<const std::size_t>, sizeof...(Tags)> {
                 DepIndices<Tags>::hard...};
         }
 
+        /// Soft dependency indices of every hook, indexed by `hook_idx`.
         template<typename... Tags>
         static constexpr auto build_soft_deps(hook_list<Tags...> /*unused*/) {
             return std::array<std::span<const std::size_t>, sizeof...(Tags)> {
                 DepIndices<Tags>::soft...};
         }
 
+        /// Orders the hooks with Kahn's algorithm, treating hard and soft dependencies alike as
+        /// edges from dependency to dependent. The queue is FIFO and seeded in `HookList`
+        /// order, so the result is deterministic.
+        /// @return The order, and how many hooks it holds. A count below `N` means a cycle: the
+        ///         hooks on it, and every hook that depends on them, are missing from the order.
         static constexpr auto topo_sort() -> std::pair<std::array<std::size_t, N>, std::size_t> {
             auto hard = build_hard_deps(HookList {});
             auto soft = build_soft_deps(HookList {});
@@ -131,32 +155,56 @@ namespace hooks::detail {
             return {order, count};
         }
 
+        /// `topo_sort()` evaluated once; the assert below rejects a graph with a cycle.
         static constexpr auto sorted_result = topo_sort();
         static_assert(sorted_result.second == N, "Dependency cycle detected in hook graph");
+        /// Hook indices ordered so every hard and soft dependency comes before the hooks that
+        /// depend on it.
         static constexpr auto install_order = sorted_result.first;
 
+        /// One hook's operations behind plain function pointers, so the registry can loop over
+        /// hooks of different tag types at runtime. `check_required_fn`, `report_optional_fn` and
+        /// `do_install_fn` are null when built without a `Data` type, as `reload` does.
         struct HookOps {
-            std::string_view             name;
-            std::size_t                  index {};
+            /// `HookTraits<Tag>::name`, used in every log line and as the `[Hooks]` key.
+            std::string_view name;
+            /// `hook_idx<Tag>`, the hook's position in `HookList` and in the ops array.
+            std::size_t index {};
+            /// Indices of the hard dependencies, viewing the static `DepIndices<Tag>::hard`.
             std::span<const std::size_t> hard_deps;
+            /// Indices of the soft dependencies, viewing the static `DepIndices<Tag>::soft`.
             std::span<const std::size_t> soft_deps;
 
+            /// Loads the hook's `Config` fields from `ini` through `load_all`.
             void (*load_config)(Registry<HookList> &r, mINI::INIStructure &ini) {};
+            /// Sets the enabled flag from the hook's `[Hooks]` key, or to true when the key or
+            /// the section is absent.
             void (*load_enabled)(Registry<HookList> &r, mINI::INIStructure &ini) {};
+            /// True when every `required_patterns` entry in the `Data::ResolvedAddresses` that
+            /// `addrs` points at resolved.
             bool (*check_required_fn)(const void *addrs) {};
+            /// Logs a warning naming each `optional_patterns` entry that did not resolve.
             void (*report_optional_fn)(const void *addrs, std::string_view hook_name) {};
+            /// Calls `HookTraits<Tag>::install` with the `Data::ResolvedAddresses` that `addrs`
+            /// points at and returns its result.
             bool (*do_install_fn)(const void *addrs) {};
+            /// Forwards to `Registry::set_installed<Tag>`.
             void (*set_installed)(Registry<HookList> &r, bool val) {};
+            /// Forwards to `Registry::set_enabled<Tag>`, bypassing the `on_disable` callback.
             void (*set_enabled)(Registry<HookList> &r, bool val) {};
+            /// Forwards to `Registry::enabled<Tag>`.
             bool (*is_enabled)(const Registry<HookList> &r) {};
+            /// Forwards to `Registry::installed<Tag>`.
             bool (*is_installed)(const Registry<HookList> &r) {};
+            /// Calls `on_reload` with the hook's config, or does nothing when the hook has none.
             void (*call_on_reload)(Registry<HookList> &r) {};
+            /// Calls `on_disable`, or does nothing when the hook has none.
             void (*call_on_disable)() {};
         };
 
-        // Resolves a pattern member pointer back to the signature name the
-        // scan used, so a missing optional can be reported as something the
-        // user can grep for in the log rather than an opaque field.
+        /// Resolves a pattern member pointer back to the signature name the scan used, so a missing
+        /// optional can be reported as something the user can grep for in the log rather than an
+        /// opaque field. Returns `"<unscanned>"` when no entry in `Data::scan_entries` matches.
         template<typename Data>
         static auto pattern_name(auto field) -> std::string_view {
             for (const auto &entry : Data::scan_entries) {
@@ -167,6 +215,10 @@ namespace hooks::detail {
             return "<unscanned>";
         }
 
+        /// Builds the `HookOps` for `Tag`.
+        /// @tparam Data The game's `game_data` type, which supplies `ResolvedAddresses` and
+        ///         `scan_entries`. With the default `void`, the three address-taking pointers are
+        ///         left null.
         template<typename Tag, typename Data = void>
         static auto make_ops() -> HookOps {
             return HookOps {
@@ -264,12 +316,16 @@ namespace hooks::detail {
             };
         }
 
+        /// Builds the `HookOps` of every hook, indexed by `hook_idx`. `Data` is passed through to
+        /// `make_ops`.
         template<typename Data = void, typename... Tags>
         static auto make_all_ops(hook_list<Tags...> /*unused*/)
             -> std::array<HookOps, sizeof...(Tags)> {
             return {make_ops<Tags, Data>()...};
         }
 
+        /// Reads each hook's enabled flag from the `[Hooks]` section of `ini` (an absent key means
+        /// enabled), then disables every hook with a disabled hard dependency, transitively.
         static void apply_enabled_flags(Registry<HookList>           &reg,
                                         const std::array<HookOps, N> &ops,
                                         mINI::INIStructure           &ini) {
@@ -286,8 +342,8 @@ namespace hooks::detail {
             }
         }
 
-        // The first hard dependency of `op` that did not end up installed, or
-        // null when every one of them did.
+        /// The first hard dependency of `op` that did not end up installed, or null when every one
+        /// of them did.
         static auto first_unmet_hard_dep(const Registry<HookList>     &reg,
                                          const std::array<HookOps, N> &ops,
                                          const HookOps                &op) -> const HookOps                *{
@@ -299,6 +355,8 @@ namespace hooks::detail {
             return nullptr;
         }
 
+        /// Clears `enabled` for every hook with a disabled hard dependency, transitively, logging
+        /// each hook it clears.
         static void
             cascade_disable(const std::array<HookOps, N> &ops, std::array<bool, N> &enabled) {
             bool changed = true;

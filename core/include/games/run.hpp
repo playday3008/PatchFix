@@ -29,6 +29,16 @@
 #include "games/game_data.hpp"
 
 namespace games::detail {
+    /// The part of `games::run()` after logging and crash reporting are up. For a VMProtect game it
+    /// arms the integrity bypass and waits for the packer, then opens the crash journal next to the
+    /// INI and warns if the previous session died with hooks active. It then reads the INI and
+    /// resolves `game_data<G>::scan_entries`, installs the registry's hooks, lifts the bypass again
+    /// and starts the INI watcher. An exception from `install_all` is logged and ends the function
+    /// there, with the bypass still armed and no watcher started.
+    ///
+    /// @param registry Captured by the watcher's callback, so it must outlive the plugin.
+    /// @param ini_path INI to read and watch; the crash journal goes next to it.
+    /// @param stop Ends the VMProtect waits early; initialization continues either way.
     template<ValidGameData G, typename Registry>
     void init_hooks(Registry                    &registry,
                     const std::filesystem::path &ini_path,
@@ -135,6 +145,22 @@ namespace games::detail {
 } // namespace games::detail
 
 namespace games {
+    /// Initializes the plugin for game `G`, or returns at once when the host executable's file
+    /// name is not exactly `game_data<G>::exe_name`, compared case-sensitively.
+    ///
+    /// Opens the log and the INI next to the DLL, named after the version resource's internal name
+    /// (the DLL's stem when that is missing), installs crash reporting, resolves
+    /// `game_data<G>::scan_entries`, installs the registry's hooks and starts the INI
+    /// watcher. Missing signatures are logged and installation goes ahead; an exception from
+    /// `install_all` is logged and the INI watcher is not started.
+    ///
+    /// For a VMProtect game it blocks before scanning until the packer has unpacked and started its
+    /// integrity thread, up to 30 s per wait.
+    ///
+    /// @param hModule This plugin's own module, which locates the log, the INI and the version
+    /// resource.
+    /// @param stop Ends the VMProtect waits early; initialization continues either way.
+    /// @param registry Captured by the watcher's callback, so it must outlive the plugin.
     template<ValidGameData G, typename Registry>
     void run(HMODULE hModule, const std::stop_token &stop, Registry &registry) {
         auto dll_dir  = win32::module::path(hModule).parent_path();

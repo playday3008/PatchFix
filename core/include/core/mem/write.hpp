@@ -8,9 +8,10 @@
 #include <type_traits>
 
 namespace mem {
-    /// Copies `size` bytes from `data` over code or data at `addr`, lifting page
-    /// protection for the write and recording it in the patch registry under the
-    /// running hook's name. Returns false if the protection could not be changed.
+    /// Copies `size` bytes from `data` over code or data at `addr`, lifting page protection for the
+    /// write and flushing the instruction cache. While a hook is installing, the original bytes are
+    /// recorded in the patch registry under its name. Returns `false` if the protection could not
+    /// be changed.
     [[nodiscard]] auto write(std::uintptr_t addr, const void *data, std::size_t size) -> bool;
 
     /// Writes the bytes of `value` at `addr`, as the untyped overload does.
@@ -21,17 +22,21 @@ namespace mem {
         return write(addr, bytes.data(), bytes.size());
     }
 
+    /// Reads a `T` at `addr` by plain dereference, with no protection change and no fault
+    /// handling, so the memory must already be readable.
     template<typename T>
         requires std::is_trivially_copyable_v<T>
     auto read(std::uintptr_t addr) -> T {
         return *reinterpret_cast<const T *>(addr);
     }
 
-    /// Overwrites `count` bytes at `addr` with NOPs. On ARM64 `addr` and `count`
-    /// must be multiples of the 4-byte instruction size.
+    /// Overwrites `count` bytes at `addr` with NOPs, through the same path as `write`. On ARM64
+    /// `addr` and `count` must be multiples of the 4-byte instruction size, or it returns `false`
+    /// unwritten.
     [[nodiscard]] auto nop(std::uintptr_t addr, std::size_t count) -> bool;
 
-    /// Writes a return at `addr`, popping `pop` bytes of arguments when non-zero.
-    /// ARM64 has no such return, so there `pop` must be zero.
+    /// Writes a return at `addr` through the same path as `write`, popping `pop` bytes of arguments
+    /// (`ret imm16`) when non-zero. ARM64 has no such return, so there `pop` must be zero and
+    /// `addr` 4-byte aligned, or it returns `false` unwritten.
     [[nodiscard]] auto ret(std::uintptr_t addr, std::uint16_t pop = 0) -> bool;
 } // namespace mem

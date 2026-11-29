@@ -6,6 +6,8 @@
 #include "core/hooks/registry/hook_traits.hpp"
 
 namespace hooks::detail {
+    /// Whether `Tag` is one of the types in `List`, a `hook_list` or `dep_list`. False for any
+    /// other `List`.
     template<typename Tag, typename List>
     constexpr bool is_in_list = false;
 
@@ -15,6 +17,8 @@ namespace hooks::detail {
     template<typename Tag, typename... Ts>
     constexpr bool is_in_list<Tag, dep_list<Ts...>> = (std::is_same_v<Tag, Ts> || ...);
 
+    /// Whether no member pointer appears in both `required_patterns` and `optional_patterns` of
+    /// `HookTraits<Tag>`.
     // A field listed as both required and optional would be reported missing by
     // the optional pass even though the hook could not have installed without it.
     template<typename Tag>
@@ -29,8 +33,13 @@ namespace hooks::detail {
         return true;
     }
 
+    /// Compile-time checks on one hook's traits, run by instantiating the type. Fails the build if
+    /// a hard or soft dependency of `Tag` is missing from `All` or is `Tag` itself, or if a pattern
+    /// is listed as both required and optional.
+    /// @tparam All The registry's full `hook_list`.
     template<typename Tag, typename All>
     struct validate_hook_deps {
+        /// Whether every type in the `dep_list` is in `All`.
         template<typename... Deps>
         static constexpr auto check_all(dep_list<Deps...> /*unused*/) -> bool {
             if constexpr (sizeof...(Deps) == 0) {
