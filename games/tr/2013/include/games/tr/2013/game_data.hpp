@@ -82,6 +82,15 @@ namespace games {
             /// Entry of the function that clears the mouse mode lock and applies a mode queued
             /// while it was held, returning false when no different mode was queued.
             std::optional<std::uintptr_t> mouse_mode_unlock;
+            /// Just before the call that unlocks the profile's flagged single-player achievements
+            /// in the store when progress is applied, with the achievement manager in `eax`.
+            std::optional<std::uintptr_t> achievement_resync;
+            /// The award's `call` to the `__thiscall` grant `(manager, entry)`, which unlocks an
+            /// achievement table entry in the store; the hook reads the call target.
+            std::optional<std::uintptr_t> achievement_grant_call;
+            /// Entry of the function returning the number of achievements in a list, which starts
+            /// by loading the achievement table pointer.
+            std::optional<std::uintptr_t> achievement_count;
         };
 
         // clang-format off
@@ -110,6 +119,9 @@ namespace games {
             {.name="HIGHLIGHT_RELEASE",       .field=&ResolvedAddresses::highlight_release,       .offset=0x00, .bytes="56 8B F1 8B 4E ? 85 C9 74 ? 8B 01 6A ? FF 10 C7 46 ? ? ? ? ? C7 05"},
             {.name="MOUSE_MODE_SET",          .field=&ResolvedAddresses::mouse_mode_set,          .offset=0x00, .bytes="55 8B EC 80 3D ? ? ? ? ? 75 ? 83 3D"},
             {.name="MOUSE_MODE_UNLOCK",       .field=&ResolvedAddresses::mouse_mode_unlock,       .offset=0x00, .bytes="A1 ? ? ? ? C6 05 ? ? ? ? ? 3B 05"},
+            {.name="ACHIEVEMENT_RESYNC",      .field=&ResolvedAddresses::achievement_resync,      .offset=0x0F, .bytes="8B 0D ? ? ? ? E8 ? ? ? ? 85 C0 74 08 53 8B C8 E8 ? ? ? ? 5F 5E 5B 5D C2 08 00"},
+            {.name="ACHIEVEMENT_GRANT_CALL",  .field=&ResolvedAddresses::achievement_grant_call,  .offset=0x03, .bytes="56 8B CF E8 ? ? ? ? 80 7D 10 00 74 30 8B 0F 0F B7 46 0C"},
+            {.name="ACHIEVEMENT_COUNT",       .field=&ResolvedAddresses::achievement_count,       .offset=0x00, .bytes="55 8B EC A1 ? ? ? ? 85 C0 74 16 8B 4D 08 83 E9 00 74 0A 83 E9 01 75 09 8B 40 08 5D C3 8B 00 5D C3 33 C0 5D C3"},
         });
         // clang-format on
     };

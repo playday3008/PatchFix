@@ -2,6 +2,7 @@
 
 #include "core/hooks/registry/registry.hpp"
 
+#include "games/tr/2013/hooks/achievement_sync.hpp"
 #include "games/tr/2013/hooks/camera_shake.hpp"
 #include "games/tr/2013/hooks/cinematic_aspect.hpp"
 #include "games/tr/2013/hooks/fov_scale.hpp"
@@ -20,7 +21,8 @@ namespace games::tr::tr2013 {
                                       FovScaleHook,
                                       FrameLimiterHook,
                                       SaveCompatibilityHook,
-                                      MultiplayerMouseHook>;
+                                      MultiplayerMouseHook,
+                                      AchievementSyncHook>;
 
     /// Registry type for the Tomb Raider (2013) plugin.
     using TR2013Registry = hooks::Registry<AllHooks>;
