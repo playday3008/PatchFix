@@ -12,6 +12,7 @@
 #include "games/ac/syndicate/hooks/resolution_fix.hpp"
 
 namespace games::ac::syndicate {
+    /// Every Syndicate hook, in the order the registry holds them.
     using AllHooks = hooks::hook_list<PlatformSpecsFixHook,
                                       ResolutionFixHook,
                                       AspectRatioFixHook,
@@ -21,7 +22,9 @@ namespace games::ac::syndicate {
                                       FPSUnlockHook,
                                       LanguageUnlockHook>;
 
+    /// Registry type for the Syndicate plugin.
     using SyndicateRegistry = hooks::Registry<AllHooks>;
 
+    /// The plugin's single registry instance.
     auto registry() -> SyndicateRegistry &;
 } // namespace games::ac::syndicate

@@ -19,15 +19,18 @@
 #include "games/ac/syndicate/game_data.hpp"
 
 namespace games::ac::syndicate {
+    /// Button prompt set to force, as the device type code `get_active_device_type` returns.
     enum class PromptType : std::uint8_t {
-        Xbox        = 2,
-        PlayStation = 5,
+        Xbox        = 2, ///< Device type of an Xbox controller.
+        PlayStation = 5, ///< Device type of a DualShock 4.
     };
 
     struct PromptOverrideHook {};
 } // namespace games::ac::syndicate
 
 namespace hooks {
+    /// Accepts `Xbox` and `PlayStation` in any case, or the integers 2 and 5. Anything else yields
+    /// `PlayStation`.
     template<>
     struct default_parser<games::ac::syndicate::PromptType> {
         [[maybe_unused]] static auto operator()(const std::string &s)

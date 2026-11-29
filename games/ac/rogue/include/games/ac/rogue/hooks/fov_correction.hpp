@@ -23,21 +23,27 @@
 #include "games/ac/rogue/hooks/viewport_fitting.hpp"
 
 namespace games::ac::rogue {
+    /// How `FOVCorrection` adapts the FOV to the aspect ratio.
     // NOLINTNEXTLINE(readability-enum-initial-value)
     enum class FovMode : std::uint8_t {
-        Auto     = 0,
-        VertPlus = 1,
-        HorPlus  = 2,
+        Auto     = 0, ///< Applies `compute_hor_plus_correction` only below 16:9.
+        VertPlus = 1, ///< Never applies `compute_hor_plus_correction`.
+        HorPlus  = 2, ///< Always applies `compute_hor_plus_correction`.
         _count,
     };
     static_assert(util::bitfield::counted_enum<FovMode>);
 
+    /// FOV multiplier for `current_aspect()`: `2 * atan(k_fov_base_zoom * (16/9) / aspect)` over
+    /// `2 * atan(k_fov_base_zoom)`, so above 1 below 16:9 and below 1 above it. Returns 1 at 16:9
+    /// or when the aspect is not positive.
     [[nodiscard]] auto compute_hor_plus_correction() -> float;
 
     struct FOVCorrectionHook {};
 } // namespace games::ac::rogue
 
 namespace hooks {
+    /// Accepts `Auto`, `VertPlus` and `HorPlus` in any case, or an index below
+    /// `FovMode::_count`; anything else yields `FovMode::Auto`.
     template<>
     struct default_parser<games::ac::rogue::FovMode> {
         [[maybe_unused]] static auto operator()(const std::string &s) -> games::ac::rogue::FovMode {

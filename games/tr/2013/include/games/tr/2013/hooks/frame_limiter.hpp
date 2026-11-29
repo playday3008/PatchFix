@@ -19,15 +19,16 @@
 namespace games::tr::tr2013 {
     struct FrameLimiterHook {};
 
-    // Caps below this turn the limiter off.
+    /// Caps below this, and NaN, turn the limiter off.
     inline constexpr float k_min_cap = 1.0F;
 
-    // The game's timestep clamps the average of the last six frame deltas at
-    // 66666 us, so a frame rate held below 15 FPS runs the game in slow motion.
-    // Caps from k_min_cap up to this value are raised to it.
+    /// Lowest cap actually applied. The game's timestep clamps the average of the last six frame
+    /// deltas at 66666 us, so a frame rate held below 15 FPS runs the game in slow motion. Caps
+    /// from `k_min_cap` up to this value are raised to it.
     inline constexpr float k_floor_cap = 15.0F;
 
-    // Clock ticks per frame for `cap` frames per second; 0 means off.
+    /// Clock ticks per frame for `cap` frames per second, or 0 for off when `cap` is below
+    /// `k_min_cap`. Caps below `k_floor_cap` are raised to it.
     [[nodiscard]] inline auto frame_period(float cap, std::int64_t ticks_per_second)
         -> std::int64_t {
         if (!(cap >= k_min_cap)) {
@@ -37,17 +38,17 @@ namespace games::tr::tr2013 {
                                          std::max(cap, k_floor_cap));
     }
 
-    // Schedules frame starts one period apart, in clock ticks. A frame that
-    // arrives late starts at once without shifting the schedule, so the average
-    // rate holds; one that is a full period or more behind (a load, an alt-tab)
-    // restarts the schedule instead of letting the next frames run back to back.
+    /// Schedules frame starts one period apart, in clock ticks. A frame that arrives late starts at
+    /// once without shifting the schedule, so the average rate holds; one that is a full period or
+    /// more behind (a load, an alt-tab) restarts the schedule instead of letting the next frames
+    /// run back to back. Not thread-safe.
     class FramePacer {
-        std::int64_t next_ {0};
-        std::int64_t period_ {0};
+        std::int64_t next_ {0};   ///< Scheduled start of the next frame.
+        std::int64_t period_ {0}; ///< Period the schedule was built for; 0 when idle.
 
       public:
-        // Ticks to wait from `now` before this frame may start; 0 means go now.
-        // A period <= 0 disables pacing and forgets the schedule.
+        /// Ticks to wait from `now` before this frame may start; 0 means go now. A `period` of 0 or
+        /// less disables pacing and forgets the schedule, and a changed `period` restarts it.
         [[nodiscard]] auto due(std::int64_t now, std::int64_t period) -> std::int64_t {
             if (period <= 0) {
                 period_ = 0;

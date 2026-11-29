@@ -22,11 +22,12 @@
 #include "games/ac/rogue/game_data.hpp"
 
 namespace games::ac::rogue {
+    /// How `DisplayDetection` sets the game's multi-monitor flag.
     // NOLINTNEXTLINE(readability-enum-initial-value)
     enum class MultiMonitor : std::uint8_t {
-        Auto        = 0,
-        ForceSingle = 1,
-        ForceMulti  = 2,
+        Auto        = 0, ///< Multi-monitor at a `k_triple_screen_threshold` aspect or wider.
+        ForceSingle = 1, ///< Always single monitor.
+        ForceMulti  = 2, ///< Always multi-monitor.
         _count,
     };
     static_assert(util::bitfield::counted_enum<MultiMonitor>);
@@ -35,6 +36,8 @@ namespace games::ac::rogue {
 } // namespace games::ac::rogue
 
 namespace hooks {
+    /// Accepts `Auto`, `Single`, and `Multi` or its alias `Triple`, in any case, or an index below
+    /// `MultiMonitor::_count`; anything else yields `MultiMonitor::Auto`.
     template<>
     struct default_parser<games::ac::rogue::MultiMonitor> {
         [[maybe_unused]] static auto operator()(const std::string &s)

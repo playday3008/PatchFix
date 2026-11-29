@@ -12,6 +12,7 @@
 #include "games/tr/2013/hooks/voice_language.hpp"
 
 namespace games::tr::tr2013 {
+    /// Every Tomb Raider (2013) hook, in the order the registry holds them.
     using AllHooks = hooks::hook_list<MovieRelayoutHook,
                                       CameraShakeHook,
                                       CinematicAspectHook,
@@ -21,7 +22,9 @@ namespace games::tr::tr2013 {
                                       SaveCompatibilityHook,
                                       MultiplayerMouseHook>;
 
+    /// Registry type for the Tomb Raider (2013) plugin.
     using TR2013Registry = hooks::Registry<AllHooks>;
 
+    /// The plugin's single registry instance, created on first use.
     auto registry() -> TR2013Registry &;
 } // namespace games::tr::tr2013

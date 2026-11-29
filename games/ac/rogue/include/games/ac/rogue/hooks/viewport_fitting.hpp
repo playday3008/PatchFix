@@ -25,6 +25,8 @@ namespace games::ac::rogue {
 } // namespace games::ac::rogue
 
 namespace hooks {
+    /// Aspect ratio the viewport is fitted to: the configured `AspectRatio` when set, else the
+    /// display width over height last seen by the viewport fit. Starts at `k_default_aspect`.
     auto current_aspect() -> std::atomic<float> &;
 
     template<>

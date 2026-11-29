@@ -15,6 +15,7 @@
 #include "games/ac/rogue/hooks/viewport_scaling.hpp"
 
 namespace games::ac::rogue {
+    /// Every Rogue hook; `install_all()` sorts them by their dependencies.
     using AllHooks = hooks::hook_list<GameStateHook,
                                       DisplayDetectionHook,
                                       ViewportFittingHook,
@@ -27,7 +28,9 @@ namespace games::ac::rogue {
                                       CameraLeanHook,
                                       MouseSmoothingHook>;
 
+    /// Registry type over `AllHooks`.
     using RogueRegistry = hooks::Registry<AllHooks>;
 
+    /// The plugin's single registry instance.
     auto registry() -> RogueRegistry &;
 } // namespace games::ac::rogue
