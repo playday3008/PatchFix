@@ -26,6 +26,7 @@ namespace diagnostics {
 #ifdef PATCHFIX_ARCH_X86
 #    define DBGHELP_EXPORTS(X)      \
         X(SymInitialize)            \
+        X(SymGetOptions)            \
         X(SymSetOptions)            \
         X(SymFromAddr)              \
         X(StackWalk64)              \
@@ -34,6 +35,7 @@ namespace diagnostics {
 #elif defined(PATCHFIX_ARCH_X64) || defined(PATCHFIX_ARCH_ARM64)
 #    define DBGHELP_EXPORTS(X) \
         X(SymInitialize)       \
+        X(SymGetOptions)       \
         X(SymSetOptions)       \
         X(SymFromAddr)
 #else
@@ -44,7 +46,9 @@ namespace diagnostics {
 #define DBGHELP_MEMBER(name) decltype(name) *p##name {};
             DBGHELP_EXPORTS(DBGHELP_MEMBER)
 #undef DBGHELP_MEMBER
-            bool initialized {};
+            // Our own handle as the session key, so another dbghelp user in the
+            // process can neither collide with this session nor tear it down.
+            HANDLE session {};
         };
 
         std::atomic<const DbgHelp *> g_dbghelp {nullptr};
@@ -62,12 +66,25 @@ namespace diagnostics {
             DBGHELP_EXPORTS(DBGHELP_RESOLVE)
 #undef DBGHELP_RESOLVE
 #pragma clang diagnostic pop
-            if (d.pSymInitialize == nullptr || d.pSymSetOptions == nullptr) {
+            if (d.pSymInitialize == nullptr || d.pSymGetOptions == nullptr ||
+                d.pSymSetOptions == nullptr ||
+                DuplicateHandle(GetCurrentProcess(),
+                                GetCurrentProcess(),
+                                GetCurrentProcess(),
+                                &d.session,
+                                0,
+                                FALSE,
+                                DUPLICATE_SAME_ACCESS) == FALSE) {
+                d.session = nullptr;
                 return d;
             }
             // Deferred loads: a crash reads symbols only for modules on its stack.
-            d.pSymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
-            d.initialized = d.pSymInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;
+            // Options are process-wide, so keep any another dbghelp user set.
+            d.pSymSetOptions(d.pSymGetOptions() | SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
+            if (d.pSymInitialize(d.session, nullptr, TRUE) == FALSE) {
+                CloseHandle(d.session);
+                d.session = nullptr;
+            }
             return d;
         }
 #undef DBGHELP_EXPORTS
@@ -89,7 +106,7 @@ namespace diagnostics {
 
     void init_dbghelp() {
         static const DbgHelp api = load_dbghelp();
-        if (api.initialized) {
+        if (api.session != nullptr) {
             g_dbghelp.store(&api, std::memory_order_release);
         }
     }
@@ -137,7 +154,7 @@ namespace diagnostics {
             frame.AddrStack.Offset = ctx.Esp;
             frame.AddrStack.Mode   = AddrModeFlat;
             while (count != buf.size() && api->pStackWalk64(IMAGE_FILE_MACHINE_I386,
-                                                            GetCurrentProcess(),
+                                                            api->session,
                                                             GetCurrentThread(),
                                                             &frame,
                                                             &ctx,
@@ -171,6 +188,18 @@ namespace diagnostics {
         // left the return address. Only valid for the frame that faulted.
         auto pop_leaf_return(CONTEXT &ctx) -> bool {
 #    ifdef PATCHFIX_ARCH_X64
+#        ifdef _M_ARM64EC
+            // ARM64EC runs native ARM64 code with the x64 CONTEXT layout; an EC
+            // leaf keeps its return address in lr, not on the stack.
+            if (RtlIsEcCode(ctx.Rip) != FALSE) {
+                const auto &ec = reinterpret_cast<const ARM64EC_NT_CONTEXT &>(ctx);
+                if (ec.Lr == 0) {
+                    return false;
+                }
+                ctx.Rip = ec.Lr;
+                return true;
+            }
+#        endif
             // On top of the stack. The caller's __try covers a corrupt rsp.
             ctx.Rip = *reinterpret_cast<const DWORD64 *>(ctx.Rsp);
             ctx.Rsp += sizeof(DWORD64);
@@ -301,8 +330,10 @@ namespace diagnostics {
 
         for (auto &frame : frames) {
             DWORD64 displacement = 0;
-            if (api->pSymFromAddr(GetCurrentProcess(), frame.address, &displacement, symbol) !=
-                FALSE) {
+            // A return address can be the next function's first byte; look up the call.
+            const std::uintptr_t lookup =
+                frame.address != 0 && &frame != frames.data() ? frame.address - 1 : frame.address;
+            if (api->pSymFromAddr(api->session, lookup, &displacement, symbol) != FALSE) {
                 // SYMBOL_INFO::Name is declared CHAR[1] but is a flexible array member; the
                 // real storage is the k_max_sym_len tail of buf. Decay it explicitly.
                 const auto *name     = static_cast<const char *>(symbol->Name);
@@ -310,8 +341,9 @@ namespace diagnostics {
                 auto        copy_len = std::min(name_len, k_max_sym_len - 1);
                 auto        name_end = std::copy_n(name, copy_len, frame.symbol_name.begin());
                 *name_end            = '\0';
-                frame.symbol_offset  = displacement;
-                frame.has_symbol     = true;
+                frame.symbol_offset =
+                    static_cast<std::uintptr_t>(displacement) + (frame.address - lookup);
+                frame.has_symbol = true;
             }
         }
     }
