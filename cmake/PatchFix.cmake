@@ -41,13 +41,10 @@ function(patchfix_add_game)
     file(RELATIVE_PATH game_path "${PATCHFIX_GAMES_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
     string(REPLACE "/" "-" target "${game_path}")
 
-    if(ARG_ARCH STREQUAL "x64")
-        set(arch_ptr_size 8)
-    else()
-        set(arch_ptr_size 4)
-    endif()
-    if(NOT CMAKE_SIZEOF_VOID_P EQUAL arch_ptr_size)
-        message(STATUS "Skipping ${target}: ${ARG_ARCH} plugin, not this build's architecture")
+    # Pointer size alone cannot tell x64 from ARM64 or ARM64EC.
+    string(TOLOWER "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}" build_arch)
+    if(NOT build_arch STREQUAL ARG_ARCH)
+        message(STATUS "Skipping ${target}: ${ARG_ARCH} plugin, this build is ${build_arch}")
         return()
     endif()
 
