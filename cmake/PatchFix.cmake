@@ -1,3 +1,28 @@
+# Release builds pass PATCHFIX_VERSION_SUFFIX: "-rcN" for a release candidate,
+# empty for a final release. Any other build is marked as a dev build of the
+# commit it was configured at.
+if(DEFINED PATCHFIX_VERSION_SUFFIX)
+    set(PATCHFIX_RESOLVED_VERSION_SUFFIX "${PATCHFIX_VERSION_SUFFIX}")
+else()
+    find_package(Git QUIET)
+    if(GIT_FOUND)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+            OUTPUT_VARIABLE patchfix_commit
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+    endif()
+    # ponytail: the hash is read at configure time, so it goes stale when you
+    # commit without reconfiguring. Move it into a build-time step if that bites.
+    if(patchfix_commit)
+        set(PATCHFIX_RESOLVED_VERSION_SUFFIX "-dev+${patchfix_commit}")
+    else()
+        set(PATCHFIX_RESOLVED_VERSION_SUFFIX "-dev")
+    endif()
+endif()
+
 # patchfix_add_game(ARCH <x64|x86>)
 #
 # Call from games/<series>/<game>/CMakeLists.txt after that directory's own
@@ -26,15 +51,23 @@ function(patchfix_add_game)
         return()
     endif()
 
+    # The plugin reads its name and version back from this resource at runtime.
     set(PATCHFIX_OUTPUT_NAME "${PROJECT_NAME}.PatchFix")
-    set(generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
-    configure_file("${PATCHFIX_CORE_DIR}/plugin_info.hpp.in" "${generated_dir}/plugin_info.hpp" @ONLY)
+    set(PATCHFIX_VERSION "${PROJECT_VERSION}${PATCHFIX_RESOLVED_VERSION_SUFFIX}")
+    string(REPLACE "." " " PATCHFIX_DESCRIPTION "${PROJECT_NAME} PatchFix")
+    if(PATCHFIX_RESOLVED_VERSION_SUFFIX)
+        set(PATCHFIX_FILE_FLAGS "VS_FF_PRERELEASE")
+    else()
+        set(PATCHFIX_FILE_FLAGS "0")
+    endif()
+    set(version_rc "${CMAKE_CURRENT_BINARY_DIR}/generated/version.rc")
+    configure_file("${PATCHFIX_CORE_DIR}/version.rc.in" "${version_rc}" @ONLY)
 
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
-    add_library(${target} SHARED ${sources})
+    add_library(${target} SHARED ${sources} "${version_rc}")
     target_link_libraries(${target} PRIVATE PatchFix.Core)
     target_precompile_headers(${target} REUSE_FROM PatchFix.Core)
-    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${generated_dir}")
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     set_target_properties(${target} PROPERTIES
         OUTPUT_NAME "${PATCHFIX_OUTPUT_NAME}"
         # Unused, and a per-target define would block reusing core's precompiled header.

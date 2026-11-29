@@ -1,8 +1,14 @@
 #include "core/win32/module.hpp"
 
+#include <cstddef>
+#include <cstdint>
+
 #include <filesystem>
+#include <format>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <Windows.h>
 
@@ -33,5 +39,57 @@ namespace win32::module {
 
     auto file_name(HMODULE hModule) -> std::string {
         return utf8::from_path(path(hModule).filename());
+    }
+
+    auto version_info(HMODULE hModule) -> std::optional<VersionInfo> {
+        const auto file = path(hModule);
+        if (file.empty()) {
+            return std::nullopt;
+        }
+        // VerQueryValueW is only documented to work on a block that
+        // GetFileVersionInfoW filled, so read the resource through the file.
+        DWORD      ignored = 0;
+        const auto size    = GetFileVersionInfoSizeW(file.c_str(), &ignored);
+        if (size == 0) {
+            return std::nullopt;
+        }
+        std::vector<std::byte> block(size);
+        if (GetFileVersionInfoW(file.c_str(), 0, size, block.data()) == FALSE) {
+            return std::nullopt;
+        }
+
+        struct Translation {
+            std::uint16_t language;
+            std::uint16_t code_page;
+        };
+        void *translations = nullptr;
+        UINT  len          = 0;
+        if (VerQueryValueW(block.data(), L"\\VarFileInfo\\Translation", &translations, &len) ==
+                FALSE ||
+            len < sizeof(Translation)) {
+            return std::nullopt;
+        }
+        const auto *first = static_cast<const Translation *>(translations);
+
+        auto query = [&](const wchar_t *name) -> std::string {
+            const auto key       = std::format(L"\\StringFileInfo\\{:04x}{:04x}\\{}",
+                                               first->language,
+                                               first->code_page,
+                                               name);
+            void      *value     = nullptr;
+            UINT       value_len = 0;
+            if (VerQueryValueW(block.data(), key.c_str(), &value, &value_len) == FALSE ||
+                value_len == 0) {
+                return {};
+            }
+            // value_len counts the terminating null.
+            return utf8::from_wide(static_cast<const wchar_t *>(value),
+                                   static_cast<int>(value_len - 1));
+        };
+
+        return VersionInfo {
+            .internal_name   = query(L"InternalName"),
+            .product_version = query(L"ProductVersion"),
+        };
     }
 } // namespace win32::module

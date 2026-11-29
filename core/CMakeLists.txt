@@ -31,6 +31,7 @@ target_link_libraries(PatchFix.Core PUBLIC
     HookingPatterns
     mINI
     spdlog::spdlog_header_only
+    version
     winmm
 )
 target_compile_definitions(PatchFix.Core PUBLIC ${SHARED_COMPILE_DEFINITIONS})

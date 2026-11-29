@@ -27,8 +27,6 @@
 
 #include "games/game_data.hpp"
 
-#include "plugin_info.hpp"
-
 namespace games::detail {
     template<ValidGameData G, typename Registry>
     void init_hooks(Registry                    &registry,
@@ -57,8 +55,7 @@ namespace games::detail {
             logger::get()->info("DbgUiRemoteBreakin: {}", vmp::debug_breakin::state_name(breakin));
         }
 
-        auto journal_path =
-            ini_path.parent_path() / (std::string(plugin::output_name) + ".journal");
+        auto journal_path = std::filesystem::path(ini_path).replace_extension(".journal");
         diagnostics::crash_journal::open(journal_path);
 
         auto prev = diagnostics::crash_journal::read_previous();
@@ -146,13 +143,17 @@ namespace games {
             return;
         }
 
-        auto log_name = std::string(plugin::output_name);
+        // The version resource names the plugin as built, so a renamed .asi
+        // still finds its own INI and log.
+        auto info     = win32::module::version_info(hModule);
+        auto log_name = info && !info->internal_name.empty()
+                            ? info->internal_name
+                            : win32::utf8::from_path(win32::module::path(hModule).stem());
+        auto version  = info && !info->product_version.empty() ? info->product_version
+                                                               : std::string("UNKNOWN");
 
         logger::init(dll_dir / (log_name + ".log"));
-        logger::get()->info("{} v{} initializing for {}",
-                            log_name,
-                            plugin::version::string,
-                            exe_name);
+        logger::get()->info("{} v{} initializing for {}", log_name, version, exe_name);
 
         if (diagnostics::unhandled_filter::install([](EXCEPTION_POINTERS *ep) -> void {
                 diagnostics::log_crash_report(ep, "unhandled exception");
