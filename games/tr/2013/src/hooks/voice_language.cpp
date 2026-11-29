@@ -38,7 +38,8 @@ namespace hooks {
         // with an unused edx matches it: this in ecx, callee pops the rest.
         using SetInt =
             bool(__fastcall *)(void *self, void *edx, const char *name, int category, int value);
-        constexpr std::size_t k_set_int_slot = 0x40 / sizeof(void *);
+        // Vtable byte offset 0x40 in this x86 game.
+        constexpr std::size_t k_set_int_slot = 16;
 
         GetSettings g_get_settings = nullptr;
 
