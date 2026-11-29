@@ -51,7 +51,8 @@ namespace mem::trampoline_pool {
         // ~140 hooks); raise k_size if a game approaches that.
         auto block = g_allocator->allocate_near({reinterpret_cast<std::uint8_t *>(lo),
                                                  reinterpret_cast<std::uint8_t *>(hi)},
-                                                k_size);
+                                                k_size,
+                                                k_reach);
         if (!block) {
             return std::unexpected(allocator_error_name(block.error()));
         }
