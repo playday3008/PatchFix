@@ -171,14 +171,7 @@ namespace diagnostics {
         // left the return address. Only valid for the frame that faulted.
         auto pop_leaf_return(CONTEXT &ctx) -> bool {
 #    ifdef PATCHFIX_ARCH_X64
-            // On top of the stack. The bounds check keeps a corrupt rsp from
-            // faulting again inside the crash handler.
-            ULONG_PTR low  = 0;
-            ULONG_PTR high = 0;
-            GetCurrentThreadStackLimits(&low, &high);
-            if (ctx.Rsp < low || ctx.Rsp > high - sizeof(DWORD64)) {
-                return false;
-            }
+            // On top of the stack. The caller's __try covers a corrupt rsp.
             ctx.Rip = *reinterpret_cast<const DWORD64 *>(ctx.Rsp);
             ctx.Rsp += sizeof(DWORD64);
             return ctx.Rip != 0;
@@ -194,6 +187,8 @@ namespace diagnostics {
 #    endif
         }
 
+        // Kept free of objects with destructors: it runs inside __try, which
+        // cannot unwind them.
         void unwind_frames(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
             for (bool first = true; count != buf.size(); first = false) {
                 const auto ip = pc(ctx);
@@ -234,9 +229,16 @@ namespace diagnostics {
             }
         }
 
+#    pragma clang diagnostic push
+#    pragma clang diagnostic ignored "-Wlanguage-extension-token"
         void walk(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
-            unwind_frames(ctx, buf, count);
+            // A smashed stack makes RtlVirtualUnwind fault; keep the frames found so far.
+            __try {
+                unwind_frames(ctx, buf, count);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
         }
+#    pragma clang diagnostic pop
     } // namespace
 #else
 #    error Unsupported architecture

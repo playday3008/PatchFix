@@ -27,6 +27,8 @@ namespace diagnostics {
     /// crash path only reads what this sets up.
     void init_dbghelp();
 
+    /// Walks the stack of the thread that raised `ctx`, which must be the
+    /// calling thread. Never faults: a corrupt stack ends the walk early.
     auto capture_stack(const CONTEXT *ctx, std::span<StackFrame> buf) -> std::span<StackFrame>;
     void resolve_modules(std::span<StackFrame> frames);
     void resolve_symbols(std::span<StackFrame> frames);

@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "core/arch.hpp"
 #include "core/diagnostics/stack_walker.hpp"
 
 // Every test calls init_dbghelp() first, as the plugin does at startup: ctest
@@ -85,6 +86,40 @@ namespace {
         } __except (filter(GetExceptionInformation())) {
         }
     }
+
+    // Walks a fault context whose stack pointer is garbage, as after a stack
+    // smash. The walk must not fault itself; one frame is all it can trust.
+    std::size_t g_corrupt_captured     = 0;
+    bool        g_corrupt_walk_faulted = false;
+
+    auto corrupt_filter(EXCEPTION_POINTERS *ep) -> int {
+        CONTEXT ctx = *ep->ContextRecord;
+#ifdef PATCHFIX_ARCH_X86
+        ctx.Esp = 0x10;
+        ctx.Ebp = 0x10;
+#elifdef PATCHFIX_ARCH_X64
+        ctx.Rsp = 0x10;
+        ctx.Rbp = 0x10;
+#elifdef PATCHFIX_ARCH_ARM64
+        ctx.Sp = 0x10;
+        ctx.Fp = 0x10;
+#else
+#    error Unsupported architecture
+#endif
+        __try {
+            g_corrupt_captured = diagnostics::capture_stack(&ctx, g_buf).size();
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            g_corrupt_walk_faulted = true;
+        }
+        return EXCEPTION_EXECUTE_HANDLER;
+    }
+
+    [[gnu::noinline]] void walk_corrupt_stack() {
+        __try {
+            RaiseException(0xE0000002, 0, 0, nullptr);
+        } __except (corrupt_filter(GetExceptionInformation())) {
+        }
+    }
 #pragma clang diagnostic pop
 } // namespace
 
@@ -128,4 +163,16 @@ TEST_CASE("capture_stack walks out of a call through null", "[stack_walker]") {
     REQUIRE(g_captured >= 3);
     CHECK(buf.at(0).address == 0);
     CHECK(buf.at(1).address != 0);
+}
+
+TEST_CASE("capture_stack survives a corrupt stack pointer", "[stack_walker]") {
+    diagnostics::init_dbghelp();
+    std::array<diagnostics::StackFrame, diagnostics::k_max_frames> buf {};
+    g_buf                  = buf;
+    g_corrupt_captured     = 0;
+    g_corrupt_walk_faulted = false;
+    walk_corrupt_stack();
+
+    CHECK_FALSE(g_corrupt_walk_faulted);
+    CHECK(g_corrupt_captured >= 1);
 }
