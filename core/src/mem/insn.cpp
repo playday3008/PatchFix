@@ -13,6 +13,7 @@ namespace mem::insn {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
 
+#if defined(PATCHFIX_ARCH_X86) || defined(PATCHFIX_ARCH_X64)
     auto read_rel(std::uintptr_t addr, std::size_t sizeof_operand) -> std::uintptr_t {
         switch (sizeof_operand) {
             case 1: {
@@ -40,6 +41,16 @@ namespace mem::insn {
                 std::unreachable();
         }
     }
+#elifdef PATCHFIX_ARCH_ARM64
+    auto read_rel(std::uintptr_t addr, std::size_t sizeof_operand) -> std::uintptr_t {
+        static_assert(false, "read_rel has x86 operand semantics only");
+        static_cast<void>(addr);
+        static_cast<void>(sizeof_operand);
+        return 0;
+    }
+#else
+#    error Unsupported architecture
+#endif
 
 #if defined(PATCHFIX_ARCH_X86) || defined(PATCHFIX_ARCH_X64)
     namespace {
