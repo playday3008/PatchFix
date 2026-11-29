@@ -1,5 +1,6 @@
 #include "core/diagnostics/minidump.hpp"
 
+#include <atomic>
 #include <filesystem>
 #include <format>
 #include <string>
@@ -18,20 +19,7 @@ namespace diagnostics::minidump {
     namespace {
         using MiniDumpWriteDump_t = decltype(MiniDumpWriteDump);
 
-        auto get_dump_fn() -> MiniDumpWriteDump_t * {
-            // Null-forever if dbghelp is absent on first call;
-            // acceptable (always present on Windows).
-            static auto *h_dbghelp = LoadLibraryA("dbghelp.dll");
-            if (h_dbghelp == nullptr) {
-                return nullptr;
-            }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wcast-function-type-strict"
-            static auto *fn = reinterpret_cast<MiniDumpWriteDump_t *>(
-                GetProcAddress(h_dbghelp, "MiniDumpWriteDump"));
-            return fn;
-#pragma clang diagnostic pop
-        }
+        std::atomic<MiniDumpWriteDump_t *> g_write_dump {nullptr};
 
         // <plugin dir>\<plugin name>.<timestamp>.dmp, or patchfix_crash.<timestamp>.dmp
         // in the working directory when the plugin's own path is unavailable.
@@ -63,8 +51,21 @@ namespace diagnostics::minidump {
         }
     } // namespace
 
+    void init() {
+        auto *h = LoadLibraryA("dbghelp.dll");
+        if (h == nullptr) {
+            return;
+        }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wcast-function-type-strict"
+        g_write_dump.store(
+            reinterpret_cast<MiniDumpWriteDump_t *>(GetProcAddress(h, "MiniDumpWriteDump")),
+            std::memory_order_release);
+#pragma clang diagnostic pop
+    }
+
     void write(EXCEPTION_POINTERS *ep) {
-        auto *fn = get_dump_fn();
+        auto *fn = g_write_dump.load(std::memory_order_acquire);
         if (fn == nullptr) {
             logger::crash().warn("Minidump: dbghelp.dll not available");
             return;

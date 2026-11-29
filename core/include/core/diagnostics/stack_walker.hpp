@@ -23,6 +23,10 @@ namespace diagnostics {
         bool                            has_symbol {};
     };
 
+    /// Loads dbghelp and starts its symbol session. Call once at startup; the
+    /// crash path only reads what this sets up.
+    void init_dbghelp();
+
     auto capture_stack(const CONTEXT *ctx, std::span<StackFrame> buf) -> std::span<StackFrame>;
     void resolve_modules(std::span<StackFrame> frames);
     void resolve_symbols(std::span<StackFrame> frames);

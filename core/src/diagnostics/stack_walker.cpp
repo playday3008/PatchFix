@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <mutex>
 #include <span>
 #include <string>
@@ -25,17 +26,15 @@ namespace diagnostics {
 #ifdef PATCHFIX_ARCH_X86
 #    define DBGHELP_EXPORTS(X)      \
         X(SymInitialize)            \
+        X(SymSetOptions)            \
         X(SymFromAddr)              \
         X(StackWalk64)              \
         X(SymFunctionTableAccess64) \
         X(SymGetModuleBase64)
-#elifdef PATCHFIX_ARCH_X64
+#elif defined(PATCHFIX_ARCH_X64) || defined(PATCHFIX_ARCH_ARM64)
 #    define DBGHELP_EXPORTS(X) \
         X(SymInitialize)       \
-        X(SymFromAddr)
-#elifdef PATCHFIX_ARCH_ARM64
-#    define DBGHELP_EXPORTS(X) \
-        X(SymInitialize)       \
+        X(SymSetOptions)       \
         X(SymFromAddr)
 #else
 #    error Unsupported architecture
@@ -48,31 +47,42 @@ namespace diagnostics {
             bool initialized {};
         };
 
-        // Loaded on first use rather than linked, so a missing or broken dbghelp
-        // only costs symbol names. Members stay null if dbghelp or an export is
-        // absent; dbghelp ships with every Windows, so that is not retried.
-        auto dbghelp() -> const DbgHelp & {
-            static const DbgHelp api = [] -> DbgHelp {
-                DbgHelp d {};
-                auto   *h = LoadLibraryA("dbghelp.dll");
-                if (h == nullptr) {
-                    return d;
-                }
+        std::atomic<const DbgHelp *> g_dbghelp {nullptr};
+
+        auto load_dbghelp() -> DbgHelp {
+            DbgHelp d {};
+            auto   *h = LoadLibraryA("dbghelp.dll");
+            if (h == nullptr) {
+                return d;
+            }
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wcast-function-type-strict"
 #define DBGHELP_RESOLVE(name) \
     d.p##name = reinterpret_cast<decltype(name) *>(GetProcAddress(h, #name));
-                DBGHELP_EXPORTS(DBGHELP_RESOLVE)
+            DBGHELP_EXPORTS(DBGHELP_RESOLVE)
 #undef DBGHELP_RESOLVE
 #pragma clang diagnostic pop
-                d.initialized = d.pSymInitialize != nullptr &&
-                                d.pSymInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;
+            if (d.pSymInitialize == nullptr || d.pSymSetOptions == nullptr) {
                 return d;
-            }();
-            return api;
+            }
+            // Deferred loads: a crash reads symbols only for modules on its stack.
+            d.pSymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
+            d.initialized = d.pSymInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;
+            return d;
         }
 #undef DBGHELP_EXPORTS
+
+        auto dbghelp() -> const DbgHelp * {
+            return g_dbghelp.load(std::memory_order_acquire);
+        }
     } // namespace
+
+    void init_dbghelp() {
+        static const DbgHelp api = load_dbghelp();
+        if (api.initialized) {
+            g_dbghelp.store(&api, std::memory_order_release);
+        }
+    }
 
 #ifdef PATCHFIX_ARCH_X86
     // StackWalk64 unwinds x86 frames itself and needs no helpers.
@@ -132,9 +142,9 @@ namespace diagnostics {
         // x86 has no unwind tables. StackWalk64 follows the EBP chain and uses
         // FPO records where symbols provide them, so a frame-pointer-omitting
         // function without symbols can end the walk early.
-        const auto                        &api = dbghelp();
+        const auto                        *api = dbghelp();
         const std::unique_lock<std::mutex> lock(g_dbghelp_mutex, std::try_to_lock);
-        if (!api.initialized || api.pStackWalk64 == nullptr || !lock.owns_lock()) {
+        if (api == nullptr || api->pStackWalk64 == nullptr || !lock.owns_lock()) {
             if (out != buf.end() && local_ctx.Eip != 0) {
                 out->address = local_ctx.Eip;
                 ++out;
@@ -149,15 +159,15 @@ namespace diagnostics {
         frame.AddrFrame.Mode   = AddrModeFlat;
         frame.AddrStack.Offset = local_ctx.Esp;
         frame.AddrStack.Mode   = AddrModeFlat;
-        while (out != buf.end() && api.pStackWalk64(IMAGE_FILE_MACHINE_I386,
-                                                    GetCurrentProcess(),
-                                                    GetCurrentThread(),
-                                                    &frame,
-                                                    &local_ctx,
-                                                    nullptr,
-                                                    api.pSymFunctionTableAccess64,
-                                                    api.pSymGetModuleBase64,
-                                                    nullptr) != FALSE) {
+        while (out != buf.end() && api->pStackWalk64(IMAGE_FILE_MACHINE_I386,
+                                                     GetCurrentProcess(),
+                                                     GetCurrentThread(),
+                                                     &frame,
+                                                     &local_ctx,
+                                                     nullptr,
+                                                     api->pSymFunctionTableAccess64,
+                                                     api->pSymGetModuleBase64,
+                                                     nullptr) != FALSE) {
             if (frame.AddrPC.Offset == 0) {
                 break;
             }
@@ -227,8 +237,8 @@ namespace diagnostics {
     }
 
     void resolve_symbols(std::span<StackFrame> frames) {
-        const auto &api = dbghelp();
-        if (!api.initialized || api.pSymFromAddr == nullptr) {
+        const auto *api = dbghelp();
+        if (api == nullptr || api->pSymFromAddr == nullptr) {
             return;
         }
 
@@ -252,7 +262,7 @@ namespace diagnostics {
 
         for (auto &frame : frames) {
             DWORD64 displacement = 0;
-            if (api.pSymFromAddr(GetCurrentProcess(), frame.address, &displacement, symbol) !=
+            if (api->pSymFromAddr(GetCurrentProcess(), frame.address, &displacement, symbol) !=
                 FALSE) {
                 // SYMBOL_INFO::Name is declared CHAR[1] but is a flexible array member; the
                 // real storage is the k_max_sym_len tail of buf. Decay it explicitly.

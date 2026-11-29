@@ -9,6 +9,8 @@
 
 #include "core/diagnostics/stack_walker.hpp"
 
+// Every test calls init_dbghelp() first, as the plugin does at startup: ctest
+// runs each test case in its own process.
 namespace {
     // Walks from a faulting CONTEXT, as the crash handler does. The filter runs
     // before unwinding, so the raising frames are still on the stack.
@@ -72,6 +74,7 @@ namespace {
 } // namespace
 
 TEST_CASE("capture_stack walks past the faulting frame", "[stack_walker]") {
+    diagnostics::init_dbghelp();
     std::array<diagnostics::StackFrame, diagnostics::k_max_frames> buf {};
     auto                                                           n = capture_into(buf);
 
@@ -82,12 +85,14 @@ TEST_CASE("capture_stack walks past the faulting frame", "[stack_walker]") {
 }
 
 TEST_CASE("capture_stack stops at the buffer size", "[stack_walker]") {
+    diagnostics::init_dbghelp();
     std::array<diagnostics::StackFrame, 2> buf {};
 
     CHECK(capture_into(buf) == 2);
 }
 
 TEST_CASE("capture_stack walks out of a leaf function", "[stack_walker]") {
+    diagnostics::init_dbghelp();
     std::array<diagnostics::StackFrame, diagnostics::k_max_frames> buf {};
     g_buf      = buf;
     g_captured = 0;
