@@ -61,8 +61,6 @@ jobs:
               fi
               echo "| [$NAME.PatchFix](games/$GAME/README.md) | $LINK |"
             done
-            echo
-            echo "Releases up to \`v3.3.0\` bundled every game under one tag."
           } > index.md
           # Relative links in a release body do not resolve against the repository.
           sed -i "s#](games/#]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/HEAD/games/#" index.md
@@ -72,11 +70,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Re-marking as Latest also undoes a game release published with the
-          # "Set as the latest release" box left ticked.
-          if gh release view "$INDEX_TAG" >/dev/null 2>&1; then
-            gh release edit "$INDEX_TAG" --notes-file index.md --latest
-          else
-            gh release create "$INDEX_TAG" --target "$(git rev-parse HEAD)" --title "PatchFix Releases" \
-              --notes-file index.md --latest
-          fi
+          # Recreated rather than edited: the releases page sorts by creation
+          # date, which an edit keeps. Marking it Latest also undoes a game
+          # release published with "Set as the latest release" left ticked.
+          gh release delete "$INDEX_TAG" --cleanup-tag --yes || true
+          gh release create "$INDEX_TAG" --target "$(git rev-parse HEAD)" --title "PatchFix Releases" \
+            --notes-file index.md --latest
