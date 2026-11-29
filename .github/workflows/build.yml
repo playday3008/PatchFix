@@ -225,15 +225,6 @@ jobs:
           # apt leaves partial/ root-only, which the cache action cannot read back.
           sudo chown -R "$USER" ~/apt-archives
 
-      - name: Start wineserver
-        # Persistent server, so each test process skips Wine's startup cost.
-        # wineserver refuses to start on a prefix directory that does not exist yet.
-        # Debian's packages keep it off PATH, under /usr/lib/wine.
-        run: |
-          ws=$(command -v wineserver || dpkg -L wine64 | grep -m1 -E '/wineserver(64)?$')
-          test -n "$ws"
-          mkdir -p ~/.wine && "$ws" -p
-
       - name: Configure ${{ matrix.arch }}
         run: cmake --preset wine-${{ matrix.arch }}
 
@@ -247,7 +238,7 @@ jobs:
         run: cmake --build --preset wine-${{ matrix.arch }}-release --target PatchFix.Tests
 
       - name: Run ${{ matrix.arch }} tests
-        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error -j "$(nproc)"
+        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error -j "$(nproc)" --timeout 120
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
