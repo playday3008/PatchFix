@@ -75,6 +75,16 @@ namespace diagnostics {
         auto dbghelp() -> const DbgHelp * {
             return g_dbghelp.load(std::memory_order_acquire);
         }
+
+        // Appends a frame. False once the buffer is full, so callers stop there.
+        auto record(std::span<StackFrame> buf, std::size_t &count, std::uintptr_t address) -> bool {
+            if (count == buf.size()) {
+                return false;
+            }
+            buf.subspan(count, 1).front().address = address;
+            ++count;
+            return count != buf.size();
+        }
     } // namespace
 
     void init_dbghelp() {
@@ -85,7 +95,65 @@ namespace diagnostics {
     }
 
 #ifdef PATCHFIX_ARCH_X86
-    // StackWalk64 unwinds x86 frames itself and needs no helpers.
+    namespace {
+        // A call through null leaves eip at 0 with the return address on top of
+        // the stack, which StackWalk64 cannot start from. Returns it by hand.
+        auto pop_null_call(CONTEXT &ctx) -> bool {
+            DWORD  ret  = 0;
+            SIZE_T read = 0;
+            if (ReadProcessMemory(GetCurrentProcess(),
+                                  reinterpret_cast<const void *>(ctx.Esp),
+                                  &ret,
+                                  sizeof(ret),
+                                  &read) == FALSE ||
+                read != sizeof(ret) || ret == 0) {
+                return false;
+            }
+            ctx.Eip = ret;
+            ctx.Esp += sizeof(ret);
+            return true;
+        }
+
+        void walk(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
+            // x86 has no unwind tables. StackWalk64 follows the EBP chain and uses
+            // FPO records where symbols provide them, so a frame-pointer-omitting
+            // function without symbols can end the walk early. It reads the stack
+            // through ReadProcessMemory, so a corrupt esp or ebp cannot fault it.
+            if (ctx.Eip == 0 && (!record(buf, count, 0) || !pop_null_call(ctx))) {
+                return;
+            }
+            const auto                        *api = dbghelp();
+            const std::unique_lock<std::mutex> lock(g_dbghelp_mutex, std::try_to_lock);
+            if (api == nullptr || api->pStackWalk64 == nullptr || !lock.owns_lock()) {
+                record(buf, count, ctx.Eip);
+                return;
+            }
+
+            STACKFRAME64 frame {};
+            frame.AddrPC.Offset    = ctx.Eip;
+            frame.AddrPC.Mode      = AddrModeFlat;
+            frame.AddrFrame.Offset = ctx.Ebp;
+            frame.AddrFrame.Mode   = AddrModeFlat;
+            frame.AddrStack.Offset = ctx.Esp;
+            frame.AddrStack.Mode   = AddrModeFlat;
+            while (count != buf.size() && api->pStackWalk64(IMAGE_FILE_MACHINE_I386,
+                                                            GetCurrentProcess(),
+                                                            GetCurrentThread(),
+                                                            &frame,
+                                                            &ctx,
+                                                            nullptr,
+                                                            api->pSymFunctionTableAccess64,
+                                                            api->pSymGetModuleBase64,
+                                                            nullptr) != FALSE) {
+                if (frame.AddrPC.Offset == 0) {
+                    break;
+                }
+                if (!record(buf, count, static_cast<std::uintptr_t>(frame.AddrPC.Offset))) {
+                    break;
+                }
+            }
+        }
+    } // namespace
 #elif defined(PATCHFIX_ARCH_X64) || defined(PATCHFIX_ARCH_ARM64)
     namespace {
         // The program counter the unwinder reads and advances.
@@ -99,8 +167,8 @@ namespace diagnostics {
 #    endif
         }
 
-        // Returns from a leaf frame by hand, using where its call left the
-        // return address.
+        // Returns from a frame with no unwind data by hand, from where its call
+        // left the return address. Only valid for the frame that faulted.
         auto pop_leaf_return(CONTEXT &ctx) -> bool {
 #    ifdef PATCHFIX_ARCH_X64
             // On top of the stack. The bounds check keeps a corrupt rsp from
@@ -113,7 +181,7 @@ namespace diagnostics {
             }
             ctx.Rip = *reinterpret_cast<const DWORD64 *>(ctx.Rsp);
             ctx.Rsp += sizeof(DWORD64);
-            return true;
+            return ctx.Rip != 0;
 #    elifdef PATCHFIX_ARCH_ARM64
             // In lr: a leaf never saves it, so it still holds the return address.
             if (ctx.Lr == 0) {
@@ -125,99 +193,68 @@ namespace diagnostics {
 #        error Unsupported architecture
 #    endif
         }
+
+        void unwind_frames(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
+            for (bool first = true; count != buf.size(); first = false) {
+                const auto ip = pc(ctx);
+                if (ip == 0 && !first) {
+                    break;
+                }
+
+                if (!record(buf, count, ip)) {
+                    break;
+                }
+
+                DWORD64 image_base = 0;
+                auto   *fn_entry   = RtlLookupFunctionEntry(ip, &image_base, nullptr);
+                if (fn_entry == nullptr) {
+                    // Only the faulting frame can be a leaf or a null call, with its return
+                    // address still where the call left it. Trust it only if it lands in
+                    // unwindable code; anything else (packed code, stubs) ends the walk.
+                    if (!first || !pop_leaf_return(ctx)) {
+                        break;
+                    }
+                    DWORD64 caller_base = 0;
+                    if (RtlLookupFunctionEntry(pc(ctx), &caller_base, nullptr) == nullptr) {
+                        break;
+                    }
+                    continue;
+                }
+
+                void   *handler_data      = nullptr;
+                ULONG64 establisher_frame = 0;
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER,
+                                 image_base,
+                                 ip,
+                                 fn_entry,
+                                 &ctx,
+                                 &handler_data,
+                                 &establisher_frame,
+                                 nullptr);
+            }
+        }
+
+        void walk(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
+            unwind_frames(ctx, buf, count);
+        }
     } // namespace
 #else
 #    error Unsupported architecture
 #endif
 
     auto capture_stack(const CONTEXT *ctx, std::span<StackFrame> buf) -> std::span<StackFrame> {
+        if (buf.empty()) {
+            return buf;
+        }
         CONTEXT local_ctx {};
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
         std::memcpy(&local_ctx, ctx, sizeof(CONTEXT));
 #pragma clang diagnostic pop
 
-        auto out = buf.begin();
-#ifdef PATCHFIX_ARCH_X86
-        // x86 has no unwind tables. StackWalk64 follows the EBP chain and uses
-        // FPO records where symbols provide them, so a frame-pointer-omitting
-        // function without symbols can end the walk early.
-        const auto                        *api = dbghelp();
-        const std::unique_lock<std::mutex> lock(g_dbghelp_mutex, std::try_to_lock);
-        if (api == nullptr || api->pStackWalk64 == nullptr || !lock.owns_lock()) {
-            if (out != buf.end() && local_ctx.Eip != 0) {
-                out->address = local_ctx.Eip;
-                ++out;
-            }
-            return buf.first(static_cast<std::size_t>(out - buf.begin()));
-        }
-
-        STACKFRAME64 frame {};
-        frame.AddrPC.Offset    = local_ctx.Eip;
-        frame.AddrPC.Mode      = AddrModeFlat;
-        frame.AddrFrame.Offset = local_ctx.Ebp;
-        frame.AddrFrame.Mode   = AddrModeFlat;
-        frame.AddrStack.Offset = local_ctx.Esp;
-        frame.AddrStack.Mode   = AddrModeFlat;
-        while (out != buf.end() && api->pStackWalk64(IMAGE_FILE_MACHINE_I386,
-                                                     GetCurrentProcess(),
-                                                     GetCurrentThread(),
-                                                     &frame,
-                                                     &local_ctx,
-                                                     nullptr,
-                                                     api->pSymFunctionTableAccess64,
-                                                     api->pSymGetModuleBase64,
-                                                     nullptr) != FALSE) {
-            if (frame.AddrPC.Offset == 0) {
-                break;
-            }
-            out->address = static_cast<std::uintptr_t>(frame.AddrPC.Offset);
-            ++out;
-        }
-#elif defined(PATCHFIX_ARCH_X64) || defined(PATCHFIX_ARCH_ARM64)
-        for (bool first = true; out != buf.end(); first = false) {
-            const auto ip = pc(local_ctx);
-            if (ip == 0) {
-                break;
-            }
-
-            out->address = ip;
-            ++out;
-
-            DWORD64 image_base = 0;
-            auto   *fn_entry   = RtlLookupFunctionEntry(ip, &image_base, nullptr);
-            if (fn_entry == nullptr) {
-                // Either a leaf function, which saves nothing, so its return
-                // address is still where the call left it; or code with no
-                // unwind data at all (packed sections, hook stubs, generated
-                // code). Only the faulting frame can be a leaf, and only a return
-                // address that lands in unwindable code is trusted, so the
-                // latter ends the walk instead of adding made-up frames.
-                if (!first || !pop_leaf_return(local_ctx)) {
-                    break;
-                }
-                DWORD64 caller_base = 0;
-                if (RtlLookupFunctionEntry(pc(local_ctx), &caller_base, nullptr) == nullptr) {
-                    break;
-                }
-                continue;
-            }
-
-            const void *handler_data      = nullptr;
-            ULONG64     establisher_frame = 0;
-            RtlVirtualUnwind(UNW_FLAG_NHANDLER,
-                             image_base,
-                             ip,
-                             fn_entry,
-                             &local_ctx,
-                             const_cast<void **>(&handler_data),
-                             &establisher_frame,
-                             nullptr);
-        }
-#else
-#    error Unsupported architecture
-#endif
-        return buf.first(static_cast<std::size_t>(out - buf.begin()));
+        std::size_t count = 0;
+        walk(local_ctx, buf, count);
+        return buf.first(count);
     }
 
     void resolve_modules(std::span<StackFrame> frames) {

@@ -71,6 +71,21 @@ namespace {
         }
     }
 #pragma clang diagnostic pop
+
+    // A call through a null function pointer faults with the program counter at
+    // 0. The walk must still record that frame and reach the caller.
+    using NullFn              = void (*)();
+    volatile NullFn g_null_fn = nullptr;
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wlanguage-extension-token"
+    [[gnu::noinline]] void fault_on_null_call() {
+        __try {
+            g_null_fn();
+        } __except (filter(GetExceptionInformation())) {
+        }
+    }
+#pragma clang diagnostic pop
 } // namespace
 
 TEST_CASE("capture_stack walks past the faulting frame", "[stack_walker]") {
@@ -100,4 +115,17 @@ TEST_CASE("capture_stack walks out of a leaf function", "[stack_walker]") {
 
     // The leaf, fault_in_leaf, and at least this test body above them.
     REQUIRE(g_captured >= 3);
+}
+
+TEST_CASE("capture_stack walks out of a call through null", "[stack_walker]") {
+    diagnostics::init_dbghelp();
+    std::array<diagnostics::StackFrame, diagnostics::k_max_frames> buf {};
+    g_buf      = buf;
+    g_captured = 0;
+    fault_on_null_call();
+
+    // The null frame itself, fault_on_null_call, and this test body above it.
+    REQUIRE(g_captured >= 3);
+    CHECK(buf.at(0).address == 0);
+    CHECK(buf.at(1).address != 0);
 }
