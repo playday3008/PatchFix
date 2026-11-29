@@ -29,6 +29,7 @@ namespace diagnostics {
         X(SymGetOptions)            \
         X(SymSetOptions)            \
         X(SymFromAddr)              \
+        X(SymRefreshModuleList)     \
         X(StackWalk64)              \
         X(SymFunctionTableAccess64) \
         X(SymGetModuleBase64)
@@ -37,7 +38,8 @@ namespace diagnostics {
         X(SymInitialize)       \
         X(SymGetOptions)       \
         X(SymSetOptions)       \
-        X(SymFromAddr)
+        X(SymFromAddr)         \
+        X(SymRefreshModuleList)
 #else
 #    error Unsupported architecture
 #endif
@@ -93,6 +95,14 @@ namespace diagnostics {
             return g_dbghelp.load(std::memory_order_acquire);
         }
 
+        // The session was set up at startup and knows only the modules loaded by then;
+        // picks up the ones loaded since. Caller holds g_dbghelp_mutex.
+        void refresh_modules(const DbgHelp &api) {
+            if (api.pSymRefreshModuleList != nullptr) {
+                api.pSymRefreshModuleList(api.session);
+            }
+        }
+
         // Appends a frame. False once the buffer is full, so callers stop there.
         auto record(std::span<StackFrame> buf, std::size_t &count, std::uintptr_t address) -> bool {
             if (count == buf.size()) {
@@ -145,6 +155,7 @@ namespace diagnostics {
                 record(buf, count, ctx.Eip);
                 return;
             }
+            refresh_modules(*api);
 
             STACKFRAME64 frame {};
             frame.AddrPC.Offset    = ctx.Eip;
@@ -327,6 +338,7 @@ namespace diagnostics {
         if (!sym_lock.owns_lock()) {
             return;
         }
+        refresh_modules(*api);
 
         for (auto &frame : frames) {
             DWORD64 displacement = 0;
