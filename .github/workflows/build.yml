@@ -203,7 +203,11 @@ jobs:
       - name: Start wineserver
         # Persistent server, so each test process skips Wine's startup cost.
         # wineserver refuses to start on a prefix directory that does not exist yet.
-        run: mkdir -p ~/.wine && wineserver -p
+        # Debian's packages keep it off PATH, under /usr/lib/wine.
+        run: |
+          ws=$(command -v wineserver || dpkg -L wine64 | grep -m1 -E '/wineserver(64)?$')
+          test -n "$ws"
+          mkdir -p ~/.wine && "$ws" -p
 
       - name: Configure x64
         run: cmake --preset wine-x64
