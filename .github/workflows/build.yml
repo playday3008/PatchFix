@@ -156,9 +156,19 @@ jobs:
           if-no-files-found: error
 
   build-wine:
-    name: Build (Wine cross-compile)
+    name: Build (Wine ${{ matrix.arch }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            wine-packages: wine wine64:amd64
+          # Both arches, each pinned: asking for wine32:i386 alone lets apt
+          # satisfy `wine` with i386 packages and drop the amd64 wine64.
+          - arch: x86
+            wine-packages: wine wine64:amd64 wine32:i386
     defaults:
       run:
         shell: bash
@@ -192,13 +202,28 @@ jobs:
           /tmp/msvc-wine/vsdownload.py --accept-license --dest ~/.msvc
           /tmp/msvc-wine/install.sh ~/.msvc
 
+      - name: Get runner image
+        id: image
+        run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      # The downloaded .debs, not the installed files: apt still installs, but
+      # fetches only what the cache lacks. A user-owned directory, since the
+      # cache action cannot restore into /var/cache/apt.
+      - name: Restore Wine package cache
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-archives
+          key: apt-wine-${{ matrix.arch }}-${{ steps.image.outputs.version }}
+          restore-keys: apt-wine-${{ matrix.arch }}-
+
       - name: Install Wine
         run: |
-          sudo dpkg --add-architecture i386
+          if [ ${{ matrix.arch }} = x86 ]; then sudo dpkg --add-architecture i386; fi
           sudo apt-get update
-          # Both arches, each pinned: asking for wine32:i386 alone lets apt
-          # satisfy `wine` with i386 packages and drop the amd64 wine64.
-          sudo apt-get install -y wine wine64:amd64 wine32:i386
+          mkdir -p ~/apt-archives/partial
+          sudo apt-get install -y -o Dir::Cache::Archives="$HOME/apt-archives" ${{ matrix.wine-packages }}
+          # apt leaves partial/ root-only, which the cache action cannot read back.
+          sudo chown -R "$USER" ~/apt-archives
 
       - name: Start wineserver
         # Persistent server, so each test process skips Wine's startup cost.
@@ -209,44 +234,27 @@ jobs:
           test -n "$ws"
           mkdir -p ~/.wine && "$ws" -p
 
-      - name: Configure x64
-        run: cmake --preset wine-x64
+      - name: Configure ${{ matrix.arch }}
+        run: cmake --preset wine-${{ matrix.arch }}
 
-      - name: Build x64 Release
-        run: cmake --build --preset wine-x64-release
+      - name: Build ${{ matrix.arch }} Release
+        run: cmake --build --preset wine-${{ matrix.arch }}-release
 
-      - name: Build x64 Debug
-        run: cmake --build --preset wine-x64-debug
+      - name: Build ${{ matrix.arch }} Debug
+        run: cmake --build --preset wine-${{ matrix.arch }}-debug
 
-      - name: Build x64 tests
-        run: cmake --build --preset wine-x64-release --target PatchFix.Tests
+      - name: Build ${{ matrix.arch }} tests
+        run: cmake --build --preset wine-${{ matrix.arch }}-release --target PatchFix.Tests
 
-      - name: Run x64 tests
-        run: ctest --test-dir build/x64 -C Release --output-on-failure --no-tests=error -j "$(nproc)"
-
-      - name: Configure x86
-        run: cmake --preset wine-x86
-
-      - name: Build x86 Release
-        run: cmake --build --preset wine-x86-release
-
-      - name: Build x86 Debug
-        run: cmake --build --preset wine-x86-debug
-
-      - name: Build x86 tests
-        run: cmake --build --preset wine-x86-release --target PatchFix.Tests
-
-      - name: Run x86 tests
-        run: ctest --test-dir build/x86 -C Release --output-on-failure --no-tests=error -j "$(nproc)"
+      - name: Run ${{ matrix.arch }} tests
+        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error -j "$(nproc)"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: PatchFix-wine-${{ github.sha }}
+          name: PatchFix-wine-${{ matrix.arch }}-${{ github.sha }}
           path: |
-            build/x64/bin/Release/*.asi
-            build/x64/bin/Debug/*.asi
-            build/x86/bin/Release/*.asi
-            build/x86/bin/Debug/*.asi
+            build/${{ matrix.arch }}/bin/Release/*.asi
+            build/${{ matrix.arch }}/bin/Debug/*.asi
             games/**/*.ini
           if-no-files-found: error
