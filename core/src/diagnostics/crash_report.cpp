@@ -22,6 +22,11 @@
 #include "core/win32/module.hpp"
 
 namespace diagnostics {
+    namespace {
+        // Hex digits of an address on this architecture, as a {:0{}X} width.
+        constexpr int k_addr_digits = sizeof(std::uintptr_t) * 2;
+    } // namespace
+
     auto context_ip(const CONTEXT *ctx) -> std::uintptr_t {
 #ifdef PATCHFIX_ARCH_X86
         return static_cast<std::uintptr_t>(ctx->Eip);
@@ -77,9 +82,10 @@ namespace diagnostics {
                 type_str = "UNKNOWN";
             }
 
-            logger::crash().critical("  Access violation: {} at address 0x{:016X}",
+            logger::crash().critical("  Access violation: {} at address 0x{:0{}X}",
                                      type_str,
-                                     fault_addr);
+                                     fault_addr,
+                                     k_addr_digits);
         }
 
         void log_registers(const CONTEXT *ctx) {
@@ -182,7 +188,10 @@ namespace diagnostics {
                                                  frame.module_offset);
                     }
                 } else {
-                    logger::crash().critical("    #{:02d}  0x{:016X}", i, frame.address);
+                    logger::crash().critical("    #{:02d}  0x{:0{}X}",
+                                             i,
+                                             frame.address,
+                                             k_addr_digits);
                 }
             }
         }
@@ -303,10 +312,11 @@ namespace diagnostics {
         auto &crash_log = logger::crash();
 
         crash_log.critical("=== CRASH in {} ===", context_name);
-        crash_log.critical("  Exception: {} (0x{:08X}) at 0x{:016X}",
+        crash_log.critical("  Exception: {} (0x{:08X}) at 0x{:0{}X}",
                            exception_code_name(code),
                            code,
-                           reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress));
+                           reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress),
+                           k_addr_digits);
 
         if (code == EXCEPTION_ACCESS_VIOLATION) {
             log_access_violation_detail(rec);
@@ -352,16 +362,20 @@ namespace diagnostics {
             }
         }
         if (!has_module) {
-            crash_log.critical("VEH: {} (0x{:08X}) at 0x{:016X}",
+            crash_log.critical("VEH: {} (0x{:08X}) at 0x{:0{}X}",
                                exception_code_name(code),
                                code,
-                               fault_addr);
+                               fault_addr,
+                               k_addr_digits);
         }
 
-        crash_log.critical("VEH: IP={:016X} SP={:016X} FP={:016X}",
+        crash_log.critical("VEH: IP={:0{}X} SP={:0{}X} FP={:0{}X}",
                            context_ip(ctx),
+                           k_addr_digits,
                            context_sp(ctx),
-                           context_fp(ctx));
+                           k_addr_digits,
+                           context_fp(ctx),
+                           k_addr_digits);
         crash_log.flush();
     }
 
