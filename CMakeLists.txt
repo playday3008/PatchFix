@@ -54,6 +54,7 @@ set(SHARED_COMPILE_OPTIONS
         -Wall -Wextra -Wpedantic
         $<$<BOOL:${PATCHFIX_WERROR}>:-Werror>
     >
+    $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wdocumentation>
 )
 
 set(SHARED_COMPILE_DEFINITIONS

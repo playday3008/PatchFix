@@ -1,0 +1,13 @@
+PROJECT_NAME          = PatchFix
+INPUT                 = core/include
+RECURSIVE             = YES
+FILE_PATTERNS         = *.hpp
+OUTPUT_DIRECTORY      = build/docs
+GENERATE_LATEX        = NO
+JAVADOC_AUTOBRIEF     = YES
+MARKDOWN_SUPPORT      = YES
+EXTRACT_ALL           = YES
+ENABLE_PREPROCESSING  = YES
+PREDEFINED            = PATCHFIX_ARCH_X64
+QUIET                 = YES
+WARN_IF_UNDOCUMENTED  = NO
