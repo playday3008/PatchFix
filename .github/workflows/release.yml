@@ -81,13 +81,8 @@ jobs:
             exit 1
           fi
 
-          # Prereleases are excluded: X.Y.Z-rc1 must not block X.Y.Z. Until a
-          # game has a tag of its own, the repo-wide v* tags that bundled every
-          # game are its history; only the games they bundled have that history.
+          # Prereleases are excluded: X.Y.Z-rc1 must not block X.Y.Z.
           LATEST_TAG=$(git tag --list "$PREFIX*" | grep -P "^\Q$PREFIX\E[0-9]+\.[0-9]+\.[0-9]+$" | sort -V | tail -1 || true)
-          if [ -z "$LATEST_TAG" ] && { [ "$GAME" = ac/rogue ] || [ "$GAME" = ac/syndicate ]; }; then
-            LATEST_TAG=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
-          fi
           LATEST=${LATEST_TAG##*v}
           if [ -n "$LATEST" ] \
              && { [ "$BASE" = "$LATEST" ] \

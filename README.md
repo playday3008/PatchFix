@@ -8,11 +8,9 @@ ASI plugin framework that patches game binaries at runtime. All games are built 
 
 | Game | Plugin | Docs | Releases |
 |------|--------|------|----------|
-| Assassin's Creed Rogue | `AC.Rogue.PatchFix.asi` | [README](games/ac/rogue/README.md) | [`ac-rogue/v*`](https://github.com/playday3008/AC.PatchFix/releases?q=ac-rogue) |
-| Assassin's Creed Syndicate | `AC.Syndicate.PatchFix.asi` | [README](games/ac/syndicate/README.md) | [`ac-syndicate/v*`](https://github.com/playday3008/AC.PatchFix/releases?q=ac-syndicate) |
-| Tomb Raider (2013) | `TR.2013.PatchFix.asi` | [README](games/tr/2013/README.md) | [`tr-2013/v*`](https://github.com/playday3008/AC.PatchFix/releases?q=tr-2013) |
-
-Releases up to `v3.3.0` bundled every game under one tag; later releases are tagged per game.
+| Assassin's Creed Rogue | `AC.Rogue.PatchFix.asi` | [README](games/ac/rogue/README.md) | [`ac-rogue/v*`](https://github.com/playday3008/PatchFix/releases?q=ac-rogue) |
+| Assassin's Creed Syndicate | `AC.Syndicate.PatchFix.asi` | [README](games/ac/syndicate/README.md) | [`ac-syndicate/v*`](https://github.com/playday3008/PatchFix/releases?q=ac-syndicate) |
+| Tomb Raider (2013) | `TR.2013.PatchFix.asi` | [README](games/tr/2013/README.md) | [`tr-2013/v*`](https://github.com/playday3008/PatchFix/releases?q=tr-2013) |
 
 ## Diagnostics
 
@@ -21,7 +19,7 @@ All games include a built-in diagnostics subsystem:
 - **Crash reports** with stack traces written to the game directory
 - **Minidump generation** for detailed post-mortem analysis
 - **Crash journal** tracking hook installation state at time of failure
-- **Debugger attach** — VMProtect's `ntdll!DbgUiRemoteBreakin` kill-stub is restored at startup, so debuggers attach normally instead of terminating the game
+- **Debugger attach**: VMProtect's `ntdll!DbgUiRemoteBreakin` kill-stub is restored at startup, so debuggers attach normally instead of terminating the game
 
 If you experience a crash, check the game directory for `.log`, `.journal` and `.dmp` (if present) files and include them in bug reports.
 
@@ -40,17 +38,17 @@ An ASI loader is required. Install one of the following into the game directory:
 3. Edit the INI file to configure the fixes (options are documented in the game's README)
 4. Launch the game
 
-The plugin version is embedded in the DLL — check the log output or file properties to verify which version is installed.
+The plugin version is embedded in the DLL: check the log output or file properties to verify which version is installed.
 
 ### Steam Deck / Proton
 
 After installing the ASI loader and patch files, add the following to the game's launch options:
 
 ```shell
-WINEDLLOVERRIDES="version.dll=n,b" %command%
+WINEDLLOVERRIDES="version=n,b" %command%
 ```
 
-Replace `version.dll` with the actual DLL name used by your ASI loader.
+Replace `version` with the name of the DLL your ASI loader uses, without `.dll`.
 
 ## Building from Source
 
@@ -66,6 +64,7 @@ All dependencies are fetched automatically by CMake:
 - [Hooking.Patterns](https://github.com/ThirteenAG/Hooking.Patterns)
 - [mINI](https://github.com/metayeti/mINI)
 - [spdlog](https://github.com/gabime/spdlog)
+- [Catch2](https://github.com/catchorg/Catch2) (tests only)
 
 ### Windows
 
@@ -99,19 +98,22 @@ Output: one `.asi` per game in `build/<arch>/bin/Release/` (`x64` or `x86`, per 
 
    The target is named `<series>-<game>`, the plugin `<project name>.PatchFix.asi`.
 3. `add_subdirectory()` it from `games/<series>/CMakeLists.txt` (and the series from `games/CMakeLists.txt`).
-4. Add `<series>/<game>` to the `game` choices in `.github/workflows/release.yml`.
+4. Add a `.clangd` pointing at the build directory of the game's architecture (copy one from a game with the same `ARCH`).
+5. Add its `include` directory to `INCLUDE_PATH` in `Doxyfile`.
+6. Add `<series>/<game>` to the `game` choices in `.github/workflows/release.yml`.
 
 ## Credits
 
-- [**@lnx00**](https://github.com/lnx00) — [game-patches](https://github.com/lnx00/game-patches), source of the Syndicate camera smoothing branch
-- [**@ThirteenAG**](https://github.com/ThirteenAG) — [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader), [Hooking.Patterns](https://github.com/ThirteenAG/Hooking.Patterns)
-- [**@cursey**](https://github.com/cursey) — [safetyhook](https://github.com/cursey/safetyhook)
-- [**@metayeti**](https://github.com/metayeti) — [mINI](https://github.com/metayeti/mINI)
-- [**@gabime**](https://github.com/gabime) — [spdlog](https://github.com/gabime/spdlog)
-- [**@WerWolv**](https://github.com/WerWolv) — [ImHex](https://github.com/WerWolv/ImHex)
-- [**Hex-Rays**](https://hex-rays.com) — [IDA Pro](https://hex-rays.com/ida-pro)
-- [**@NationalSecurityAgency**](https://github.com/NationalSecurityAgency) — [Ghidra](https://github.com/NationalSecurityAgency/ghidra)
-- [**x64dbg Contributors**](https://x64dbg.com/#credits) — [x64dbg](https://x64dbg.com)
+- [**@lnx00**](https://github.com/lnx00): [game-patches](https://github.com/lnx00/game-patches), source of the Syndicate camera smoothing branch
+- [**@ThirteenAG**](https://github.com/ThirteenAG): [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader), [Hooking.Patterns](https://github.com/ThirteenAG/Hooking.Patterns)
+- [**@cursey**](https://github.com/cursey): [safetyhook](https://github.com/cursey/safetyhook)
+- [**@metayeti**](https://github.com/metayeti): [mINI](https://github.com/metayeti/mINI)
+- [**@gabime**](https://github.com/gabime): [spdlog](https://github.com/gabime/spdlog)
+- [**Catch2 contributors**](https://github.com/catchorg/Catch2/graphs/contributors): [Catch2](https://github.com/catchorg/Catch2)
+- [**@WerWolv**](https://github.com/WerWolv): [ImHex](https://github.com/WerWolv/ImHex)
+- [**Hex-Rays**](https://hex-rays.com): [IDA Pro](https://hex-rays.com/ida-pro)
+- [**@NationalSecurityAgency**](https://github.com/NationalSecurityAgency): [Ghidra](https://github.com/NationalSecurityAgency/ghidra)
+- [**x64dbg Contributors**](https://x64dbg.com/#credits): [x64dbg](https://x64dbg.com)
 
 ## License
 
