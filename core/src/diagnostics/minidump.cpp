@@ -1,5 +1,6 @@
 #include "core/diagnostics/minidump.hpp"
 
+#include <atomic>
 #include <filesystem>
 #include <format>
 #include <string>
@@ -9,28 +10,16 @@
 
 #include <spdlog/spdlog.h>
 
-#include "core/diagnostics/crash_logger.hpp"
-#include "core/win32/pe.hpp"
-#include "core/win32/string.hpp"
+#include "core/logger.hpp"
 
-namespace diagnostics {
+#include "core/win32/module.hpp"
+#include "core/win32/utf8.hpp"
+
+namespace diagnostics::minidump {
     namespace {
         using MiniDumpWriteDump_t = decltype(MiniDumpWriteDump);
 
-        auto get_dump_fn() -> MiniDumpWriteDump_t * {
-            // Null-forever if dbghelp is absent on first call;
-            // acceptable (always present on Windows).
-            static auto *h_dbghelp = LoadLibraryA("dbghelp.dll");
-            if (h_dbghelp == nullptr) {
-                return nullptr;
-            }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wcast-function-type-strict"
-            static auto *fn = reinterpret_cast<MiniDumpWriteDump_t *>(
-                GetProcAddress(h_dbghelp, "MiniDumpWriteDump"));
-            return fn;
-#pragma clang diagnostic pop
-        }
+        std::atomic<MiniDumpWriteDump_t *> g_write_dump {nullptr};
 
         // <plugin dir>\<plugin name>.<timestamp>.dmp, or patchfix_crash.<timestamp>.dmp
         // in the working directory when the plugin's own path is unavailable.
@@ -42,7 +31,7 @@ namespace diagnostics {
                                        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                    reinterpret_cast<LPCWSTR>(&build_dump_path),
                                    &self) != FALSE) {
-                const auto path = win32::get_module_path(self);
+                const auto path = win32::module::path(self);
                 if (!path.empty()) {
                     dir  = path.parent_path();
                     stem = path.stem().native();
@@ -62,15 +51,28 @@ namespace diagnostics {
         }
     } // namespace
 
-    void write_minidump(EXCEPTION_POINTERS *ep) {
-        auto *fn = get_dump_fn();
+    void init() {
+        auto *h = LoadLibraryA("dbghelp.dll");
+        if (h == nullptr) {
+            return;
+        }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wcast-function-type-strict"
+        g_write_dump.store(
+            reinterpret_cast<MiniDumpWriteDump_t *>(GetProcAddress(h, "MiniDumpWriteDump")),
+            std::memory_order_release);
+#pragma clang diagnostic pop
+    }
+
+    void write(EXCEPTION_POINTERS *ep) {
+        auto *fn = g_write_dump.load(std::memory_order_acquire);
         if (fn == nullptr) {
-            log().warn("Minidump: dbghelp.dll not available");
+            logger::crash().warn("Minidump: dbghelp.dll not available");
             return;
         }
 
         const auto        dump_path = build_dump_path();
-        const std::string dump_name = win32::path_to_utf8(dump_path);
+        const std::string dump_name = win32::utf8::from_path(dump_path);
 
         HANDLE hFile = CreateFileW(dump_path.c_str(),
                                    GENERIC_WRITE,
@@ -80,7 +82,7 @@ namespace diagnostics {
                                    FILE_ATTRIBUTE_NORMAL,
                                    nullptr);
         if (hFile == INVALID_HANDLE_VALUE) {
-            log().warn("Minidump: failed to create {}", dump_name);
+            logger::crash().warn("Minidump: failed to create {}", dump_name);
             return;
         }
 
@@ -99,9 +101,9 @@ namespace diagnostics {
         CloseHandle(hFile);
 
         if (ok != FALSE) {
-            log().critical("Minidump written: {}", dump_name);
+            logger::crash().critical("Minidump written: {}", dump_name);
         } else {
-            log().warn("Minidump: MiniDumpWriteDump failed (error {})", GetLastError());
+            logger::crash().warn("Minidump: MiniDumpWriteDump failed (error {})", GetLastError());
         }
     }
-} // namespace diagnostics
+} // namespace diagnostics::minidump

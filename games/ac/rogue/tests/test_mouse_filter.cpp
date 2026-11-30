@@ -27,7 +27,7 @@ TEST_CASE("MouseAxisFilter makes a first-order lag land on the raw delta", "[rog
     MouseAxisFilter filter;
     Engine          engine;
 
-    for (float raw : raws) {
+    for (const float raw : raws) {
         const auto  out    = static_cast<float>(filter.apply(raw, factor));
         const float landed = engine.step(out, factor);
         CHECK(landed == Catch::Approx(raw).margin(0.6F));

@@ -10,11 +10,11 @@
 
 #include <Windows.h>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
-#include "core/win32/pe.hpp"
+#include "core/win32/module.hpp"
 
 #include "games/tr/2013/registry.hpp"
 
@@ -38,7 +38,8 @@ namespace hooks {
         // with an unused edx matches it: this in ecx, callee pops the rest.
         using SetInt =
             bool(__fastcall *)(void *self, void *edx, const char *name, int category, int value);
-        constexpr std::size_t k_set_int_slot = 0x40 / sizeof(void *);
+        // Vtable byte offset 0x40 in this x86 game.
+        constexpr std::size_t k_set_int_slot = 16;
 
         GetSettings g_get_settings = nullptr;
 
@@ -78,14 +79,18 @@ namespace hooks {
                     return;
                 }
                 auto *vtable = *static_cast<SetInt **>(settings);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
                 // Indexes the game's vtable.
                 // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
                 if (!vtable[k_set_int_slot](settings, nullptr, "VOLanguage", 0, language)) {
-                    log::get()->warn("TR2013 VoiceLanguageHook: failed to save voice language {}",
-                                     language);
+                    logger::get()->warn(
+                        "TR2013 VoiceLanguageHook: failed to save voice language {}",
+                        language);
                     return;
                 }
-                log::get()->info("TR2013 VoiceLanguageHook: saved voice language {}", language);
+#pragma clang diagnostic pop
+                logger::get()->info("TR2013 VoiceLanguageHook: saved voice language {}", language);
             }
         };
 
@@ -143,52 +148,56 @@ namespace hooks {
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
         auto getter = mem::insn::branch_target(addrs.settings_getter_call.value());
         if (!getter) {
-            log::get()->error("TR2013 VoiceLanguageHook: expected a call at 0x{:X}",
-                              addrs.settings_getter_call.value());
+            logger::get()->error("TR2013 VoiceLanguageHook: expected a call at 0x{:X}",
+                                 addrs.settings_getter_call.value());
             return false;
         }
         g_get_settings = reinterpret_cast<GetSettings>(*getter);
 
         auto addr   = addrs.vo_menu_apply.value();
-        auto result = mem::make_hook<PersistVoiceLanguage>(addr);
+        auto result = mem::hook::make<PersistVoiceLanguage>(addr);
         if (!result) {
-            log::get()->error("TR2013 VoiceLanguageHook: {}", result.error());
+            logger::get()->error("TR2013 VoiceLanguageHook: {}", result.error());
             return false;
         }
         g_hook = std::move(*result);
 
-        log::get()->info("TR2013 VoiceLanguageHook: installed at 0x{:X}", addr);
+        logger::get()->info("TR2013 VoiceLanguageHook: installed at 0x{:X}", addr);
 
         if (addrs.vo_menu_row_lookup) {
             auto row_addr   = addrs.vo_menu_row_lookup.value();
-            auto row_result = mem::make_hook<VoiceRowLookup>(row_addr);
+            auto row_result = mem::hook::make<VoiceRowLookup>(row_addr);
             if (row_result) {
                 g_row_hook = std::move(*row_result);
-                log::get()->info("TR2013 VoiceLanguageHook: menu row fix at 0x{:X}", row_addr);
+                logger::get()->info("TR2013 VoiceLanguageHook: menu row fix at 0x{:X}", row_addr);
             } else {
-                log::get()->warn("TR2013 VoiceLanguageHook: menu row fix: {}", row_result.error());
+                logger::get()->warn("TR2013 VoiceLanguageHook: menu row fix: {}",
+                                    row_result.error());
             }
         }
 
         if (addrs.vo_menu_list_check) {
-            g_game_dir = win32::get_module_path(nullptr).parent_path();
+            g_game_dir = win32::module::path(nullptr).parent_path();
             if (addrs.vo_japanese_dir_flag) {
                 // The pattern lands on the flag's absolute address in a cmp.
                 std::uintptr_t flag = 0;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
                 std::memcpy(&flag,
                             reinterpret_cast<const void *>(addrs.vo_japanese_dir_flag.value()),
                             sizeof(flag));
+#pragma clang diagnostic pop
                 g_japanese_dir = reinterpret_cast<const std::uint8_t *>(flag);
             }
             auto list_addr   = addrs.vo_menu_list_check.value();
-            auto list_result = mem::make_hook<HideStubLanguages>(list_addr);
+            auto list_result = mem::hook::make<HideStubLanguages>(list_addr);
             if (list_result) {
                 g_list_hook = std::move(*list_result);
-                log::get()->info("TR2013 VoiceLanguageHook: stub language filter at 0x{:X}",
-                                 list_addr);
+                logger::get()->info("TR2013 VoiceLanguageHook: stub language filter at 0x{:X}",
+                                    list_addr);
             } else {
-                log::get()->warn("TR2013 VoiceLanguageHook: stub language filter: {}",
-                                 list_result.error());
+                logger::get()->warn("TR2013 VoiceLanguageHook: stub language filter: {}",
+                                    list_result.error());
             }
         }
         return true;

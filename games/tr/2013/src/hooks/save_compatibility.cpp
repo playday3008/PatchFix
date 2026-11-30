@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
@@ -43,11 +43,14 @@ namespace hooks {
         constexpr std::uintptr_t k_state_size_offset     = 0x4C;
         constexpr std::uintptr_t k_slot_info_size_offset = 0x50;
         // Inflated size, a local of the cloud thread at [ebp-0x0C].
-        constexpr std::intptr_t k_inflated_size_offset = -0x0C;
+        constexpr std::uintptr_t k_inflated_size_offset = 0x0C;
 
         auto read_u32(std::uintptr_t addr) -> std::uint32_t {
             std::uint32_t value = 0;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
             std::memcpy(&value, reinterpret_cast<const void *>(addr), sizeof(value));
+#pragma clang diagnostic pop
             return value;
         }
 
@@ -63,14 +66,17 @@ namespace hooks {
                 }
                 const auto state_size     = read_u32(regs.edi + k_state_size_offset);
                 const auto slot_info_size = read_u32(regs.edi + k_slot_info_size_offset);
-                const auto inflated_size  = read_u32(regs.ebp + k_inflated_size_offset);
+                const auto inflated_size  = read_u32(regs.ebp - k_inflated_size_offset);
                 if (slot_info_size == 0 || inflated_size != state_size) {
                     return;
                 }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
                 std::memcpy(reinterpret_cast<void *>(regs.esi + state_size),
                             reinterpret_cast<const void *>(regs.esi),
                             slot_info_size);
-                log::get()->info(
+#pragma clang diagnostic pop
+                logger::get()->info(
                     "TR2013 SaveCompatibilityHook: filled slot info of a save without it");
             }
         };
@@ -122,22 +128,26 @@ namespace hooks {
                 try {
                     scratch.resize(scratch_size);
                 } catch (const std::bad_alloc &) {
-                    log::get()->warn("TR2013 SaveCompatibilityHook: out of memory, save rejected");
+                    logger::get()->warn(
+                        "TR2013 SaveCompatibilityHook: out of memory, save rejected");
                     return;
                 }
                 auto       scratch_len = scratch_size;
                 const auto result      = g_uncompress(scratch.data(), &scratch_len, src, src_len);
                 if (result != k_z_ok || scratch_len != scratch_size) {
-                    log::get()->warn(
+                    logger::get()->warn(
                         "TR2013 SaveCompatibilityHook: save rejected (zlib {}, {} bytes)",
                         result,
                         scratch_len);
                     return;
                 }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
                 std::memcpy(dest, scratch.data(), dest_size);
+#pragma clang diagnostic pop
                 *dest_len = dest_size;
                 regs.eax  = 0;
-                log::get()->info(
+                logger::get()->info(
                     "TR2013 SaveCompatibilityHook: loaded a save with trailing slot info");
             }
         };
@@ -145,19 +155,19 @@ namespace hooks {
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
         if (!addrs.cloud_inflate_result && !addrs.save_inflate_result) {
-            log::get()->error("TR2013 SaveCompatibilityHook: no save read path found");
+            logger::get()->error("TR2013 SaveCompatibilityHook: no save read path found");
             return false;
         }
 
         if (addrs.cloud_inflate_result) {
             auto addr   = addrs.cloud_inflate_result.value();
-            auto result = mem::make_hook<FillSlotInfo>(addr);
+            auto result = mem::hook::make<FillSlotInfo>(addr);
             if (!result) {
-                log::get()->error("TR2013 SaveCompatibilityHook: {}", result.error());
+                logger::get()->error("TR2013 SaveCompatibilityHook: {}", result.error());
                 return false;
             }
             g_cloud_hook = std::move(*result);
-            log::get()->info("TR2013 SaveCompatibilityHook: Steam Cloud read at 0x{:X}", addr);
+            logger::get()->info("TR2013 SaveCompatibilityHook: Steam Cloud read at 0x{:X}", addr);
         }
 
         // A failure past this point unhooks the cloud half, so a hook reported
@@ -166,21 +176,21 @@ namespace hooks {
             auto addr       = addrs.save_inflate_result.value();
             auto uncompress = mem::insn::branch_target(addr - k_call_size);
             if (!uncompress) {
-                log::get()->error("TR2013 SaveCompatibilityHook: expected a call before 0x{:X}",
-                                  addr);
+                logger::get()->error("TR2013 SaveCompatibilityHook: expected a call before 0x{:X}",
+                                     addr);
                 g_cloud_hook = {};
                 return false;
             }
             g_uncompress = reinterpret_cast<Uncompress>(*uncompress);
 
-            auto result = mem::make_hook<AcceptTrailingSlotInfo>(addr);
+            auto result = mem::hook::make<AcceptTrailingSlotInfo>(addr);
             if (!result) {
-                log::get()->error("TR2013 SaveCompatibilityHook: {}", result.error());
+                logger::get()->error("TR2013 SaveCompatibilityHook: {}", result.error());
                 g_cloud_hook = {};
                 return false;
             }
             g_local_hook = std::move(*result);
-            log::get()->info("TR2013 SaveCompatibilityHook: local save read at 0x{:X}", addr);
+            logger::get()->info("TR2013 SaveCompatibilityHook: local save read at 0x{:X}", addr);
         }
         return true;
     }

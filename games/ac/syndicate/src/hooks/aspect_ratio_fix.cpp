@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
@@ -41,8 +41,11 @@ namespace hooks {
         struct MirrorAspect {
             [[maybe_unused]] static constexpr std::string_view name = "AspectRatioFix";
 
+            /// Replays the erased `mov rcx, [rip+disp32]`.
+            [[maybe_unused]] static void replay(mem::Registers &regs) { regs.rcx = *s_rcx_source; }
+
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                regs.rcx = *s_rcx_source;
+                replay(regs);
 
                 if (!games::ac::syndicate::registry().enabled<Tag>()) {
                     return;
@@ -81,33 +84,34 @@ namespace hooks {
                 // compare; a float one trips -Wfloat-equal and would be wrong for nan.
                 const auto bits = std::bit_cast<std::uint32_t>(ratio);
                 if (last_aspect_bits().exchange(bits, std::memory_order_relaxed) != bits) {
-                    log::get()->info("Syndicate AspectRatioFixHook: aspect {}", ratio);
+                    logger::get()->info("Syndicate AspectRatioFixHook: aspect {}", ratio);
                 }
             }
         };
     } // namespace
 
     void HookTraits<Tag>::on_reload(const Config &cfg) {
-        log::get()->trace("Syndicate AspectRatioFixHook: on_reload aspect_ratio={}",
-                          cfg.aspect_ratio.get());
+        logger::get()->trace("Syndicate AspectRatioFixHook: on_reload aspect_ratio={}",
+                             cfg.aspect_ratio.get());
     }
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("Syndicate AspectRatioFixHook: installing");
+        logger::get()->trace("Syndicate AspectRatioFixHook: installing");
 
         auto addr = addrs.aspect_recompute.value();
-        log::get()->trace("Syndicate AspectRatioFixHook: aspect recompute tail at 0x{:X}", addr);
+        logger::get()->trace("Syndicate AspectRatioFixHook: aspect recompute tail at 0x{:X}", addr);
 
         s_rcx_source = reinterpret_cast<std::uintptr_t *>(mem::insn::read_rel(addr + 3));
 
-        auto hook_result = mem::make_hook<MirrorAspect>(addr, addr + k_load_rcx_size);
+        auto hook_result = mem::hook::make<MirrorAspect>(addr, addr + k_load_rcx_size);
         if (!hook_result) {
-            log::get()->error("Syndicate AspectRatioFixHook: hook failed: {}", hook_result.error());
+            logger::get()->error("Syndicate AspectRatioFixHook: hook failed: {}",
+                                 hook_result.error());
             return false;
         }
         g_hook = std::move(*hook_result);
 
-        log::get()->info("Syndicate AspectRatioFixHook: installed");
+        logger::get()->info("Syndicate AspectRatioFixHook: installed");
         return true;
     }
 } // namespace hooks

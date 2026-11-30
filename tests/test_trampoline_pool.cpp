@@ -1,4 +1,3 @@
-#include <cstddef>
 #include <cstdint>
 
 #include <algorithm>
@@ -15,7 +14,7 @@
 #include "core/mem/trampoline_pool.hpp"
 
 namespace {
-    constexpr std::uintptr_t k_rel32_reach = 0x7FFF'FFFF;
+    constexpr std::uintptr_t k_reach       = mem::trampoline_pool::k_reach;
     constexpr std::uintptr_t k_granularity = 0x1'0000;
 
     struct ImageRange {
@@ -47,9 +46,8 @@ namespace {
             const auto min_addr = reinterpret_cast<std::uintptr_t>(si.lpMinimumApplicationAddress);
             const auto max_addr = reinterpret_cast<std::uintptr_t>(si.lpMaximumApplicationAddress);
 
-            const std::uintptr_t start = lo > min_addr + k_rel32_reach ? lo - k_rel32_reach
-                                                                       : min_addr;
-            const std::uintptr_t end   = std::min(hi + k_rel32_reach, max_addr);
+            const std::uintptr_t start = lo > min_addr + k_reach ? lo - k_reach : min_addr;
+            const std::uintptr_t end   = std::min(hi + k_reach, max_addr);
 
             MEMORY_BASIC_INFORMATION mbi {};
             for (std::uintptr_t p = start; p < end;
@@ -68,6 +66,8 @@ namespace {
                 if (aligned >= region_hi) {
                     continue;
                 }
+                // VirtualFree in the destructor needs the pointee non-const.
+                // NOLINTNEXTLINE(misc-const-correctness)
                 if (void *r = VirtualAlloc(reinterpret_cast<void *>(aligned),
                                            region_hi - aligned,
                                            MEM_RESERVE,
@@ -89,49 +89,79 @@ namespace {
         auto operator=(NearMemoryHog &&) -> NearMemoryHog &      = delete;
     };
 
-    // The pool exists for x64 rel32 reach; x86 rel32 covers the whole address
-    // space, and the hog below would exhaust all of it.
-    void skip_unless_x64() {
-#ifndef _WIN64
-        SKIP("trampoline pool is x64-only");
-#endif
-    }
-
-    // mov eax, [rip+0]; ret; then padding so the hook has room to overwrite.
-    alignas(16) std::array<std::uint8_t, 23> g_rip_relative_target {
+    // A PC-relative load, which a far trampoline cannot relocate, then a return
+    // and padding so the hook has room to overwrite. The hook must start with a
+    // direct branch into the pool.
+#ifdef PATCHFIX_ARCH_X86
+    // Unused: x86 keeps no pool and skips these tests.
+    alignas(16) std::array<std::uint8_t, 1> g_pc_relative_target {};
+#elifdef PATCHFIX_ARCH_X64
+    // mov eax, [rip+0]; ret; int3...; the hook starts with jmp rel32 (E9).
+    alignas(16) std::array<std::uint8_t, 23> g_pc_relative_target {
         0x8B, 0x05, 0x00, 0x00, 0x00, 0x00, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
         0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
     };
+    constexpr std::uint8_t k_direct_branch = 0xE9;
+#elifdef PATCHFIX_ARCH_ARM64
+    // ldr w0, [pc]; ret; brk #0...; the hook starts with B imm26, whose top
+    // byte (little-endian last) is 0b000101xx.
+    alignas(16) std::array<std::uint8_t, 24> g_pc_relative_target {
+        0x00, 0x00, 0x00, 0x18, 0xC0, 0x03, 0x5F, 0xD6, 0x00, 0x00, 0x20, 0xD4,
+        0x00, 0x00, 0x20, 0xD4, 0x00, 0x00, 0x20, 0xD4, 0x00, 0x00, 0x20, 0xD4,
+    };
+    constexpr std::uint8_t k_direct_branch = 0x14;
+#else
+#    error Unsupported architecture
+#endif
+
+    auto starts_with_direct_branch(const std::uint8_t *code) -> bool {
+#ifdef PATCHFIX_ARCH_X86
+        static_cast<void>(code);
+        return false;
+#elifdef PATCHFIX_ARCH_X64
+        return code[0] == k_direct_branch;
+#elifdef PATCHFIX_ARCH_ARM64
+        return (code[3] & 0xFCU) == k_direct_branch;
+#else
+#    error Unsupported architecture
+#endif
+    }
 } // namespace
 
-TEST_CASE("pool is within rel32 reach of both ends of the range", "[trampoline_pool]") {
-    skip_unless_x64();
+TEST_CASE("pool is within branch reach of both ends of the range", "[trampoline_pool]") {
+    // On x86 the hog below would exhaust the whole address space.
+    if (!mem::trampoline_pool::k_needed) {
+        SKIP("no trampoline pool on this architecture");
+    }
     const auto image = test_image();
 
     auto pool = mem::trampoline_pool::reserve(image.lo, image.hi);
 
     REQUIRE(pool);
-    CHECK(distance(*pool, image.lo) <= k_rel32_reach);
-    CHECK(distance(*pool, image.hi) <= k_rel32_reach);
+    CHECK(distance(*pool, image.lo) <= k_reach);
+    CHECK(distance(*pool, image.hi) <= k_reach);
 }
 
-TEST_CASE("mid hook on a RIP-relative instruction installs after near memory is exhausted",
+TEST_CASE("mid hook on a PC-relative instruction installs after near memory is exhausted",
           "[trampoline_pool]") {
-    skip_unless_x64();
+    // On x86 the hog below would exhaust the whole address space.
+    if (!mem::trampoline_pool::k_needed) {
+        SKIP("no trampoline pool on this architecture");
+    }
     const auto image = test_image();
     REQUIRE(mem::trampoline_pool::reserve(image.lo, image.hi));
 
-    auto *target = g_rip_relative_target.data();
+    auto *target = g_pc_relative_target.data();
 
     const NearMemoryHog hog(image.lo, image.hi);
 
     // Without the pool there must be no room left, or this test proves nothing.
-    auto fresh = safetyhook::Allocator::create()->allocate_near({target}, 1);
+    auto fresh = safetyhook::Allocator::create()->allocate_near({target}, 1, k_reach);
     REQUIRE_FALSE(fresh);
     REQUIRE(fresh.error() == safetyhook::Allocator::Error::NO_MEMORY_IN_RANGE);
 
-    auto hook = safetyhook::MidHook::create(target, [](safetyhook::Context &) {});
+    auto hook = safetyhook::MidHook::create(target, [](safetyhook::Context &) -> void {});
 
     REQUIRE(hook);
-    CHECK(target[0] == 0xE9);
+    CHECK(starts_with_direct_branch(target));
 }

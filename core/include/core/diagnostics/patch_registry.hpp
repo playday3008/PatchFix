@@ -10,29 +10,43 @@
 #include <vector>
 
 namespace diagnostics::patch_registry {
-    enum class PatchType : std::uint8_t { mid_hook, byte_write };
-
-    struct PatchEntry {
-        std::uintptr_t               base {};
-        std::size_t                  size {};
-        std::array<std::uint8_t, 64> original_bytes {};
-        std::uint8_t                 original_size {};
-        std::string_view             hook_name;
-        PatchType                    type {};
+    /// Which primitive installed a patch.
+    enum class Type : std::uint8_t {
+        mid_hook,   ///< A SafetyHook mid-function hook from `mem::hook::make`.
+        byte_write, ///< Raw bytes from `mem::write`, `mem::nop` or `mem::ret`.
     };
 
-    void register_patch(std::uintptr_t                base,
-                        std::size_t                   size,
-                        std::span<const std::uint8_t> original,
-                        std::string_view              hook_name,
-                        PatchType                     type);
+    /// One recorded patch.
+    struct Entry {
+        std::uintptr_t               base {};           ///< Absolute address of the first byte.
+        std::size_t                  size {};           ///< Patched length in bytes.
+        std::array<std::uint8_t, 64> original_bytes {}; ///< Bytes before patching, first 64.
+        std::uint8_t                 original_size {};  ///< Valid bytes in `original_bytes`.
+        Type                         type {};           ///< Primitive that wrote it.
+        std::string_view             hook_name;         ///< Hook that made it; a view, not a copy.
+    };
 
-    // Returned by value: a pointer into the backing vector outlives the lock that
-    // guards it, and a concurrent register_patch can reallocate and invalidate it
-    // while the crash path is still reading through it.
-    auto find_patch(std::uintptr_t addr) -> std::optional<PatchEntry>;
+    /// Records a patch of `size` bytes at `base`. Only the first record per address is kept, so
+    /// `original` stays the unpatched bytes when a reload rewrites the site. Only the `hook_name`
+    /// view is stored. All functions here are thread-safe.
+    void add(std::uintptr_t                base,
+             std::size_t                   size,
+             std::span<const std::uint8_t> original,
+             std::string_view              hook_name,
+             Type                          type);
 
-    auto find_nearby(std::uintptr_t addr, std::size_t threshold = 64) -> std::optional<PatchEntry>;
+    /// The patch whose range contains `addr`. Returned by value: a pointer into the registry would
+    /// outlive its lock, and a concurrent `add()` can reallocate the storage while the crash path
+    /// is still reading through it.
+    auto find(std::uintptr_t addr) -> std::optional<Entry>;
 
-    auto all_patches() -> std::vector<PatchEntry>;
+    /// The nearer of the patches just before and just after `addr`, if within `threshold` bytes. A
+    /// patch that contains `addr` is not considered, and a tie goes to the patch before.
+    /// @param addr Address to look up, usually a fault address.
+    /// @param threshold Largest gap still counted as near, inclusive, measured from the end of the
+    /// patch before or to the start of the patch after.
+    auto find_nearby(std::uintptr_t addr, std::size_t threshold = 64) -> std::optional<Entry>;
+
+    /// A copy of every recorded patch, sorted by address.
+    auto all() -> std::vector<Entry>;
 } // namespace diagnostics::patch_registry

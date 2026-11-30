@@ -10,7 +10,7 @@
 #include "core/diagnostics/crash_report.hpp"
 #include "core/diagnostics/patch_registry.hpp"
 
-namespace diagnostics {
+namespace diagnostics::crash_handler {
     namespace {
         constexpr unsigned k_max_foreign_faults = 8;
 
@@ -44,12 +44,12 @@ namespace diagnostics {
 
             auto rip = context_ip(ep->ContextRecord);
 
-            if (is_plugin_address(rip)) {
+            if (address_registry::is_plugin_address(rip)) {
                 log_crash_report_lightweight(ep);
                 return EXCEPTION_CONTINUE_SEARCH;
             }
 
-            if (patch_registry::find_patch(rip) || patch_registry::find_nearby(rip, 64)) {
+            if (patch_registry::find(rip) || patch_registry::find_nearby(rip, 64)) {
                 log_crash_report_lightweight(ep);
                 log_patch_attribution(ep);
                 return EXCEPTION_CONTINUE_SEARCH;
@@ -67,16 +67,16 @@ namespace diagnostics {
         }
     } // namespace
 
-    void install_veh() {
+    void install() {
         if (g_veh_handle == nullptr) {
             g_veh_handle = AddVectoredExceptionHandler(0, veh_handler);
         }
     }
 
-    void uninstall_veh() {
+    void uninstall() {
         if (g_veh_handle != nullptr) {
             RemoveVectoredExceptionHandler(g_veh_handle);
             g_veh_handle = nullptr;
         }
     }
-} // namespace diagnostics
+} // namespace diagnostics::crash_handler

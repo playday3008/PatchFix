@@ -11,7 +11,7 @@
 
 #include <dxgi.h>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -73,7 +73,7 @@ namespace hooks {
                                                   &available,
                                                   nullptr)) ||
                 available == 0) {
-                log::get()->warn("FullModeList: output reported no modes");
+                logger::get()->warn("FullModeList: output reported no modes");
                 return;
             }
 
@@ -82,7 +82,7 @@ namespace hooks {
                                                   DXGI_ENUM_MODES_SCALING,
                                                   &available,
                                                   modes.data()))) {
-                log::get()->error("FullModeList: GetDisplayModeList failed");
+                logger::get()->error("FullModeList: GetDisplayModeList failed");
                 return;
             }
             modes.resize(available);
@@ -91,9 +91,9 @@ namespace hooks {
                 return mode.Width < k_min_width || mode.Height < k_min_height;
             });
             if (modes.empty()) {
-                log::get()->warn("FullModeList: every reported mode was below {}x{}",
-                                 k_min_width,
-                                 k_min_height);
+                logger::get()->warn("FullModeList: every reported mode was below {}x{}",
+                                    k_min_width,
+                                    k_min_height);
                 return;
             }
 
@@ -118,7 +118,7 @@ namespace hooks {
 
             auto *dst = *reinterpret_cast<DXGI_MODE_DESC **>(renderer + k_mode_vector);
             if (dst == nullptr) {
-                log::get()->error("FullModeList: mode list allocation failed");
+                logger::get()->error("FullModeList: mode list allocation failed");
                 return;
             }
 
@@ -129,15 +129,15 @@ namespace hooks {
             *reinterpret_cast<std::uint16_t *>(renderer + k_mode_count) =
                 static_cast<std::uint16_t>(modes.size());
 
-            log::get()->info("FullModeList: published {} modes ({}x{} @{}Hz first, {}x{} @{}Hz "
-                             "last)",
-                             modes.size(),
-                             modes.front().Width,
-                             modes.front().Height,
-                             refresh_hz(modes.front()),
-                             modes.back().Width,
-                             modes.back().Height,
-                             refresh_hz(modes.back()));
+            logger::get()->info("FullModeList: published {} modes ({}x{} @{}Hz first, {}x{} @{}Hz "
+                                "last)",
+                                modes.size(),
+                                modes.front().Width,
+                                modes.front().Height,
+                                refresh_hz(modes.front()),
+                                modes.back().Width,
+                                modes.back().Height,
+                                refresh_hz(modes.back()));
         }
 
         struct BuildModeList {
@@ -170,18 +170,18 @@ namespace hooks {
         g_reserve        = reinterpret_cast<ReserveFn>(rel32_target(site + 0x11, site + 0x15));
         auto address     = addrs.mode_list_build.value();
 
-        auto hook_result = mem::make_hook<BuildModeList>(address);
+        auto hook_result = mem::hook::make<BuildModeList>(address);
         if (!hook_result) {
-            log::get()->error("FullModeList: hook failed: {}", hook_result.error());
+            logger::get()->error("FullModeList: hook failed: {}", hook_result.error());
             return false;
         }
         g_hook = std::move(*hook_result);
 
-        log::get()->info("FullModeList: installed at 0x{:X} (reserve=0x{:X}, allocator slot "
-                         "0x{:X})",
-                         address,
-                         reinterpret_cast<std::uintptr_t>(g_reserve),
-                         reinterpret_cast<std::uintptr_t>(g_allocator_slot));
+        logger::get()->info("FullModeList: installed at 0x{:X} (reserve=0x{:X}, allocator slot "
+                            "0x{:X})",
+                            address,
+                            reinterpret_cast<std::uintptr_t>(g_reserve),
+                            reinterpret_cast<std::uintptr_t>(g_allocator_slot));
         return true;
     }
 } // namespace hooks

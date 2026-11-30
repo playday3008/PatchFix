@@ -11,6 +11,8 @@
 
 #include <safetyhook/allocator.hpp>
 
+#include "core/logger.hpp"
+
 #include "core/win32/pe.hpp"
 
 namespace mem::trampoline_pool {
@@ -36,8 +38,9 @@ namespace mem::trampoline_pool {
                     return "BAD_VIRTUAL_ALLOC";
                 case safetyhook::Allocator::Error::NO_MEMORY_IN_RANGE:
                     return "NO_MEMORY_IN_RANGE";
+                default:
+                    return "unknown allocator error";
             }
-            return "unknown allocator error";
         }
     } // namespace
 
@@ -49,7 +52,8 @@ namespace mem::trampoline_pool {
         // ~140 hooks); raise k_size if a game approaches that.
         auto block = g_allocator->allocate_near({reinterpret_cast<std::uint8_t *>(lo),
                                                  reinterpret_cast<std::uint8_t *>(hi)},
-                                                k_size);
+                                                k_size,
+                                                k_reach);
         if (!block) {
             return std::unexpected(allocator_error_name(block.error()));
         }
@@ -59,18 +63,30 @@ namespace mem::trampoline_pool {
     }
 
     void reserve_near_main_image() {
+        if constexpr (!k_needed) {
+            return;
+        }
         const auto lo       = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
-        const auto sections = win32::enumerate_sections(nullptr);
+        const auto sections = win32::pe::sections(nullptr);
         if (sections.empty()) {
             main_image_result() = std::unexpected(std::string("main image has no sections"));
             return;
         }
-        const auto hi = std::ranges::max(sections, {}, &win32::SectionInfo::end).end();
+        const auto hi = std::ranges::max(sections, {}, &win32::pe::Section::end).end();
 
         main_image_result() = reserve(lo, hi);
     }
 
-    auto main_image_reservation() -> const std::expected<std::uintptr_t, std::string> & {
-        return main_image_result();
+    void log_main_image_reservation() {
+        if constexpr (!k_needed) {
+            return;
+        }
+        if (const auto &pool = main_image_result()) {
+            logger::get()->info("Trampoline pool: {} KiB at 0x{:X}", k_size / 1024, *pool);
+        } else {
+            logger::get()->warn(
+                "Trampoline pool unavailable ({}); hooks at RIP-relative sites may fail",
+                pool.error());
+        }
     }
 } // namespace mem::trampoline_pool

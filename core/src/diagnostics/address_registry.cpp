@@ -6,7 +6,7 @@
 
 #include <Windows.h>
 
-namespace diagnostics {
+namespace diagnostics::address_registry {
     namespace {
         std::atomic<std::uintptr_t> g_module_base {0};
         std::atomic<std::uintptr_t> g_module_end {0};
@@ -34,4 +34,4 @@ namespace diagnostics {
         auto end  = g_module_end.load(std::memory_order_acquire);
         return addr >= base && addr < end;
     }
-} // namespace diagnostics
+} // namespace diagnostics::address_registry

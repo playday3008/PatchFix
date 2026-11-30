@@ -76,7 +76,7 @@ IncludeCategories:
     Priority: 30
     SortPriority: 30
   # Other Windows / system headers
-  - Regex: '^<(winternl|DbgHelp|guiddef|timeapi|dxgi)\.h>'
+  - Regex: '^<(winternl|DbgHelp|guiddef|timeapi|dxgi|excpt)\.h>'
     Priority: 30
     SortPriority: 31
   # Test frameworks
@@ -84,6 +84,8 @@ IncludeCategories:
     Priority: 35
   # External libraries
   - Regex: '^<(injector|mini|safetyhook|spdlog|zydis)/'
+    Priority: 40
+  - Regex: '^<safetyhook\.hpp>'
     Priority: 40
   - Regex: '^<Hooking\.Patterns\.h>'
     Priority: 40

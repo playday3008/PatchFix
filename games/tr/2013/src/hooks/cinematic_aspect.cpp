@@ -4,7 +4,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -57,14 +57,14 @@ namespace hooks {
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
         auto addr   = addrs.cinematic_aspect_call.value();
-        auto result = mem::make_hook<SwapAspectCall>(addr);
+        auto result = mem::hook::make<SwapAspectCall>(addr);
         if (!result) {
-            log::get()->error("TR2013 CinematicAspectHook: {}", result.error());
+            logger::get()->error("TR2013 CinematicAspectHook: {}", result.error());
             return false;
         }
         g_hook = std::move(*result);
 
-        log::get()->info("TR2013 CinematicAspectHook: installed at 0x{:X}", addr);
+        logger::get()->info("TR2013 CinematicAspectHook: installed at 0x{:X}", addr);
         return true;
     }
 } // namespace hooks

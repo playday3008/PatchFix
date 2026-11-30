@@ -5,10 +5,12 @@ add_library(PatchFix.Core OBJECT
     src/dllmain.cpp
     src/mem/protect.cpp
     src/mem/hook.cpp
+    src/mem/insn.cpp
     src/mem/trampoline_pool.cpp
+    src/mem/write.cpp
     src/vmp/integrity_bypass.cpp
     src/vmp/debug_breakin.cpp
-    src/vmp/pe_sections.cpp
+    src/win32/module.cpp
     src/win32/pe.cpp
     src/win32/timer_resolution.cpp
     src/diagnostics/stack_walker.cpp
@@ -18,7 +20,6 @@ add_library(PatchFix.Core OBJECT
     src/diagnostics/crash_handler.cpp
     src/diagnostics/unhandled_filter.cpp
     src/diagnostics/seh_guard.cpp
-    src/diagnostics/crash_logger.cpp
     src/diagnostics/patch_registry.cpp
     src/diagnostics/hook_context.cpp
     src/diagnostics/crash_journal.cpp
@@ -30,6 +31,7 @@ target_link_libraries(PatchFix.Core PUBLIC
     HookingPatterns
     mINI
     spdlog::spdlog_header_only
+    version
     winmm
 )
 target_compile_definitions(PatchFix.Core PUBLIC ${SHARED_COMPILE_DEFINITIONS})
@@ -48,7 +50,7 @@ set_target_properties(PatchFix.Core PROPERTIES
     CXX_EXTENSIONS OFF
 )
 
-target_precompile_headers(PatchFix.Core PUBLIC
+target_precompile_headers(PatchFix.Core PRIVATE
     <Windows.h>
     <mini/ini.h>
     <spdlog/spdlog.h>

@@ -4,7 +4,7 @@
 
 #include <array>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/write.hpp"
 
@@ -33,13 +33,13 @@ namespace hooks {
 
             for (auto gate : g_gates) {
                 if (!mem::write<std::uint8_t>(gate, disable ? k_op_jmp : k_op_jz)) {
-                    log::get()->error("TR2013 CameraShakeHook: failed to write branch at 0x{:X}",
-                                      gate);
+                    logger::get()->error("TR2013 CameraShakeHook: failed to write branch at 0x{:X}",
+                                         gate);
                     return;
                 }
             }
 
-            log::get()->info("TR2013 CameraShakeHook: shake {}", disable ? "off" : "on");
+            logger::get()->info("TR2013 CameraShakeHook: shake {}", disable ? "off" : "on");
         }
     } // namespace
 
@@ -58,9 +58,10 @@ namespace hooks {
         for (auto gate : g_gates) {
             auto opcode = mem::read<std::uint8_t>(gate);
             if (opcode != k_op_jz) {
-                log::get()->error("TR2013 CameraShakeHook: expected jz at 0x{:X}, found 0x{:02X}",
-                                  gate,
-                                  opcode);
+                logger::get()->error(
+                    "TR2013 CameraShakeHook: expected jz at 0x{:X}, found 0x{:02X}",
+                    gate,
+                    opcode);
                 return false;
             }
         }
@@ -68,7 +69,7 @@ namespace hooks {
         g_installed = true;
         apply_patch(games::tr::tr2013::registry().config<Tag>().disable.get());
 
-        log::get()->info("TR2013 CameraShakeHook: installed");
+        logger::get()->info("TR2013 CameraShakeHook: installed");
         return true;
     }
 } // namespace hooks

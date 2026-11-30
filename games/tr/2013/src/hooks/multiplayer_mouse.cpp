@@ -5,7 +5,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 #include "core/mem/write.hpp"
@@ -63,7 +63,7 @@ namespace hooks {
                 if (!g_unlock()) {
                     g_set_mode(mem::read<std::int32_t>(regs.ecx + k_saved_mode_offset), false);
                 }
-                log::get()->debug(
+                logger::get()->debug(
                     "TR2013 MultiplayerMouseHook: released the highlight's mouse lock");
             }
         };
@@ -76,14 +76,14 @@ namespace hooks {
         g_lock_flag       = mem::read<std::uintptr_t>(setter + k_lock_operand_offset);
 
         auto addr   = addrs.highlight_release.value();
-        auto result = mem::make_hook<ReleaseLock>(addr);
+        auto result = mem::hook::make<ReleaseLock>(addr);
         if (!result) {
-            log::get()->error("TR2013 MultiplayerMouseHook: {}", result.error());
+            logger::get()->error("TR2013 MultiplayerMouseHook: {}", result.error());
             return false;
         }
         g_hook = std::move(*result);
 
-        log::get()->info("TR2013 MultiplayerMouseHook: installed at 0x{:X}", addr);
+        logger::get()->info("TR2013 MultiplayerMouseHook: installed at 0x{:X}", addr);
         return true;
     }
 } // namespace hooks

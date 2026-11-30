@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
@@ -43,15 +43,15 @@ namespace hooks {
             // while uncapped changes Sleep() granularity for every other thread
             // in the game and paces nothing.
             if (period == 0.0F) {
-                win32::restore_timer_resolution();
-            } else if (win32::raise_timer_resolution()) {
-                log::get()->trace("FPSUnlockHook: timer resolution raised to 1 ms");
+                win32::timer_resolution::restore();
+            } else if (win32::timer_resolution::raise()) {
+                logger::get()->trace("FPSUnlockHook: timer resolution raised to 1 ms");
             } else {
-                log::get()->warn("FPSUnlockHook: failed to raise timer resolution");
+                logger::get()->warn("FPSUnlockHook: failed to raise timer resolution");
             }
 
             if (!mem::write<float>(g_cap_period, period)) {
-                log::get()->error("FPSUnlockHook: failed to write cap period");
+                logger::get()->error("FPSUnlockHook: failed to write cap period");
                 return;
             }
 
@@ -60,55 +60,55 @@ namespace hooks {
             g_frame_timing->target_time = 0;
 
             if (period == 0.0F) {
-                log::get()->trace("FPSUnlockHook: uncapped (period=0.0)");
+                logger::get()->trace("FPSUnlockHook: uncapped (period=0.0)");
             } else {
-                log::get()->trace("FPSUnlockHook: capped to {:.1f} FPS (period={:.4f} ms)",
-                                  target,
-                                  period);
+                logger::get()->trace("FPSUnlockHook: capped to {:.1f} FPS (period={:.4f} ms)",
+                                     target,
+                                     period);
             }
         }
     } // namespace
 
     void HookTraits<games::ac::rogue::FPSUnlockHook>::on_reload(const Config &cfg) {
         float target = cfg.target.get();
-        log::get()->trace("FPSUnlockHook: on_reload target={}", target);
+        logger::get()->trace("FPSUnlockHook: on_reload target={}", target);
         apply_fps_patch(target);
     }
 
     auto HookTraits<games::ac::rogue::FPSUnlockHook>::install(const Addrs &addrs) -> bool {
         auto thunk_addr  = addrs.fps_timing_ptr.value();
         auto global_addr = mem::insn::read_rel(thunk_addr + 3);
-        log::get()->trace("FPSUnlockHook: FrameTiming global at 0x{:X}", global_addr);
+        logger::get()->trace("FPSUnlockHook: FrameTiming global at 0x{:X}", global_addr);
 
         auto ft_ptr = mem::read<std::uintptr_t>(global_addr);
         if (ft_ptr == 0) {
-            log::get()->error("FPSUnlockHook: FrameTiming pointer is null");
+            logger::get()->error("FPSUnlockHook: FrameTiming pointer is null");
             return false;
         }
 
         g_frame_timing = reinterpret_cast<games::ac::rogue::FrameTiming *>(ft_ptr);
-        log::get()->trace("FPSUnlockHook: FrameTiming instance at 0x{:X} "
-                          "(timing_mode={}, fixed_rate={:.1f})",
-                          ft_ptr,
-                          g_frame_timing->timing_mode,
-                          g_frame_timing->fixed_rate);
+        logger::get()->trace("FPSUnlockHook: FrameTiming instance at 0x{:X} "
+                             "(timing_mode={}, fixed_rate={:.1f})",
+                             ft_ptr,
+                             g_frame_timing->timing_mode,
+                             g_frame_timing->fixed_rate);
 
         // The constructor sets vsync mode and nothing in the game writes the field
         // afterwards. Any other value means the period below paces nothing.
         if (g_frame_timing->timing_mode != k_mode_vsync) {
-            log::get()->warn("FPSUnlockHook: unexpected timing_mode={}, expected {}",
-                             g_frame_timing->timing_mode,
-                             k_mode_vsync);
+            logger::get()->warn("FPSUnlockHook: unexpected timing_mode={}, expected {}",
+                                g_frame_timing->timing_mode,
+                                k_mode_vsync);
         }
 
         g_cap_period = mem::insn::read_rel(addrs.fps_cap_mulss.value() + 4);
-        log::get()->trace("FPSUnlockHook: cap period at 0x{:X} ({:.6f} ms)",
-                          g_cap_period,
-                          mem::read<float>(g_cap_period));
+        logger::get()->trace("FPSUnlockHook: cap period at 0x{:X} ({:.6f} ms)",
+                             g_cap_period,
+                             mem::read<float>(g_cap_period));
 
         apply_fps_patch(games::ac::rogue::registry().config<Tag>().target.get());
 
-        log::get()->trace("FPSUnlockHook: installed");
+        logger::get()->trace("FPSUnlockHook: installed");
         return true;
     }
 } // namespace hooks

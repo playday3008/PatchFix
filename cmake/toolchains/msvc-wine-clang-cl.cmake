@@ -44,17 +44,26 @@ list(GET  _sdk_vers 0 SDK_DIR)
 string(REGEX REPLACE ".*/([^/]+)$" "\\1" SDK_VER "${SDK_DIR}")
 set(LIB_DIR "${MSVC_WINE_ROOT}/kits/10/Lib/${SDK_VER}")
 
-# --- System include paths (-imsvc so clangd sees them as system headers) ---
+# --- System include paths ---
 
-string(JOIN " " CLANG_IMSVC_FLAGS
-    "-imsvc${MSVC_DIR}/include"
-    "-imsvc${SDK_DIR}/ucrt"
-    "-imsvc${SDK_DIR}/shared"
-    "-imsvc${SDK_DIR}/um"
+set(SYSTEM_INCLUDE_DIRS
+    "${MSVC_DIR}/include"
+    "${SDK_DIR}/ucrt"
+    "${SDK_DIR}/shared"
+    "${SDK_DIR}/um"
 )
+
+# -imsvc so clangd sees them as system headers.
+list(TRANSFORM SYSTEM_INCLUDE_DIRS PREPEND "-imsvc" OUTPUT_VARIABLE _imsvc_flags)
+list(JOIN _imsvc_flags " " CLANG_IMSVC_FLAGS)
 
 set(CMAKE_C_FLAGS_INIT   "${CLANG_IMSVC_FLAGS}")
 set(CMAKE_CXX_FLAGS_INIT "${CLANG_IMSVC_FLAGS}")
+
+# llvm-rc does not take -imsvc and, unlike rc.exe under a VS prompt, sees no
+# INCLUDE environment, so resource scripts get the same paths as /I.
+list(TRANSFORM SYSTEM_INCLUDE_DIRS PREPEND "/I" OUTPUT_VARIABLE _rc_include_flags)
+list(JOIN _rc_include_flags " " CMAKE_RC_FLAGS_INIT)
 
 # --- Library search paths ---
 

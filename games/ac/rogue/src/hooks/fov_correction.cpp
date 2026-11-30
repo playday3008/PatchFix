@@ -6,7 +6,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -47,13 +47,19 @@ namespace hooks {
         struct FOVCorrectionFunctor {
             [[maybe_unused]] static constexpr std::string_view name = "FOVCorrection";
 
-            [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                auto *camera = reinterpret_cast<games::ac::rogue::CameraSettings *>(regs.rbx);
+            /// Replays the erased `movss dword ptr [rbx+0x40], xmm6`.
+            [[maybe_unused]] static void replay(mem::Registers &regs) {
+                reinterpret_cast<games::ac::rogue::CameraSettings *>(regs.rbx)->fov =
+                    regs.xmm6.f32[0];
+            }
 
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 if (!games::ac::rogue::registry().enabled<Tag>()) {
-                    camera->fov = regs.xmm6.f32[0];
+                    replay(regs);
                     return;
                 }
+
+                auto *camera = reinterpret_cast<games::ac::rogue::CameraSettings *>(regs.rbx);
 
                 float fov = regs.xmm6.f32[0];
 
@@ -86,15 +92,15 @@ namespace hooks {
     } // namespace
 
     auto HookTraits<games::ac::rogue::FOVCorrectionHook>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("FOVCorrectionHook: installing at 0x{:X}", addrs.fov_store.value());
+        logger::get()->trace("FOVCorrectionHook: installing at 0x{:X}", addrs.fov_store.value());
         auto addr = addrs.fov_store.value();
-        if (auto h = mem::make_hook<FOVCorrectionFunctor>(addr, addr + 5)) {
+        if (auto h = mem::hook::make<FOVCorrectionFunctor>(addr, addr + 5)) {
             g_fov_hook = std::move(*h);
         } else {
-            log::get()->error("FOVCorrectionHook: hook failed: {}", h.error());
+            logger::get()->error("FOVCorrectionHook: hook failed: {}", h.error());
             return false;
         }
-        log::get()->trace("FOVCorrectionHook: installed");
+        logger::get()->trace("FOVCorrectionHook: installed");
         return true;
     }
 } // namespace hooks

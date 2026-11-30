@@ -1,13 +1,11 @@
 #pragma once
 
-#include <memory>
 #include <stop_token>
 
 #include <Windows.h>
 
-#include "core/config/file_watcher.hpp"
-
-auto watcher() -> std::unique_ptr<FileWatcher> &;
-
-/// Defined once per plugin by the game's own sources.
-void game_init(HMODULE hModule, const std::stop_token &stop);
+namespace games {
+    /// Defined once per plugin by the game's own sources. Runs on the init thread `DllMain`
+    /// spawns; `stop` is requested on detach.
+    void init(HMODULE hModule, const std::stop_token &stop);
+} // namespace games

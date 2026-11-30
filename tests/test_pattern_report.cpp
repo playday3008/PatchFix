@@ -81,5 +81,5 @@ TEST_CASE("pattern_name falls back when the field has no scan entry", "[registry
 }
 
 TEST_CASE("required and optional patterns are disjoint", "[registry][patterns]") {
-    STATIC_CHECK(hooks::patterns_are_disjoint<MockHook>());
+    STATIC_CHECK(hooks::detail::patterns_are_disjoint<MockHook>());
 }

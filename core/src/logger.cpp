@@ -3,6 +3,7 @@
 #include <cstddef>
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <flat_map>
 #include <functional>
@@ -40,16 +41,16 @@ namespace {
                      std::vector<spdlog::sink_ptr>   &sinks,
                      std::shared_ptr<spdlog::logger> &out) {
         const std::string name = to_display_name(raw_name);
-        auto logger            = std::make_shared<spdlog::logger>(name, sinks.begin(), sinks.end());
-        logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%n] [%l] %v");
-        logger->set_level(spdlog::level::trace);
-        logger->flush_on(spdlog::level::info);
-        spdlog::register_logger(logger);
-        out = std::move(logger);
+        auto created           = std::make_shared<spdlog::logger>(name, sinks.begin(), sinks.end());
+        created->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%n] [%l] %v");
+        created->set_level(spdlog::level::trace);
+        created->flush_on(spdlog::level::info);
+        spdlog::register_logger(created);
+        out = std::move(created);
     }
 } // namespace
 
-struct log::Impl {
+struct logger::Impl {
     std::vector<spdlog::sink_ptr>                                            sinks;
     std::mutex                                                               mutex;
     std::flat_map<std::string, std::shared_ptr<spdlog::logger>, std::less<>> loggers;
@@ -59,11 +60,15 @@ namespace {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-    std::unique_ptr<class log> g_instance;
+    std::unique_ptr<class logger> g_instance;
+    // Keeps the crash logger alive past shutdown(), so a crash handler that loaded
+    // the pointer just before it was cleared never reads a destroyed logger.
+    std::shared_ptr<spdlog::logger> g_crash_owner;
 #pragma clang diagnostic pop
+    std::atomic<spdlog::logger *> g_crash {nullptr};
 } // namespace
 
-log::log(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles)
+logger::logger(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles)
     : m(std::make_unique<Impl>()) {
     const spdlog::filename_t &p = path.native();
     try {
@@ -90,11 +95,11 @@ log::log(const std::filesystem::path &path, std::size_t maxSize, std::size_t max
     m->sinks.push_back(std::make_shared<spdlog::sinks::msvc_sink_mt>());
 }
 
-log::~log() {
+logger::~logger() {
     try {
-        for (const auto [_, logger] : m->loggers) {
-            if (logger) {
-                logger->flush();
+        for (const auto [_, named] : m->loggers) {
+            if (named) {
+                named->flush();
             }
         }
         spdlog::shutdown();
@@ -105,18 +110,21 @@ log::~log() {
     m->sinks.clear();
 }
 
-void log::init(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles) {
+void logger::init(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles) {
     if (g_instance) {
         return;
     }
-    g_instance = std::unique_ptr<log>(new class log(path, maxSize, maxFiles));
+    g_instance    = std::unique_ptr<logger>(new class logger(path, maxSize, maxFiles));
+    g_crash_owner = get("crash");
+    g_crash.store(g_crash_owner.get(), std::memory_order_release);
 }
 
-void log::shutdown() {
+void logger::shutdown() {
+    g_crash.store(nullptr, std::memory_order_release);
     g_instance.reset();
 }
 
-auto log::get(std::string_view name) -> std::shared_ptr<spdlog::logger> {
+auto logger::get(std::string_view name) -> std::shared_ptr<spdlog::logger> {
     if (g_instance == nullptr) {
         return null_logger();
     }
@@ -130,4 +138,9 @@ auto log::get(std::string_view name) -> std::shared_ptr<spdlog::logger> {
     auto &slot = g_instance->m->loggers[std::string(name)];
     make_logger(name, g_instance->m->sinks, slot);
     return slot;
+}
+
+auto logger::crash() -> spdlog::logger & {
+    auto *crash_log = g_crash.load(std::memory_order_acquire);
+    return crash_log != nullptr ? *crash_log : *null_logger();
 }

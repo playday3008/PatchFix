@@ -7,7 +7,6 @@
 #include <format>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include <Windows.h>
 
@@ -37,8 +36,8 @@ namespace diagnostics::crash_journal {
             return std::format("{:%FT%T}", std::chrono::floor<std::chrono::seconds>(tp));
         }
 
-        auto make_clean_state() -> JournalState {
-            JournalState s;
+        auto make_clean_state() -> State {
+            State s;
             s.clean = true;
             return s;
         }
@@ -68,8 +67,8 @@ namespace diagnostics::crash_journal {
             return buf;
         }
 
-        auto parse_journal(const std::string &content) -> JournalState {
-            JournalState state;
+        auto parse_journal(const std::string &content) -> State {
+            State state;
             state.clean = false;
 
             std::string_view remaining(content);
@@ -126,7 +125,7 @@ namespace diagnostics::crash_journal {
         write_line("session_clean " + now_iso());
     }
 
-    auto read_previous() -> JournalState {
+    auto read_previous() -> State {
         if (g_path.empty()) {
             return {};
         }

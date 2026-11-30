@@ -1,3 +1,8 @@
 InheritParentConfig: true
 Checks: >
   -misc-use-anonymous-namespace,
+  -misc-non-private-member-variables-in-classes,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -concurrency-mt-unsafe,
+  -bugprone-exception-escape,

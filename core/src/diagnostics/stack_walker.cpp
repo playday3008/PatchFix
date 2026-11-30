@@ -1,150 +1,302 @@
 #include "core/diagnostics/stack_walker.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <mutex>
+#include <span>
 #include <string>
 
 #include <Windows.h>
 #include <DbgHelp.h>
 
-#include "core/win32/pe.hpp"
-#include "core/win32/string.hpp"
+#include "core/arch.hpp"
+#include "core/win32/module.hpp"
 
 namespace diagnostics {
     namespace {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wexit-time-destructors"
-#pragma clang diagnostic ignored "-Wglobal-constructors"
         std::mutex g_dbghelp_mutex;
-#pragma clang diagnostic pop
 
         // Every dbghelp export used here, as X(name). Each becomes a `p<name>`
         // member typed from the SDK declaration and resolved by that name.
-#ifdef _M_IX86
+#ifdef PATCHFIX_ARCH_X86
 #    define DBGHELP_EXPORTS(X)      \
         X(SymInitialize)            \
+        X(SymGetOptions)            \
+        X(SymSetOptions)            \
         X(SymFromAddr)              \
+        X(SymRefreshModuleList)     \
         X(StackWalk64)              \
         X(SymFunctionTableAccess64) \
         X(SymGetModuleBase64)
-#else
+#elif defined(PATCHFIX_ARCH_X64) || defined(PATCHFIX_ARCH_ARM64)
 #    define DBGHELP_EXPORTS(X) \
         X(SymInitialize)       \
-        X(SymFromAddr)
+        X(SymGetOptions)       \
+        X(SymSetOptions)       \
+        X(SymFromAddr)         \
+        X(SymRefreshModuleList)
+#else
+#    error Unsupported architecture
 #endif
 
         struct DbgHelp {
 #define DBGHELP_MEMBER(name) decltype(name) *p##name {};
             DBGHELP_EXPORTS(DBGHELP_MEMBER)
 #undef DBGHELP_MEMBER
-            bool initialized {};
+            // Our own handle as the session key, so another dbghelp user in the
+            // process can neither collide with this session nor tear it down.
+            HANDLE session {};
         };
 
-        // Loaded on first use rather than linked, so a missing or broken dbghelp
-        // only costs symbol names. Members stay null if dbghelp or an export is
-        // absent; dbghelp ships with every Windows, so that is not retried.
-        auto dbghelp() -> const DbgHelp & {
-            static const DbgHelp api = [] -> DbgHelp {
-                DbgHelp d {};
-                auto   *h = LoadLibraryA("dbghelp.dll");
-                if (h == nullptr) {
-                    return d;
-                }
+        std::atomic<const DbgHelp *> g_dbghelp {nullptr};
+
+        auto load_dbghelp() -> DbgHelp {
+            DbgHelp d {};
+            auto   *h = LoadLibraryA("dbghelp.dll");
+            if (h == nullptr) {
+                return d;
+            }
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wcast-function-type-strict"
 #define DBGHELP_RESOLVE(name) \
     d.p##name = reinterpret_cast<decltype(name) *>(GetProcAddress(h, #name));
-                DBGHELP_EXPORTS(DBGHELP_RESOLVE)
+            DBGHELP_EXPORTS(DBGHELP_RESOLVE)
 #undef DBGHELP_RESOLVE
 #pragma clang diagnostic pop
-                d.initialized = d.pSymInitialize != nullptr &&
-                                d.pSymInitialize(GetCurrentProcess(), nullptr, TRUE) != FALSE;
+            if (d.pSymInitialize == nullptr || d.pSymGetOptions == nullptr ||
+                d.pSymSetOptions == nullptr ||
+                DuplicateHandle(GetCurrentProcess(),
+                                GetCurrentProcess(),
+                                GetCurrentProcess(),
+                                &d.session,
+                                0,
+                                FALSE,
+                                DUPLICATE_SAME_ACCESS) == FALSE) {
+                d.session = nullptr;
                 return d;
-            }();
-            return api;
+            }
+            // Deferred loads: a crash reads symbols only for modules on its stack.
+            // Options are process-wide, so keep any another dbghelp user set.
+            d.pSymSetOptions(d.pSymGetOptions() | SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
+            if (d.pSymInitialize(d.session, nullptr, TRUE) == FALSE) {
+                CloseHandle(d.session);
+                d.session = nullptr;
+            }
+            return d;
         }
 #undef DBGHELP_EXPORTS
+
+        auto dbghelp() -> const DbgHelp * {
+            return g_dbghelp.load(std::memory_order_acquire);
+        }
+
+        // The session was set up at startup and knows only the modules loaded by then;
+        // picks up the ones loaded since. Caller holds g_dbghelp_mutex.
+        void refresh_modules(const DbgHelp &api) {
+            if (api.pSymRefreshModuleList != nullptr) {
+                api.pSymRefreshModuleList(api.session);
+            }
+        }
+
+        // Appends a frame. False once the buffer is full, so callers stop there.
+        auto record(std::span<StackFrame> buf, std::size_t &count, std::uintptr_t address) -> bool {
+            if (count == buf.size()) {
+                return false;
+            }
+            buf.subspan(count, 1).front().address = address;
+            ++count;
+            return count != buf.size();
+        }
     } // namespace
 
+    void init_dbghelp() {
+        static const DbgHelp api = load_dbghelp();
+        if (api.session != nullptr) {
+            g_dbghelp.store(&api, std::memory_order_release);
+        }
+    }
+
+#ifdef PATCHFIX_ARCH_X86
+    namespace {
+        // A call through null leaves eip at 0 with the return address on top of
+        // the stack, which StackWalk64 cannot start from. Returns it by hand.
+        auto pop_null_call(CONTEXT &ctx) -> bool {
+            DWORD  ret  = 0;
+            SIZE_T read = 0;
+            if (ReadProcessMemory(GetCurrentProcess(),
+                                  reinterpret_cast<const void *>(ctx.Esp),
+                                  &ret,
+                                  sizeof(ret),
+                                  &read) == FALSE ||
+                read != sizeof(ret) || ret == 0) {
+                return false;
+            }
+            ctx.Eip = ret;
+            ctx.Esp += sizeof(ret);
+            return true;
+        }
+
+        void walk(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
+            // x86 has no unwind tables. StackWalk64 follows the EBP chain and uses
+            // FPO records where symbols provide them, so a frame-pointer-omitting
+            // function without symbols can end the walk early. It reads the stack
+            // through ReadProcessMemory, so a corrupt esp or ebp cannot fault it.
+            if (ctx.Eip == 0 && (!record(buf, count, 0) || !pop_null_call(ctx))) {
+                return;
+            }
+            const auto                        *api = dbghelp();
+            const std::unique_lock<std::mutex> lock(g_dbghelp_mutex, std::try_to_lock);
+            if (api == nullptr || api->pStackWalk64 == nullptr || !lock.owns_lock()) {
+                record(buf, count, ctx.Eip);
+                return;
+            }
+            refresh_modules(*api);
+
+            STACKFRAME64 frame {};
+            frame.AddrPC.Offset    = ctx.Eip;
+            frame.AddrPC.Mode      = AddrModeFlat;
+            frame.AddrFrame.Offset = ctx.Ebp;
+            frame.AddrFrame.Mode   = AddrModeFlat;
+            frame.AddrStack.Offset = ctx.Esp;
+            frame.AddrStack.Mode   = AddrModeFlat;
+            while (count != buf.size() && api->pStackWalk64(IMAGE_FILE_MACHINE_I386,
+                                                            api->session,
+                                                            GetCurrentThread(),
+                                                            &frame,
+                                                            &ctx,
+                                                            nullptr,
+                                                            api->pSymFunctionTableAccess64,
+                                                            api->pSymGetModuleBase64,
+                                                            nullptr) != FALSE) {
+                if (frame.AddrPC.Offset == 0) {
+                    break;
+                }
+                if (!record(buf, count, static_cast<std::uintptr_t>(frame.AddrPC.Offset))) {
+                    break;
+                }
+            }
+        }
+    } // namespace
+#elif defined(PATCHFIX_ARCH_X64) || defined(PATCHFIX_ARCH_ARM64)
+    namespace {
+        // The program counter the unwinder reads and advances.
+        auto pc(CONTEXT &ctx) -> DWORD64 & {
+#    ifdef PATCHFIX_ARCH_X64
+            return ctx.Rip;
+#    elifdef PATCHFIX_ARCH_ARM64
+            return ctx.Pc;
+#    else
+#        error Unsupported architecture
+#    endif
+        }
+
+        // Returns from a frame with no unwind data by hand, from where its call
+        // left the return address. Only valid for the frame that faulted.
+        auto pop_leaf_return(CONTEXT &ctx) -> bool {
+#    ifdef PATCHFIX_ARCH_X64
+#        ifdef _M_ARM64EC
+            // ARM64EC runs native ARM64 code with the x64 CONTEXT layout; an EC
+            // leaf keeps its return address in lr, not on the stack.
+            if (RtlIsEcCode(ctx.Rip) != FALSE) {
+                const auto &ec = reinterpret_cast<const ARM64EC_NT_CONTEXT &>(ctx);
+                if (ec.Lr == 0) {
+                    return false;
+                }
+                ctx.Rip = ec.Lr;
+                return true;
+            }
+#        endif
+            // On top of the stack. The caller's __try covers a corrupt rsp.
+            ctx.Rip = *reinterpret_cast<const DWORD64 *>(ctx.Rsp);
+            ctx.Rsp += sizeof(DWORD64);
+            return ctx.Rip != 0;
+#    elifdef PATCHFIX_ARCH_ARM64
+            // In lr: a leaf never saves it, so it still holds the return address.
+            if (ctx.Lr == 0) {
+                return false;
+            }
+            ctx.Pc = ctx.Lr;
+            return true;
+#    else
+#        error Unsupported architecture
+#    endif
+        }
+
+        // Kept free of objects with destructors: it runs inside __try, which
+        // cannot unwind them.
+        void unwind_frames(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
+            for (bool first = true; count != buf.size(); first = false) {
+                const auto ip = pc(ctx);
+                if (ip == 0 && !first) {
+                    break;
+                }
+
+                if (!record(buf, count, ip)) {
+                    break;
+                }
+
+                DWORD64 image_base = 0;
+                auto   *fn_entry   = RtlLookupFunctionEntry(ip, &image_base, nullptr);
+                if (fn_entry == nullptr) {
+                    // Only the faulting frame can be a leaf or a null call, with its return
+                    // address still where the call left it. Trust it only if it lands in
+                    // unwindable code; anything else (packed code, stubs) ends the walk.
+                    if (!first || !pop_leaf_return(ctx)) {
+                        break;
+                    }
+                    DWORD64 caller_base = 0;
+                    if (RtlLookupFunctionEntry(pc(ctx), &caller_base, nullptr) == nullptr) {
+                        break;
+                    }
+                    continue;
+                }
+
+                void   *handler_data      = nullptr;
+                ULONG64 establisher_frame = 0;
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER,
+                                 image_base,
+                                 ip,
+                                 fn_entry,
+                                 &ctx,
+                                 &handler_data,
+                                 &establisher_frame,
+                                 nullptr);
+            }
+        }
+
+#    pragma clang diagnostic push
+#    pragma clang diagnostic ignored "-Wlanguage-extension-token"
+        void walk(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
+            // A smashed stack makes RtlVirtualUnwind fault; keep the frames found so far.
+            __try {
+                unwind_frames(ctx, buf, count);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+#    pragma clang diagnostic pop
+    } // namespace
+#else
+#    error Unsupported architecture
+#endif
+
     auto capture_stack(const CONTEXT *ctx, std::span<StackFrame> buf) -> std::span<StackFrame> {
+        if (buf.empty()) {
+            return buf;
+        }
         CONTEXT local_ctx {};
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
         std::memcpy(&local_ctx, ctx, sizeof(CONTEXT));
 #pragma clang diagnostic pop
 
-        auto out = buf.begin();
-#ifdef _M_IX86
-        // x86 has no unwind tables. StackWalk64 follows the EBP chain and uses
-        // FPO records where symbols provide them, so a frame-pointer-omitting
-        // function without symbols can end the walk early.
-        const auto                        &api = dbghelp();
-        const std::unique_lock<std::mutex> lock(g_dbghelp_mutex, std::try_to_lock);
-        if (!api.initialized || api.pStackWalk64 == nullptr || !lock.owns_lock()) {
-            if (out != buf.end() && local_ctx.Eip != 0) {
-                out->address = local_ctx.Eip;
-                ++out;
-            }
-            return buf.first(static_cast<std::size_t>(out - buf.begin()));
-        }
-
-        STACKFRAME64 frame {};
-        frame.AddrPC.Offset    = local_ctx.Eip;
-        frame.AddrPC.Mode      = AddrModeFlat;
-        frame.AddrFrame.Offset = local_ctx.Ebp;
-        frame.AddrFrame.Mode   = AddrModeFlat;
-        frame.AddrStack.Offset = local_ctx.Esp;
-        frame.AddrStack.Mode   = AddrModeFlat;
-        while (out != buf.end() && api.pStackWalk64(IMAGE_FILE_MACHINE_I386,
-                                                    GetCurrentProcess(),
-                                                    GetCurrentThread(),
-                                                    &frame,
-                                                    &local_ctx,
-                                                    nullptr,
-                                                    api.pSymFunctionTableAccess64,
-                                                    api.pSymGetModuleBase64,
-                                                    nullptr) != FALSE) {
-            if (frame.AddrPC.Offset == 0) {
-                break;
-            }
-            out->address = static_cast<std::uintptr_t>(frame.AddrPC.Offset);
-            ++out;
-        }
-#else
-        while (out != buf.end()) {
-            if (local_ctx.Rip == 0) {
-                break;
-            }
-
-            out->address = local_ctx.Rip;
-            ++out;
-
-            DWORD64 image_base = 0;
-            auto   *fn_entry   = RtlLookupFunctionEntry(local_ctx.Rip, &image_base, nullptr);
-            if (fn_entry == nullptr) {
-                break;
-            }
-
-            const void *handler_data      = nullptr;
-            ULONG64     establisher_frame = 0;
-            RtlVirtualUnwind(UNW_FLAG_NHANDLER,
-                             image_base,
-                             local_ctx.Rip,
-                             fn_entry,
-                             &local_ctx,
-                             const_cast<void **>(&handler_data),
-                             &establisher_frame,
-                             nullptr);
-        }
-#endif
-        return buf.first(static_cast<std::size_t>(out - buf.begin()));
-    }
-
-    auto module_file_name(HMODULE module) -> std::string {
-        return win32::path_to_utf8(win32::get_module_path(module).filename());
+        std::size_t count = 0;
+        walk(local_ctx, buf, count);
+        return buf.first(count);
     }
 
     void resolve_modules(std::span<StackFrame> frames) {
@@ -159,13 +311,13 @@ namespace diagnostics {
             frame.module_base   = reinterpret_cast<std::uintptr_t>(hModule);
             frame.module_offset = frame.address - frame.module_base;
 
-            frame.module_name = module_file_name(hModule);
+            frame.module_name = win32::module::file_name(hModule);
         }
     }
 
     void resolve_symbols(std::span<StackFrame> frames) {
-        const auto &api = dbghelp();
-        if (!api.initialized || api.pSymFromAddr == nullptr) {
+        const auto *api = dbghelp();
+        if (api == nullptr || api->pSymFromAddr == nullptr) {
             return;
         }
 
@@ -178,7 +330,7 @@ namespace diagnostics {
         symbol->MaxNameLen   = k_max_sym_len - 1;
 
         // DbgHelp requires caller-side serialization. This is reachable from the
-        // per-hook callback filter, which runs on whatever game thread faulted, so
+        // fault filter of a hook callback, which runs on whatever game thread faulted, so
         // two threads can arrive here at once. try_lock rather than lock: a thread
         // already in DbgHelp may be the one that is stuck, and a crash report
         // without symbols beats a crash reporter that hangs.
@@ -186,11 +338,14 @@ namespace diagnostics {
         if (!sym_lock.owns_lock()) {
             return;
         }
+        refresh_modules(*api);
 
         for (auto &frame : frames) {
             DWORD64 displacement = 0;
-            if (api.pSymFromAddr(GetCurrentProcess(), frame.address, &displacement, symbol) !=
-                FALSE) {
+            // A return address can be the next function's first byte; look up the call.
+            const std::uintptr_t lookup =
+                frame.address != 0 && &frame != frames.data() ? frame.address - 1 : frame.address;
+            if (api->pSymFromAddr(api->session, lookup, &displacement, symbol) != FALSE) {
                 // SYMBOL_INFO::Name is declared CHAR[1] but is a flexible array member; the
                 // real storage is the k_max_sym_len tail of buf. Decay it explicitly.
                 const auto *name     = static_cast<const char *>(symbol->Name);
@@ -198,8 +353,9 @@ namespace diagnostics {
                 auto        copy_len = std::min(name_len, k_max_sym_len - 1);
                 auto        name_end = std::copy_n(name, copy_len, frame.symbol_name.begin());
                 *name_end            = '\0';
-                frame.symbol_offset  = displacement;
-                frame.has_symbol     = true;
+                frame.symbol_offset =
+                    static_cast<std::uintptr_t>(displacement) + (frame.address - lookup);
+                frame.has_symbol = true;
             }
         }
     }

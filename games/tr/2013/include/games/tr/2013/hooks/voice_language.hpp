@@ -17,18 +17,19 @@
 namespace games::tr::tr2013 {
     struct VoiceLanguageHook {};
 
-    // Languages without voice-over ship a bigfile of under 200 KB, full voice
-    // packs about 1 GB.
+    /// Smallest bigfile treated as a voice pack. Languages without voice-over ship a bigfile of
+    /// under 200 KB, full voice packs about 1 GB.
     inline constexpr std::uint64_t k_min_voice_pack_bytes = 64ULL << 20U;
 
+    /// True when a voice bigfile of `size` bytes holds voice-over rather than a stub.
     [[nodiscard]] constexpr auto is_voice_pack(std::uint64_t size) -> bool {
         return size >= k_min_voice_pack_bytes;
     }
 
-    // The bigfile the options menu checks for voice language `id`, relative to
-    // the game directory, or empty for an id outside the game's language table.
-    // Japanese lives in its own directory, which the game also uses for every
-    // language when `japanese_dir` (set for a Japanese user locale) is on.
+    /// The bigfile the options menu checks for voice language `id`, relative to the game
+    /// directory, or empty for an id outside the game's language table. Japanese lives in its own
+    /// directory, which the game also uses for every language when `japanese_dir` (set for a
+    /// Japanese user locale) is on.
     [[nodiscard]] inline auto voice_bigfile(int id, bool japanese_dir) -> std::string {
         static constexpr auto k_names = std::to_array<std::string_view>({
             "ENGLISH",

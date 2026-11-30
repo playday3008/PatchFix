@@ -9,37 +9,88 @@
 #include "games/game_data.hpp"
 
 namespace games::tr {
+    /// Game tag for Tomb Raider (2013), the 32-bit `TombRaider.exe`.
     struct TR2013 {};
 } // namespace games::tr
 
 namespace games {
     template<>
     struct game_data<tr::TR2013> {
-        static constexpr std::string_view name     = "Tomb Raider (2013)";
-        static constexpr std::string_view exe_name = "TombRaider.exe";
+        static constexpr std::string_view name     = "Tomb Raider (2013)"; ///< Display name.
+        static constexpr std::string_view exe_name = "TombRaider.exe";     ///< Host executable.
 
+        /// Code addresses resolved from `scan_entries` at startup, one per signature.
         struct ResolvedAddresses {
+            /// Second opcode byte of the `jge` in `cmp eax, 2; jge` that skips a Scaleform movie's
+            /// per-frame layout update from its third run on.
             std::optional<std::uintptr_t> movie_layout_gate;
+            /// The `jz` that skips the camera shake rotation/position offset in the regular camera
+            /// finalize.
             std::optional<std::uintptr_t> shake_finalize_rot_gate;
+            /// The `jz` that skips adding the camera shake FOV pulse to the projection FOV in the
+            /// regular camera finalize.
             std::optional<std::uintptr_t> shake_finalize_fov_gate;
+            /// The `jz` that skips the camera shake rotation/position offset in the cutscene bone
+            /// camera.
             std::optional<std::uintptr_t> shake_bone_rot_gate;
+            /// The `jz` that skips the camera shake FOV pulse in the cutscene bone camera.
             std::optional<std::uintptr_t> shake_bone_fov_gate;
+            /// The instruction just before the cinematic camera's `call eax` to
+            /// `PCGameShell::GetAspectRatio`, with the vtable entry in `eax`.
             std::optional<std::uintptr_t> cinematic_aspect_call;
+            /// The `movss [eax+0xA0], xmm1` where the free third-person camera stores its vertical
+            /// FOV.
             std::optional<std::uintptr_t> fov_exploration_store;
+            /// The `movss [eax+0xA0], xmm0` where the aiming camera stores its vertical FOV.
             std::optional<std::uintptr_t> fov_aim_store;
+            /// The `movss [eax+0xA0], xmm0` where the scripted gameplay camera stores its vertical
+            /// FOV.
             std::optional<std::uintptr_t> fov_force_store;
+            /// The `movss [eax+0xA0], xmm0` where the set-piece camera anchored to a point or path
+            /// stores its vertical FOV.
             std::optional<std::uintptr_t> fov_anchored_store;
+            /// Entry of the engine's per-frame timestep, which samples `QueryPerformanceCounter`
+            /// and averages the last six frame deltas.
             std::optional<std::uintptr_t> frame_timestep;
+            /// The fall-through of the options menu's `je` that skips the apply when the voice
+            /// language is unchanged, with the new language id in `ebx`. Non-Steam builds only.
             std::optional<std::uintptr_t> vo_menu_apply;
+            /// A `call` to the function that returns the settings object
+            /// (`nx::NxSettingsImpl`); the hook reads the call target.
             std::optional<std::uintptr_t> settings_getter_call;
+            /// Just after the options menu loads `edx` with the text-language list head to map the
+            /// current language to a dropdown row.
             std::optional<std::uintptr_t> vo_menu_row_lookup;
+            /// Just after the options menu calls the voice bigfile existence check for language id
+            /// `esi`, with the result in `al`.
             std::optional<std::uintptr_t> vo_menu_list_check;
+            /// The absolute address operand of the `cmp byte ptr [flag], 0` that picks the
+            /// `Japanese` bigfile subdirectory.
             std::optional<std::uintptr_t> vo_japanese_dir_flag;
+            /// Just after the Steam Cloud save read inflates a save, with the result in
+            /// `eax`. Steam build only.
             std::optional<std::uintptr_t> cloud_inflate_result;
+            /// Just after the 5-byte `call` to zlib `uncompress` in the local save read, with the
+            /// result in `eax`. Non-Steam builds only.
             std::optional<std::uintptr_t> save_inflate_result;
+            /// Entry of the UI highlight's movie release (`UIHighlight` vtable slot 8), with the
+            /// highlight in `ecx`.
             std::optional<std::uintptr_t> highlight_release;
+            /// Entry of the `__cdecl` mouse mode setter `(mode, lock)`, which starts by testing the
+            /// lock flag.
             std::optional<std::uintptr_t> mouse_mode_set;
+            /// Entry of the function that clears the mouse mode lock and applies a mode queued
+            /// while it was held, returning false when no different mode was queued.
             std::optional<std::uintptr_t> mouse_mode_unlock;
+            /// Just before the call that unlocks the profile's flagged single-player achievements
+            /// in the store when progress is applied, with the achievement manager in `eax`.
+            std::optional<std::uintptr_t> achievement_resync;
+            /// The award's `call` to the `__thiscall` grant `(manager, entry)`, which unlocks an
+            /// achievement table entry in the store; the hook reads the call target.
+            std::optional<std::uintptr_t> achievement_grant_call;
+            /// Entry of the function returning the number of achievements in a list, which starts
+            /// by loading the achievement table pointer.
+            std::optional<std::uintptr_t> achievement_count;
         };
 
         // clang-format off
@@ -68,6 +119,9 @@ namespace games {
             {.name="HIGHLIGHT_RELEASE",       .field=&ResolvedAddresses::highlight_release,       .offset=0x00, .bytes="56 8B F1 8B 4E ? 85 C9 74 ? 8B 01 6A ? FF 10 C7 46 ? ? ? ? ? C7 05"},
             {.name="MOUSE_MODE_SET",          .field=&ResolvedAddresses::mouse_mode_set,          .offset=0x00, .bytes="55 8B EC 80 3D ? ? ? ? ? 75 ? 83 3D"},
             {.name="MOUSE_MODE_UNLOCK",       .field=&ResolvedAddresses::mouse_mode_unlock,       .offset=0x00, .bytes="A1 ? ? ? ? C6 05 ? ? ? ? ? 3B 05"},
+            {.name="ACHIEVEMENT_RESYNC",      .field=&ResolvedAddresses::achievement_resync,      .offset=0x0F, .bytes="8B 0D ? ? ? ? E8 ? ? ? ? 85 C0 74 08 53 8B C8 E8 ? ? ? ? 5F 5E 5B 5D C2 08 00"},
+            {.name="ACHIEVEMENT_GRANT_CALL",  .field=&ResolvedAddresses::achievement_grant_call,  .offset=0x03, .bytes="56 8B CF E8 ? ? ? ? 80 7D 10 00 74 30 8B 0F 0F B7 46 0C"},
+            {.name="ACHIEVEMENT_COUNT",       .field=&ResolvedAddresses::achievement_count,       .offset=0x00, .bytes="55 8B EC A1 ? ? ? ? 85 C0 74 16 8B 4D 08 83 E9 00 74 0A 83 E9 01 75 09 8B 40 08 5D C3 8B 00 5D C3 33 C0 5D C3"},
         });
         // clang-format on
     };

@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.28)
 # spdlog's cmake_minimum_required(VERSION 3.10) is the binding constraint
 set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 
-project(PatchFix LANGUAGES CXX)
+project(PatchFix LANGUAGES CXX RC)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -54,6 +54,7 @@ set(SHARED_COMPILE_OPTIONS
         -Wall -Wextra -Wpedantic
         $<$<BOOL:${PATCHFIX_WERROR}>:-Werror>
     >
+    $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wdocumentation>
 )
 
 set(SHARED_COMPILE_DEFINITIONS

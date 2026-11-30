@@ -15,6 +15,9 @@ Completion:
 Index:
   Background: Build
 
+Documentation:
+  CommentFormat: Doxygen
+
 ---
 If:
   PathMatch: [.*\.in]

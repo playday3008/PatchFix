@@ -6,7 +6,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -43,9 +43,9 @@ namespace hooks {
                     reinterpret_cast<const games::ac::syndicate::ModeEntry *>(regs.rdx);
 
                 if (!is_standard_aspect(entry->width, entry->height)) {
-                    log::get()->trace("ResolutionFixHook: filtered {}x{}",
-                                      entry->width,
-                                      entry->height);
+                    logger::get()->trace("ResolutionFixHook: filtered {}x{}",
+                                         entry->width,
+                                         entry->height);
                     // The mid hook stub resumes with `mov rsp, trampoline_rsp; ret`, so
                     // pointing it at the entry rsp returns to the caller and pops the
                     // return address exactly as the original epilogue would.
@@ -56,19 +56,20 @@ namespace hooks {
     } // namespace
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
-        log::get()->trace("Syndicate ResolutionFixHook: installing");
+        logger::get()->trace("Syndicate ResolutionFixHook: installing");
 
         auto addr = addrs.mode_insert.value();
-        log::get()->trace("Syndicate ResolutionFixHook: ModeList_InsertSorted at 0x{:X}", addr);
+        logger::get()->trace("Syndicate ResolutionFixHook: ModeList_InsertSorted at 0x{:X}", addr);
 
-        auto hook_result = mem::make_hook<FilterModeInsert>(addr);
+        auto hook_result = mem::hook::make<FilterModeInsert>(addr);
         if (!hook_result) {
-            log::get()->error("Syndicate ResolutionFixHook: hook failed: {}", hook_result.error());
+            logger::get()->error("Syndicate ResolutionFixHook: hook failed: {}",
+                                 hook_result.error());
             return false;
         }
         g_hook = std::move(*hook_result);
 
-        log::get()->info("Syndicate ResolutionFixHook: installed");
+        logger::get()->info("Syndicate ResolutionFixHook: installed");
         return true;
     }
 } // namespace hooks

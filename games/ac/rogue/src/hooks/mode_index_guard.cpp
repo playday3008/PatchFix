@@ -6,7 +6,7 @@
 #include <string_view>
 #include <utility>
 
-#include "core/logger.hpp" // IWYU pragma: keep
+#include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
 
@@ -52,9 +52,9 @@ namespace hooks {
 
                 const auto reported = g_reports.fetch_add(1, std::memory_order_relaxed);
                 if (reported < k_max_reports) {
-                    log::get()->warn("ModeIndexGuard: mode index {} out of range, list holds {}",
-                                     static_cast<std::int32_t>(index),
-                                     count);
+                    logger::get()->warn("ModeIndexGuard: mode index {} out of range, list holds {}",
+                                        static_cast<std::int32_t>(index),
+                                        count);
                 }
 
                 if (count != 0) {
@@ -78,14 +78,14 @@ namespace hooks {
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
         auto addr = addrs.mode_get_by_index.value();
 
-        auto hook_result = mem::make_hook<ClampModeIndex>(addr);
+        auto hook_result = mem::hook::make<ClampModeIndex>(addr);
         if (!hook_result) {
-            log::get()->error("ModeIndexGuard: hook failed: {}", hook_result.error());
+            logger::get()->error("ModeIndexGuard: hook failed: {}", hook_result.error());
             return false;
         }
         g_hook = std::move(*hook_result);
 
-        log::get()->info("ModeIndexGuard: installed at 0x{:X}", addr);
+        logger::get()->info("ModeIndexGuard: installed at 0x{:X}", addr);
         return true;
     }
 } // namespace hooks

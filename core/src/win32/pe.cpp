@@ -1,14 +1,44 @@
 #include "core/win32/pe.hpp"
 
-#include <filesystem>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <Windows.h>
 
-namespace win32 {
-    auto enumerate_sections(HMODULE hModule) -> std::vector<SectionInfo> {
+namespace win32::pe {
+    namespace {
+        // The file header and section table sit at the same offsets in PE32 and
+        // PE32+; only the optional header between them differs in layout.
+        static_assert(offsetof(IMAGE_NT_HEADERS32, FileHeader) ==
+                      offsetof(IMAGE_NT_HEADERS64, FileHeader));
+        static_assert(offsetof(IMAGE_NT_HEADERS32, OptionalHeader) ==
+                      offsetof(IMAGE_NT_HEADERS64, OptionalHeader));
+
+        template<typename T>
+            requires std::is_trivially_copyable_v<T>
+        auto read_at(std::span<const std::uint8_t> buf, std::size_t offset) -> std::optional<T> {
+            if (offset > buf.size() || buf.size() - offset < sizeof(T)) {
+                return std::nullopt;
+            }
+            std::array<std::uint8_t, sizeof(T)> raw {};
+            std::ranges::copy(buf.subspan(offset, sizeof(T)), raw.begin());
+            return std::bit_cast<T>(raw);
+        }
+    } // namespace
+
+    auto sections(HMODULE hModule) -> std::vector<Section> {
         auto base = reinterpret_cast<std::uintptr_t>(
             hModule != nullptr ? hModule : GetModuleHandleA(nullptr));
 
@@ -24,13 +54,13 @@ namespace win32 {
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
-        auto sections = std::span(IMAGE_FIRST_SECTION(nt), nt->FileHeader.NumberOfSections);
+        auto headers = std::span(IMAGE_FIRST_SECTION(nt), nt->FileHeader.NumberOfSections);
 #pragma clang diagnostic pop
 
-        std::vector<SectionInfo> result;
-        result.reserve(sections.size());
+        std::vector<Section> result;
+        result.reserve(headers.size());
 
-        for (const auto &sec : sections) {
+        for (const auto &sec : headers) {
             const auto *raw_name = reinterpret_cast<const char *>(sec.Name);
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
@@ -47,8 +77,8 @@ namespace win32 {
         return result;
     }
 
-    auto find_section(HMODULE hModule, std::string_view name) -> std::optional<SectionInfo> {
-        for (auto &sec : enumerate_sections(hModule)) {
+    auto find_section(HMODULE hModule, std::string_view name) -> std::optional<Section> {
+        for (auto &sec : sections(hModule)) {
             if (sec.name == name) {
                 return sec;
             }
@@ -56,25 +86,41 @@ namespace win32 {
         return std::nullopt;
     }
 
-    auto get_module_path(HMODULE hModule) -> std::filesystem::path {
-        // Paths can exceed MAX_PATH where long paths are enabled. A result that
-        // fills the buffer may be truncated, so grow until it does not.
-        constexpr DWORD k_max_len = 32768;
-        std::wstring    buf(MAX_PATH, L'\0');
-        while (true) {
-            const DWORD len =
-                GetModuleFileNameW(hModule, buf.data(), static_cast<DWORD>(buf.size()));
-            if (len == 0) {
-                return {};
-            }
-            if (len < buf.size()) {
-                buf.resize(len);
-                return {std::move(buf)};
-            }
-            if (buf.size() >= k_max_len) {
-                return {};
-            }
-            buf.resize(buf.size() * 2);
+    auto rva_to_file_offset(std::span<const std::uint8_t> image, std::uint32_t rva)
+        -> std::optional<std::size_t> {
+        auto dos = read_at<IMAGE_DOS_HEADER>(image, 0);
+        if (!dos || dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0) {
+            return std::nullopt;
         }
+        const auto nt        = static_cast<std::size_t>(dos->e_lfanew);
+        auto       signature = read_at<DWORD>(image, nt);
+        auto       file =
+            read_at<IMAGE_FILE_HEADER>(image, nt + offsetof(IMAGE_NT_HEADERS32, FileHeader));
+        if (!signature || *signature != IMAGE_NT_SIGNATURE || !file) {
+            return std::nullopt;
+        }
+
+        const auto table =
+            nt + offsetof(IMAGE_NT_HEADERS32, OptionalHeader) + file->SizeOfOptionalHeader;
+        for (std::size_t i = 0; i < file->NumberOfSections; ++i) {
+            auto sec =
+                read_at<IMAGE_SECTION_HEADER>(image, table + (i * sizeof(IMAGE_SECTION_HEADER)));
+            if (!sec) {
+                return std::nullopt;
+            }
+            // A section's mapped size can exceed what the file holds, and the
+            // reverse happens when raw data is padded out to alignment.
+            const auto span = std::max(sec->Misc.VirtualSize, sec->SizeOfRawData);
+            if (rva < sec->VirtualAddress || rva - sec->VirtualAddress >= span) {
+                continue;
+            }
+            // Widened so a crafted PointerToRawData cannot wrap a 32-bit size_t.
+            const auto offset = std::uint64_t {sec->PointerToRawData} + (rva - sec->VirtualAddress);
+            if (offset >= image.size()) {
+                return std::nullopt;
+            }
+            return static_cast<std::size_t>(offset);
+        }
+        return std::nullopt;
     }
-} // namespace win32
+} // namespace win32::pe

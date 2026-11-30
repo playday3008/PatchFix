@@ -9,28 +9,57 @@
 #include "games/game_data.hpp"
 
 namespace games::ac {
+    /// Tag type for Assassin's Creed Syndicate.
     struct Syndicate {};
 } // namespace games::ac
 
 namespace games {
     template<>
     struct game_data<ac::Syndicate> {
-        static constexpr std::string_view name     = "Syndicate";
-        static constexpr std::string_view exe_name = "ACS.exe";
+        static constexpr std::string_view name     = "Syndicate"; ///< Short game name.
+        static constexpr std::string_view exe_name = "ACS.exe";   ///< Host executable.
 
-        static constexpr bool             vmprotect          = true;
-        static constexpr std::string_view vmp_section_prefix = ".UBX";
+        static constexpr bool             vmprotect          = true;   ///< VMProtect-packed.
+        static constexpr std::string_view vmp_section_prefix = ".UBX"; ///< `.UBX0` to `.UBX2`.
 
+        /// Hook sites resolved from `scan_entries` at startup.
         struct ResolvedAddresses {
+            /// Entry of `InitLanguageFromFile` (`sub_141882C70`), the `localization.lang`
+            /// reader. Used only to find `lang_bf_write` at +0x121 when that signature misses.
             std::optional<std::uintptr_t> lang_setup;
+            /// Three RIP-relative stores in `InitLanguageFromFile`: `edi` to the menu
+            /// bitfield, `ebx` to the audio bitfield and `eax` to the dword after the menu
+            /// bitfield. The subtitle store from `esi` follows at +0x16. `LanguageUnlock` hooks
+            /// here to force all three bitfields.
             std::optional<std::uintptr_t> lang_bf_write;
+            /// Entry of `ModeList_InsertSorted`, which gets the `ModeEntry` in
+            /// `rdx`. `ResolutionFix` returns to the caller, skipping the insert, for modes whose
+            /// reduced aspect ratio is not on its list of standard ones.
             std::optional<std::uintptr_t> mode_insert;
+            /// The `mov ecx, 0x5C4; cmp ax, cx; jnz` DS4 v1 product ID check in the controller
+            /// classification chain, which stores a type code at `[rbx+0x790]`. `DS4v2Fix` lets
+            /// product ID 0x09CC through as well.
             std::optional<std::uintptr_t> ds4_type_classify;
+            /// Entry of `Display_EnumerateAllModes`, which `PlatformSpecsFix` stubs with `ret`.
             std::optional<std::uintptr_t> specs_enumerate_modes;
+            /// Entry of `get_active_device_type` (`sub_142331CA0`), which returns the active
+            /// `DeviceSlot::device_type`; for any device other than the keyboard, `PromptOverride`
+            /// returns the configured `PromptType` instead.
             std::optional<std::uintptr_t> get_active_device_type;
+            /// The `jnz` after `cmp byte ptr [rcx+0x104], 0` that skips the camera lerp when the
+            /// game's own flag is set; `CameraSmoothing` turns it into `jmp` while
+            /// `DisableCameraSmoothing` is on.
             std::optional<std::uintptr_t> camera_smoothing_jnz;
+            /// The `jae` that skips the frame limiter's wait loop when the value just stored at
+            /// `[rbx+0x78]` is not below `[rbx+0x70]`; `FPSUnlock` turns it into `jmp` to
+            /// uncap. The 6-byte `je` 10 bytes before it is NOPed while a cap is set.
             std::optional<std::uintptr_t> fps_sleep_branch;
+            /// The `mulss xmm0, [rip+disp32]` whose operand is the frame-time constant in
+            /// milliseconds (32.3333 in stock); `FPSUnlock` rewrites the constant.
             std::optional<std::uintptr_t> fps_frame_time;
+            /// The `mov rcx, [rip+disp32]` in the aspect recompute (`sub_141D235C0`) after it fills
+            /// block C. `AspectRatioFix` replays it, writes its ratio into block C and mirrors that
+            /// ratio and the gates into block A.
             std::optional<std::uintptr_t> aspect_recompute;
         };
 

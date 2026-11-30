@@ -20,8 +20,9 @@ namespace mem {
                     return "BAD_VIRTUAL_ALLOC";
                 case safetyhook::Allocator::Error::NO_MEMORY_IN_RANGE:
                     return "NO_MEMORY_IN_RANGE";
+                default:
+                    return "unknown";
             }
-            return "unknown";
         }
 
         auto inline_error_name(const safetyhook::InlineHook::Error &err) -> std::string_view {
@@ -76,10 +77,15 @@ namespace mem {
             }
             return msg;
         }
+        // NOLINTEND(cppcoreguidelines-pro-type-union-access)
     } // namespace
 
-    auto MidHook::create(std::uintptr_t addr, void (*callback)(Registers &))
-        -> std::expected<MidHook, std::string> {
+} // namespace mem
+
+namespace mem::detail {
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access)
+    auto create_mid_hook(std::uintptr_t addr, void (*callback)(Registers &))
+        -> std::expected<safetyhook::MidHook, std::string> {
         auto result = safetyhook::MidHook::create(reinterpret_cast<void *>(addr), callback);
         if (!result) {
             auto &err = result.error();
@@ -93,9 +99,7 @@ namespace mem {
                     return std::unexpected(std::string("MidHook: unknown error"));
             }
         }
-        MidHook hook;
-        hook.inner_ = std::move(*result);
-        return hook;
+        return std::move(*result);
     }
     // NOLINTEND(cppcoreguidelines-pro-type-union-access)
-} // namespace mem
+} // namespace mem::detail

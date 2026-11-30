@@ -5,12 +5,12 @@
 #include <Windows.h>
 #include <timeapi.h>
 
-namespace win32 {
+namespace win32::timer_resolution {
     namespace {
         std::atomic<bool> g_raised {false};
     } // namespace
 
-    auto raise_timer_resolution() -> bool {
+    auto raise() -> bool {
         bool expected = false;
         if (!g_raised.compare_exchange_strong(expected, true)) {
             return true;
@@ -22,10 +22,10 @@ namespace win32 {
         return false;
     }
 
-    void restore_timer_resolution() {
+    void restore() {
         bool expected = true;
         if (g_raised.compare_exchange_strong(expected, false)) {
             timeEndPeriod(1);
         }
     }
-} // namespace win32
+} // namespace win32::timer_resolution
