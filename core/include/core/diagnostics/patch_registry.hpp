@@ -22,8 +22,8 @@ namespace diagnostics::patch_registry {
         std::size_t                  size {};           ///< Patched length in bytes.
         std::array<std::uint8_t, 64> original_bytes {}; ///< Bytes before patching, first 64.
         std::uint8_t                 original_size {};  ///< Valid bytes in `original_bytes`.
-        std::string_view             hook_name;         ///< Hook that made it; a view, not a copy.
         Type                         type {};           ///< Primitive that wrote it.
+        std::string_view             hook_name;         ///< Hook that made it; a view, not a copy.
     };
 
     /// Records a patch of `size` bytes at `base`. Only the first record per address is kept, so
