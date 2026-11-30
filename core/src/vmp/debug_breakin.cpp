@@ -9,6 +9,7 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <limits>
 #include <string_view>
 #include <vector>
 
@@ -28,11 +29,12 @@ namespace vmp::debug_breakin {
         // a jmp rel32, however many instruction bytes it relocated into its
         // trampoline first, so five is the full extent of the patch. Comparing
         // further risks calling a legitimate difference a patch.
-        constexpr std::size_t k_prologue_bytes = 5;
+        constexpr std::uint8_t k_prologue_bytes = 5;
 #elifdef PATCHFIX_ARCH_ARM64
-        // No VMProtect patch of this function is known on ARM64, so there is
-        // nothing to compare against.
-        constexpr std::size_t k_prologue_bytes = 0;
+#    warning DbgUiRemoteBreakin restore is not implemented for ARM64
+        // How VMProtect patches this function on ARM64, if at all, is unknown;
+        // the largest std::uint8_t is used to indicate that the restore function is unavailable.
+        constexpr std::uint8_t k_prologue_bytes = std::numeric_limits<std::uint8_t>::max();
 #else
 #    error Unsupported architecture
 #endif
@@ -62,7 +64,7 @@ namespace vmp::debug_breakin {
     }
 
     auto restore() -> State {
-        if constexpr (k_prologue_bytes == 0) {
+        if constexpr (k_prologue_bytes == std::numeric_limits<decltype(k_prologue_bytes)>::max()) {
             return State::unavailable;
         }
         auto *ntdll = GetModuleHandleW(L"ntdll.dll");
