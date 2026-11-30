@@ -58,17 +58,7 @@ namespace hooks {
 
                 if (!games::ac::rogue::registry().enabled<Tag>()) {
                     g_active_stretch.store(0.0F, std::memory_order_relaxed);
-                    if (w > h) {
-                        const float fitted_h = w * Data::k_inv_default_aspect;
-                        regs.xmm6.f32[0]     = w;
-                        regs.xmm7.f32[0]     = (h < fitted_h) ? h : fitted_h;
-                        regs.xmm4.f32[0]     = regs.xmm7.f32[0] * Data::k_inv_base_height;
-                    } else {
-                        const float fitted_w = h * Data::k_default_aspect;
-                        regs.xmm7.f32[0]     = h;
-                        regs.xmm6.f32[0]     = (w < fitted_w) ? w : fitted_w;
-                        regs.xmm4.f32[0]     = regs.xmm6.f32[0] * Data::k_inv_base_width;
-                    }
+                    replay(regs);
                     return;
                 }
 

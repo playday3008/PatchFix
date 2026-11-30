@@ -61,7 +61,9 @@ namespace hooks {
                                                  static_cast<std::uint32_t>(regs.rcx));
             }
 
-            [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                replay(regs);
+
                 auto orig = *s_menu_bf_global;
 
                 const bool is_steam = mem::invoke<std::uint8_t()>(s_is_steam_addr) != 0;

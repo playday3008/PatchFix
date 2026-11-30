@@ -64,6 +64,8 @@ namespace hooks {
                 if (w > 0.0F && h > 0.0F) {
                     regs.xmm0.f32[0] = h / w;
                     current_aspect().store(w / h, std::memory_order_relaxed);
+                } else {
+                    replay(regs);
                 }
             }
         };
@@ -93,6 +95,8 @@ namespace hooks {
                 const float h = display->height;
                 if (h > 0.0F) {
                     regs.xmm4.f32[0] *= (w / h);
+                } else {
+                    replay(regs);
                 }
             }
         };
