@@ -1,9 +1,9 @@
 #include "games/ac/rogue/hooks/display_detection.hpp"
 
-#include <cmath>
 #include <cstdint>
 
 #include <atomic>
+#include <compare>
 #include <string_view>
 #include <utility>
 
@@ -47,11 +47,12 @@ namespace hooks {
                 const float    a     = regs.xmm1.f32[0];
                 const float    b     = regs.xmm0.f32[0];
                 std::uintptr_t flags = regs.rflags & ~(k_cf | k_pf | k_af | k_zf | k_sf | k_of);
-                if (std::isnan(a) || std::isnan(b)) {
+                const auto     order = a <=> b;
+                if (order == std::partial_ordering::unordered) {
                     flags |= k_zf | k_pf | k_cf;
-                } else if (a < b) {
+                } else if (order < 0) {
                     flags |= k_cf;
-                } else if (a == b) {
+                } else if (order == 0) {
                     flags |= k_zf;
                 }
                 regs.rflags = flags;

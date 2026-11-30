@@ -103,8 +103,7 @@ namespace mem::hook {
         auto result = detail::make_mid_hook<Functor>(addr);
         // Without the hook nothing emulates the erased instructions, so put them back.
         if (!result && size != 0 && !write(addr, saved.data(), size)) {
-            return std::unexpected(result.error() +
-                                   "; restoring the erased instructions also failed");
+            result.error() += "; restoring the erased instructions also failed";
         }
         return result;
     }

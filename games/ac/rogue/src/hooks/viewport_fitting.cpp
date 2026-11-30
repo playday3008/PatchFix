@@ -1,9 +1,9 @@
 #include "games/ac/rogue/hooks/viewport_fitting.hpp"
 
-#include <cmath>
 #include <cstdint>
 
 #include <atomic>
+#include <compare>
 #include <string_view>
 #include <utility>
 
@@ -129,11 +129,12 @@ namespace hooks {
                 const float    h        = regs.xmm1.f32[0];
                 const float    fitted_h = regs.xmm2.f32[0];
                 std::uintptr_t flags    = regs.rflags & ~(k_cf | k_pf | k_af | k_zf | k_sf | k_of);
-                if (std::isnan(h) || std::isnan(fitted_h)) {
+                const auto     order    = h <=> fitted_h;
+                if (order == std::partial_ordering::unordered) {
                     flags |= k_zf | k_pf | k_cf;
-                } else if (h < fitted_h) {
+                } else if (order < 0) {
                     flags |= k_cf;
-                } else if (h == fitted_h) {
+                } else if (order == 0) {
                     flags |= k_zf;
                 }
                 regs.rflags = flags;

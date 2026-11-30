@@ -20,8 +20,9 @@ namespace mem {
                     return "BAD_VIRTUAL_ALLOC";
                 case safetyhook::Allocator::Error::NO_MEMORY_IN_RANGE:
                     return "NO_MEMORY_IN_RANGE";
+                default:
+                    return "unknown";
             }
-            return "unknown";
         }
 
         auto inline_error_name(const safetyhook::InlineHook::Error &err) -> std::string_view {

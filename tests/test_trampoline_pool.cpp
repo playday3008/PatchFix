@@ -89,13 +89,6 @@ namespace {
         auto operator=(NearMemoryHog &&) -> NearMemoryHog &      = delete;
     };
 
-    // On x86 the hog below would exhaust the whole address space.
-    void skip_unless_needed() {
-        if (!mem::trampoline_pool::k_needed) {
-            SKIP("no trampoline pool on this architecture");
-        }
-    }
-
     // A PC-relative load, which a far trampoline cannot relocate, then a return
     // and padding so the hook has room to overwrite. The hook must start with a
     // direct branch into the pool.
@@ -136,7 +129,10 @@ namespace {
 } // namespace
 
 TEST_CASE("pool is within branch reach of both ends of the range", "[trampoline_pool]") {
-    skip_unless_needed();
+    // On x86 the hog below would exhaust the whole address space.
+    if (!mem::trampoline_pool::k_needed) {
+        SKIP("no trampoline pool on this architecture");
+    }
     const auto image = test_image();
 
     auto pool = mem::trampoline_pool::reserve(image.lo, image.hi);
@@ -148,7 +144,10 @@ TEST_CASE("pool is within branch reach of both ends of the range", "[trampoline_
 
 TEST_CASE("mid hook on a PC-relative instruction installs after near memory is exhausted",
           "[trampoline_pool]") {
-    skip_unless_needed();
+    // On x86 the hog below would exhaust the whole address space.
+    if (!mem::trampoline_pool::k_needed) {
+        SKIP("no trampoline pool on this architecture");
+    }
     const auto image = test_image();
     REQUIRE(mem::trampoline_pool::reserve(image.lo, image.hi));
 

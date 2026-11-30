@@ -126,10 +126,10 @@ namespace games::detail {
 
         // Runs on the watcher thread, where an escaping exception would terminate the game.
         config::watcher() =
-            std::make_unique<config::FileWatcher>(ini_path, [ini = ini_path, &registry] -> auto {
+            std::make_unique<config::FileWatcher>(ini_path, [ini_path, &registry] -> auto {
                 try {
                     logger::get()->info("INI change detected, reloading...");
-                    const mINI::INIFile f(ini);
+                    const mINI::INIFile f(ini_path);
                     mINI::INIStructure  data;
                     if (f.read(data)) {
                         registry.reload(data);

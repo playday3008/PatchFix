@@ -35,7 +35,7 @@ namespace games::tr::tr2013 {
             return 0;
         }
         return static_cast<std::int64_t>(static_cast<double>(ticks_per_second) /
-                                         std::max(cap, k_floor_cap));
+                                         static_cast<double>(std::max(cap, k_floor_cap)));
     }
 
     /// Schedules frame starts one period apart, in clock ticks. A frame that arrives late starts at

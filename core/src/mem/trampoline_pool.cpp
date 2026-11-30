@@ -38,8 +38,9 @@ namespace mem::trampoline_pool {
                     return "BAD_VIRTUAL_ALLOC";
                 case safetyhook::Allocator::Error::NO_MEMORY_IN_RANGE:
                     return "NO_MEMORY_IN_RANGE";
+                default:
+                    return "unknown allocator error";
             }
-            return "unknown allocator error";
         }
     } // namespace
 
