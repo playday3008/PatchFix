@@ -11,6 +11,7 @@
 #include "core/mem/write.hpp"
 
 #include "games/tr/2013/registry.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace hooks {
     namespace {
@@ -35,8 +36,6 @@ namespace hooks {
         // The setter starts `push ebp; mov ebp, esp; cmp byte ptr [lock], 0`;
         // the lock flag address is the cmp operand.
         constexpr std::uintptr_t k_lock_operand_offset = 5;
-        // UIHighlight member: mouse mode saved when it took the lock.
-        constexpr std::uintptr_t k_saved_mode_offset = 0x30;
 
         SetModeFn      g_set_mode  = nullptr;
         UnlockFn       g_unlock    = nullptr;
@@ -48,8 +47,8 @@ namespace hooks {
         mem::MidHook g_hook;
 #pragma clang diagnostic pop
 
-        // Highlight release (UIHighlight vtable slot 8), at entry with the
-        // highlight in ecx.
+        // Highlight release (NotificationDisplayManager vtable slot 8), at entry
+        // with the manager in ecx.
         struct ReleaseLock {
             [[maybe_unused]] static constexpr std::string_view name = "MultiplayerMouse";
 
@@ -61,7 +60,10 @@ namespace hooks {
                 // Same as the fade-out: apply the mode queued while locked, or
                 // restore the saved one when nothing was queued.
                 if (!g_unlock()) {
-                    g_set_mode(mem::read<std::int32_t>(regs.ecx + k_saved_mode_offset), false);
+                    const auto &manager =
+                        *reinterpret_cast<const games::tr::tr2013::NotificationDisplayManager *>(
+                            regs.ecx);
+                    g_set_mode(manager.saved_mouse_mode, false);
                 }
                 logger::get()->debug(
                     "TR2013 MultiplayerMouseHook: released the highlight's mouse lock");

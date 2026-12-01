@@ -73,8 +73,8 @@ namespace games {
             /// Just after the 5-byte `call` to zlib `uncompress` in the local save read, with the
             /// result in `eax`. Non-Steam builds only.
             std::optional<std::uintptr_t> save_inflate_result;
-            /// Entry of the UI highlight's movie release (`UIHighlight` vtable slot 8), with the
-            /// highlight in `ecx`.
+            /// Entry of the UI highlight's movie release (`NotificationDisplayManager` vtable slot
+            /// 8), with the manager in `ecx`.
             std::optional<std::uintptr_t> highlight_release;
             /// Entry of the `__cdecl` mouse mode setter `(mode, lock)`, which starts by testing the
             /// lock flag.

@@ -71,7 +71,7 @@ namespace hooks {
                     return;
                 }
                 const auto *vtable =
-                    static_cast<const games::tr::tr2013::Settings *>(settings)->vtable;
+                    static_cast<const games::tr::tr2013::NxSettingsImpl *>(settings)->vtable;
                 if (!vtable->set_int(settings, nullptr, "VOLanguage", 0, language)) {
                     logger::get()->warn(
                         "TR2013 VoiceLanguageHook: failed to save voice language {}",

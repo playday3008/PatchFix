@@ -15,16 +15,13 @@
 #include "core/mem/hook.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/ac/rogue/structs.hpp"
+
 namespace hooks {
     namespace {
         using Tag = games::ac::rogue::FullModeListHook;
 
-        // Renderer fields the original list builder works on.
-        constexpr std::uintptr_t k_output      = 0x18;
-        constexpr std::uintptr_t k_format      = 0x150;
-        constexpr std::uintptr_t k_mode_vector = 0x1A8;
-        constexpr std::uintptr_t k_mode_cap    = 0x1B0;
-        constexpr std::uintptr_t k_mode_count  = 0x1B2;
+        using games::ac::rogue::Renderer;
 
         constexpr std::uint32_t k_capacity_mask = 0x3FFF;
 
@@ -57,15 +54,15 @@ namespace hooks {
         // within 1 Hz of 60, so a 165 Hz panel loses every native-refresh entry and
         // the saved mode no longer resolves to an index. Fill the list with every
         // mode the output reports instead, in the order the lookup expects.
-        void rebuild(std::uintptr_t renderer) {
-            *reinterpret_cast<std::uint16_t *>(renderer + k_mode_count) = 0;
+        void rebuild(Renderer &renderer) {
+            renderer.mode_count = 0;
 
-            auto *output = *reinterpret_cast<IDXGIOutput **>(renderer + k_output);
+            auto *output = renderer.output;
             if (output == nullptr) {
                 return;
             }
 
-            const auto format = *reinterpret_cast<DXGI_FORMAT *>(renderer + k_format);
+            const auto format = renderer.format;
 
             UINT available = 0;
             if (FAILED(output->GetDisplayModeList(format,
@@ -108,23 +105,24 @@ namespace hooks {
                 return refresh_hz(a) < refresh_hz(b);
             });
 
-            const auto capacity = *reinterpret_cast<std::uint32_t *>(renderer + k_mode_cap) &
-                                  k_capacity_mask;
+            const auto capacity = renderer.mode_capacity & k_capacity_mask;
             if (modes.size() > capacity) {
-                g_reserve(reinterpret_cast<void *>(renderer + k_mode_vector),
+                g_reserve(static_cast<void *>(&renderer.modes),
                           static_cast<std::uint32_t>(modes.size()),
                           *g_allocator_slot);
             }
 
-            const auto dst = mem::read<std::uintptr_t>(renderer + k_mode_vector);
-            if (dst == 0) {
+            if (renderer.modes == nullptr) {
                 logger::get()->error("FullModeList: mode list allocation failed");
                 return;
             }
 
-            std::ranges::copy(modes, mem::span_at<DXGI_MODE_DESC>(dst, modes.size()).begin());
-            *reinterpret_cast<std::uint16_t *>(renderer + k_mode_count) =
-                static_cast<std::uint16_t>(modes.size());
+            std::ranges::copy(
+                modes,
+                mem::span_at<DXGI_MODE_DESC>(reinterpret_cast<std::uintptr_t>(renderer.modes),
+                                             modes.size())
+                    .begin());
+            renderer.mode_count = static_cast<std::uint16_t>(modes.size());
 
             logger::get()->info("FullModeList: published {} modes ({}x{} @{}Hz first, {}x{} @{}Hz "
                                 "last)",
@@ -141,7 +139,7 @@ namespace hooks {
             [[maybe_unused]] static constexpr std::string_view name = "FullModeList";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                rebuild(regs.rcx);
+                rebuild(*reinterpret_cast<Renderer *>(regs.rcx));
 
                 // The mid hook stub resumes with `mov rsp, trampoline_rsp; ret`, so
                 // pointing it at the entry rsp returns to the caller and pops the

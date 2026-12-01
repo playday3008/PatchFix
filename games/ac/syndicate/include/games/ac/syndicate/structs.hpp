@@ -60,8 +60,12 @@ namespace games::ac::syndicate {
         std::array<std::byte, 0x798> _pad000;
         std::uint32_t                active_device_index; ///< +0x798, index into `slot_array`
         const DeviceSlot            *slot_array;          ///< +0x79C
-        std::uint16_t                slot_capacity;       ///< +0x7A4, capacity in the low 14 bits
-        std::uint16_t                slot_count;          ///< +0x7A6
+        /// +0x7A4. Only the low 14 bits are the capacity; the game reads this as a dword with
+        /// the count above it and masks with 0x3FFF. Bits 14 and 15 are flags: the array reserve
+        /// (`sub_1422BD330`) frees the old buffer only when bit 15 is clear. Bit 14 is
+        /// unidentified.
+        std::uint16_t slot_capacity;
+        std::uint16_t slot_count; ///< +0x7A6
         // NOLINTEND(misc-non-private-member-variables-in-classes)
 
         /// Slot of the active device, or null when the index is past the slot count. The game's

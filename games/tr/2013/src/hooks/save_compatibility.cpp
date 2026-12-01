@@ -17,6 +17,7 @@
 #include "core/mem/write.hpp"
 
 #include "games/tr/2013/registry.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace hooks {
     namespace {
@@ -41,9 +42,6 @@ namespace hooks {
         // slot info is read from memory the inflate never wrote. It is filled from
         // the start of the game state instead.
 
-        // Offsets into the cloud request, the thread parameter in edi.
-        constexpr std::uintptr_t k_state_size_offset     = 0x4C;
-        constexpr std::uintptr_t k_slot_info_size_offset = 0x50;
         // Inflated size, a local of the cloud thread at [ebp-0x0C].
         constexpr std::uintptr_t k_inflated_size_offset = 0x0C;
 
@@ -57,9 +55,11 @@ namespace hooks {
                 if (regs.eax != 0 || !games::tr::tr2013::registry().enabled<Tag>()) {
                     return;
                 }
-                const auto state_size = mem::read<std::uint32_t>(regs.edi + k_state_size_offset);
-                const auto slot_info_size =
-                    mem::read<std::uint32_t>(regs.edi + k_slot_info_size_offset);
+                // The cloud thread's parameter, in edi.
+                const auto &request =
+                    *reinterpret_cast<const games::tr::tr2013::CloudSaveRequest *>(regs.edi);
+                const auto state_size     = request.state_size;
+                const auto slot_info_size = request.slot_info_size;
                 const auto inflated_size =
                     mem::read<std::uint32_t>(regs.ebp - k_inflated_size_offset);
                 if (slot_info_size == 0 || inflated_size != state_size) {
