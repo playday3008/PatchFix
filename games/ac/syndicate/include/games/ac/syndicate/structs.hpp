@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include <array>
+#include <span>
 
 #include <guiddef.h>
 
@@ -49,33 +50,39 @@ namespace games::ac::syndicate {
     static_assert(0x236 == offsetof(DeviceSlot, bindings_count));
     static_assert(0x238 == sizeof(DeviceSlot));
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
-    /// Input device manager, which holds the device slot ring buffer. Reached through
+#pragma pack(push, 1)
+    /// Input device manager, which holds the device slot array. Reached through
     /// `InputSystemState::device_manager` (`sub_14234F870` tick fn). Not fully defined: 0x7C0+
-    /// bytes with a misaligned pointer at +0x79C.
+    /// bytes. Packed, since `slot_array` at +0x79C is not 8-byte aligned. The slot array is the
+    /// engine's growable array, appended to by `register_device_slot` (`sub_1423219B0`).
     struct DeviceManager {
-        // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        // The manager is only partly mapped, so its fields are read by offset.
-        /// Index of the active device in `slot_array()`, read from +0x798.
-        [[nodiscard]] auto active_device_index() const -> std::uint32_t {
-            return *reinterpret_cast<const std::uint32_t *>(reinterpret_cast<const char *>(this) +
-                                                            0x798);
-        }
+        // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
+        std::array<std::byte, 0x798> _pad000;
+        std::uint32_t                active_device_index; ///< +0x798, index into `slot_array`
+        const DeviceSlot            *slot_array;          ///< +0x79C
+        std::uint16_t                slot_capacity;       ///< +0x7A4, capacity in the low 14 bits
+        std::uint16_t                slot_count;          ///< +0x7A6
+        // NOLINTEND(misc-non-private-member-variables-in-classes)
 
-        /// The device slot array, read from the unaligned pointer at +0x79C.
-        [[nodiscard]] auto slot_array() const -> const DeviceSlot * {
-            return *reinterpret_cast<const DeviceSlot *const *>(
-                reinterpret_cast<const char *>(this) + 0x79C);
-        }
-
-        /// Slot of the active device. Neither the pointer nor the index is checked.
-        [[nodiscard]] auto active_slot() const -> const DeviceSlot & {
-            return slot_array()[active_device_index()];
-        }
-        // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    };
+        /// Slot of the active device, or null when the index is past the slot count. The game's
+        /// own getter (`sub_142331CA0`) skips this check; its bounds-checked siblings
+        /// (`sub_14232EE20`) compare against `slot_count` the same way.
+        [[nodiscard]] auto active_slot() const -> const DeviceSlot * {
+            if (active_device_index >= slot_count) {
+                return nullptr;
+            }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
+            const std::span slots(slot_array, slot_count);
 #pragma clang diagnostic pop
+            return &slots.subspan(active_device_index).front();
+        }
+    };
+#pragma pack(pop)
+    static_assert(0x798 == offsetof(DeviceManager, active_device_index));
+    static_assert(0x79C == offsetof(DeviceManager, slot_array));
+    static_assert(0x7A4 == offsetof(DeviceManager, slot_capacity));
+    static_assert(0x7A6 == offsetof(DeviceManager, slot_count));
 
     /// Intermediate object between `InputContext` and `DeviceManager`.
     struct InputSystemState {
