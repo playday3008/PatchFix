@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 #include <filesystem>
 #include <string_view>
@@ -14,6 +13,7 @@
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/write.hpp"
 #include "core/win32/module.hpp"
 
 #include "games/tr/2013/registry.hpp"
@@ -180,14 +180,8 @@ namespace hooks {
             g_game_dir = win32::module::path(nullptr).parent_path();
             if (addrs.vo_japanese_dir_flag) {
                 // The pattern lands on the flag's absolute address in a cmp.
-                std::uintptr_t flag = 0;
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-                std::memcpy(&flag,
-                            reinterpret_cast<const void *>(addrs.vo_japanese_dir_flag.value()),
-                            sizeof(flag));
-#pragma clang diagnostic pop
-                g_japanese_dir = reinterpret_cast<const std::uint8_t *>(flag);
+                const auto flag = mem::read<std::uintptr_t>(addrs.vo_japanese_dir_flag.value());
+                g_japanese_dir  = reinterpret_cast<const std::uint8_t *>(flag);
             }
             auto list_addr   = addrs.vo_menu_list_check.value();
             auto list_result = mem::hook::make<HideStubLanguages>(list_addr);

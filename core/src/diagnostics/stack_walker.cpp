@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 #include <algorithm>
 #include <array>
@@ -285,11 +284,7 @@ namespace diagnostics {
         if (buf.empty()) {
             return buf;
         }
-        CONTEXT local_ctx {};
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-        std::memcpy(&local_ctx, ctx, sizeof(CONTEXT));
-#pragma clang diagnostic pop
+        CONTEXT local_ctx = *ctx;
 
         std::size_t count = 0;
         walk(local_ctx, buf, count);

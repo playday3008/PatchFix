@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 #include <algorithm>
 #include <array>
@@ -80,12 +79,8 @@ namespace hooks {
                              g_sleep_branch_addr,
                              g_flag_gate_addr);
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-        std::memcpy(g_original_flag_gate.data(),
-                    reinterpret_cast<const void *>(g_flag_gate_addr),
-                    k_flag_gate_len);
-#pragma clang diagnostic pop
+        g_original_flag_gate =
+            mem::read<std::array<std::uint8_t, k_flag_gate_len>>(g_flag_gate_addr);
 
         auto mulss_addr   = addrs.fps_frame_time.value();
         g_frame_time_addr = mem::insn::read_rel(mulss_addr + 4, 4);

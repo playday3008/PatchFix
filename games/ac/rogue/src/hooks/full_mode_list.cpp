@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 
 #include <algorithm>
 #include <string_view>
@@ -14,6 +13,7 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
+#include "core/mem/write.hpp"
 
 namespace hooks {
     namespace {
@@ -116,16 +116,13 @@ namespace hooks {
                           *g_allocator_slot);
             }
 
-            auto *dst = *reinterpret_cast<DXGI_MODE_DESC **>(renderer + k_mode_vector);
-            if (dst == nullptr) {
+            const auto dst = mem::read<std::uintptr_t>(renderer + k_mode_vector);
+            if (dst == 0) {
                 logger::get()->error("FullModeList: mode list allocation failed");
                 return;
             }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-            std::memcpy(dst, modes.data(), modes.size() * sizeof(DXGI_MODE_DESC));
-#pragma clang diagnostic pop
+            std::ranges::copy(modes, mem::span_at<DXGI_MODE_DESC>(dst, modes.size()).begin());
             *reinterpret_cast<std::uint16_t *>(renderer + k_mode_count) =
                 static_cast<std::uint16_t>(modes.size());
 

@@ -2,9 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
+#include <algorithm>
 #include <new>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -13,6 +14,7 @@
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/write.hpp"
 
 #include "games/tr/2013/registry.hpp"
 
@@ -45,15 +47,6 @@ namespace hooks {
         // Inflated size, a local of the cloud thread at [ebp-0x0C].
         constexpr std::uintptr_t k_inflated_size_offset = 0x0C;
 
-        auto read_u32(std::uintptr_t addr) -> std::uint32_t {
-            std::uint32_t value = 0;
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-            std::memcpy(&value, reinterpret_cast<const void *>(addr), sizeof(value));
-#pragma clang diagnostic pop
-            return value;
-        }
-
         // Runs right after the inflate call in the cloud thread's read path,
         // with its result in eax and the inflated buffer, sized for the game
         // state plus the slot info, in esi.
@@ -64,18 +57,18 @@ namespace hooks {
                 if (regs.eax != 0 || !games::tr::tr2013::registry().enabled<Tag>()) {
                     return;
                 }
-                const auto state_size     = read_u32(regs.edi + k_state_size_offset);
-                const auto slot_info_size = read_u32(regs.edi + k_slot_info_size_offset);
-                const auto inflated_size  = read_u32(regs.ebp - k_inflated_size_offset);
+                const auto state_size = mem::read<std::uint32_t>(regs.edi + k_state_size_offset);
+                const auto slot_info_size =
+                    mem::read<std::uint32_t>(regs.edi + k_slot_info_size_offset);
+                const auto inflated_size =
+                    mem::read<std::uint32_t>(regs.ebp - k_inflated_size_offset);
                 if (slot_info_size == 0 || inflated_size != state_size) {
                     return;
                 }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-                std::memcpy(reinterpret_cast<void *>(regs.esi + state_size),
-                            reinterpret_cast<const void *>(regs.esi),
-                            slot_info_size);
-#pragma clang diagnostic pop
+                // Backward so the copy stays correct even if the slot info were
+                // ever larger than the game state and the ranges overlapped.
+                const auto buffer = mem::span_at(regs.esi, state_size + slot_info_size);
+                std::ranges::copy_backward(buffer.first(slot_info_size), buffer.end());
                 logger::get()->info(
                     "TR2013 SaveCompatibilityHook: filled slot info of a save without it");
             }
@@ -115,7 +108,7 @@ namespace hooks {
                 if (regs.eax != k_z_buf_error || !games::tr::tr2013::registry().enabled<Tag>()) {
                     return;
                 }
-                auto       *dest      = reinterpret_cast<void *>(stack_arg(regs.esp, 0));
+                const auto  dest      = stack_arg(regs.esp, 0);
                 auto       *dest_len  = reinterpret_cast<std::uint32_t *>(stack_arg(regs.esp, 1));
                 const auto *src       = reinterpret_cast<const void *>(stack_arg(regs.esp, 2));
                 const auto  src_len   = static_cast<std::uint32_t>(stack_arg(regs.esp, 3));
@@ -141,10 +134,8 @@ namespace hooks {
                         scratch_len);
                     return;
                 }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-                std::memcpy(dest, scratch.data(), dest_size);
-#pragma clang diagnostic pop
+                std::ranges::copy(std::span {scratch}.first(dest_size),
+                                  mem::span_at(dest, dest_size).begin());
                 *dest_len = dest_size;
                 regs.eax  = 0;
                 logger::get()->info(

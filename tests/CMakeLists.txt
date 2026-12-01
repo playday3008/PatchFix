@@ -12,6 +12,7 @@ add_executable(PatchFix.Tests
     test_trampoline_pool.cpp
     test_unhandled_filter.cpp
     test_seh_guard.cpp
+    test_mem_read.cpp
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/crash_report.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/hook_context.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/minidump.cpp"

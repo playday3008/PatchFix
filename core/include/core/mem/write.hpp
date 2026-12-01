@@ -5,6 +5,7 @@
 
 #include <array>
 #include <bit>
+#include <span>
 #include <type_traits>
 
 namespace mem {
@@ -22,12 +23,22 @@ namespace mem {
         return write(addr, bytes.data(), bytes.size());
     }
 
-    /// Reads a `T` at `addr` by plain dereference, with no protection change and no fault
-    /// handling, so the memory must already be readable.
+    /// Reads a `T` at `addr`, which need not be aligned for `T`, with no protection change and no
+    /// fault handling, so the memory must already be readable.
     template<typename T>
         requires std::is_trivially_copyable_v<T>
     auto read(std::uintptr_t addr) -> T {
-        return *reinterpret_cast<const T *>(addr);
+        return std::bit_cast<T>(*reinterpret_cast<const std::array<std::byte, sizeof(T)> *>(addr));
+    }
+
+    /// Views `count` objects of type `T` at `addr`. Nothing checks the range: the caller vouches
+    /// that it is mapped and holds `count` objects, and that `addr` is aligned for `T`.
+    template<typename T = std::byte>
+    auto span_at(std::uintptr_t addr, std::size_t count) -> std::span<T> {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
+        return {reinterpret_cast<T *>(addr), count};
+#pragma clang diagnostic pop
     }
 
     /// Overwrites `count` bytes at `addr` with NOPs, through the same path as `write`. On ARM64
