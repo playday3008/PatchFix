@@ -1,26 +1,47 @@
 name: Setup LLVM
-description: Install LLVM toolchain for CI
+description: Install the LLVM toolchain and msvc-wine's dependencies from the runner's Ubuntu archive
 
 inputs:
   llvm-version:
     description: LLVM major version
     required: true
   extra-tools:
-    description: Additional tools for update-alternatives (space-separated)
+    description: Additional LLVM tools to install and select, such as clang-format (space-separated)
     required: false
     default: ''
 
 runs:
   using: composite
   steps:
+    - name: Get runner image
+      id: image
+      shell: bash
+      run: echo "version=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+    # The downloaded .debs, not the installed files: apt still installs, but
+    # fetches only what the cache lacks. A user-owned directory, since the
+    # cache action cannot restore into /var/cache/apt, and a separate one from
+    # the Wine cache so neither saves the other's packages.
+    - name: Restore LLVM package cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/apt-archives-llvm
+        key: apt-llvm-${{ inputs.llvm-version }}-${{ inputs.extra-tools }}-${{ steps.image.outputs.version }}
+        restore-keys: apt-llvm-${{ inputs.llvm-version }}-${{ inputs.extra-tools }}-
+
     - name: Install LLVM
       shell: bash
       run: |
-        sudo apt-get remove -y clang-format clang-tidy || true
-        wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
-        sudo bash /tmp/llvm.sh ${{ inputs.llvm-version }} all
-        sudo apt-get install -y ninja-build python3 msitools python3-simplejson python3-six
+        version=${{ inputs.llvm-version }}
+        packages="clang-$version lld-$version llvm-$version"
+        for tool in ${{ inputs.extra-tools }}; do packages="$packages $tool-$version"; done
+        sudo apt-get update
+        mkdir -p ~/apt-archives-llvm/partial
+        sudo apt-get install -y -o Dir::Cache::Archives="$HOME/apt-archives-llvm" \
+          $packages ninja-build python3 msitools python3-simplejson python3-six
+        # The image installs several LLVM versions and makes an older one the
+        # default, so select this one for every tool the build calls by name.
         for tool in clang clang++ lld-link llvm-ar llvm-ranlib llvm-rc llvm-mt ${{ inputs.extra-tools }}; do
-          sudo update-alternatives --install /usr/bin/$tool $tool \
-            /usr/bin/$tool-${{ inputs.llvm-version }} 1000
+          sudo update-alternatives --install /usr/bin/$tool $tool /usr/bin/$tool-$version 1000
         done
+        clang++ --version | head -1
