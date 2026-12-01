@@ -10,6 +10,7 @@
 #include <Windows.h>
 #include <winternl.h>
 
+#include "core/win32/module.hpp"
 #include "core/win32/unique_handle.hpp"
 
 namespace mem::protect {
@@ -33,11 +34,9 @@ namespace mem::protect {
 
         void ensure_nt_protect() {
             std::call_once(g_nt_init_flag, [] -> void {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wcast-function-type-strict"
-                pNtProtectVirtualMemory = reinterpret_cast<NtProtectVirtualMemory_t *>(
-                    GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtProtectVirtualMemory"));
-#pragma clang diagnostic pop
+                pNtProtectVirtualMemory =
+                    win32::module::proc<NtProtectVirtualMemory_t>(GetModuleHandleW(L"ntdll.dll"),
+                                                                  "NtProtectVirtualMemory");
                 // A real handle, not the GetCurrentProcess() pseudo-handle:
                 // VMProtect's NtProtectVirtualMemory hook only inspects calls
                 // whose handle compares equal to the pseudo-handle, and denies

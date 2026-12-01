@@ -7,6 +7,8 @@
 
 #include <safetyhook.hpp>
 
+#include "core/win32/module.hpp"
+
 namespace diagnostics::unhandled_filter {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
@@ -54,11 +56,9 @@ namespace diagnostics::unhandled_filter {
             return true;
         }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wcast-function-type-strict"
-        auto *target = reinterpret_cast<decltype(SetUnhandledExceptionFilter) *>(
-            GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetUnhandledExceptionFilter"));
-#pragma clang diagnostic pop
+        auto *target = win32::module::proc<decltype(SetUnhandledExceptionFilter)>(
+            GetModuleHandleW(L"kernel32.dll"),
+            "SetUnhandledExceptionFilter");
         if (target == nullptr) {
             return false;
         }

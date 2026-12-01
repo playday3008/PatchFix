@@ -20,6 +20,7 @@
 #include "core/logger.hpp"
 
 #include "core/mem/insn.hpp"
+#include "core/win32/module.hpp"
 #include "core/win32/pe.hpp"
 
 namespace vmp::integrity_bypass {
@@ -125,11 +126,8 @@ namespace vmp::integrity_bypass {
 
         NtCurrentTeb()->ProcessEnvironmentBlock->BeingDebugged = 0;
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wcast-function-type-strict"
-        auto *ct = reinterpret_cast<decltype(CreateThread) *>(
-            GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateThread"));
-#pragma clang diagnostic pop
+        auto *ct = win32::module::proc<decltype(CreateThread)>(GetModuleHandleW(L"kernel32.dll"),
+                                                               "CreateThread");
 
         if (ct == nullptr) {
             return false;

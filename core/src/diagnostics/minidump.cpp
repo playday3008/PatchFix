@@ -56,12 +56,8 @@ namespace diagnostics::minidump {
         if (h == nullptr) {
             return;
         }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wcast-function-type-strict"
-        g_write_dump.store(
-            reinterpret_cast<MiniDumpWriteDump_t *>(GetProcAddress(h, "MiniDumpWriteDump")),
-            std::memory_order_release);
-#pragma clang diagnostic pop
+        g_write_dump.store(win32::module::proc<MiniDumpWriteDump_t>(h, "MiniDumpWriteDump"),
+                           std::memory_order_release);
     }
 
     void write(EXCEPTION_POINTERS *ep) {

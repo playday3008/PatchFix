@@ -60,13 +60,9 @@ namespace diagnostics {
             if (h == nullptr) {
                 return d;
             }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wcast-function-type-strict"
-#define DBGHELP_RESOLVE(name) \
-    d.p##name = reinterpret_cast<decltype(name) *>(GetProcAddress(h, #name));
+#define DBGHELP_RESOLVE(name) d.p##name = win32::module::proc<decltype(name)>(h, #name);
             DBGHELP_EXPORTS(DBGHELP_RESOLVE)
 #undef DBGHELP_RESOLVE
-#pragma clang diagnostic pop
             if (d.pSymInitialize == nullptr || d.pSymGetOptions == nullptr ||
                 d.pSymSetOptions == nullptr ||
                 DuplicateHandle(GetCurrentProcess(),
