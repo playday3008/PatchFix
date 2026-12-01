@@ -10,8 +10,6 @@
 #include "core/diagnostics/hook_context.hpp"
 
 namespace diagnostics {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wlanguage-extension-token"
     auto guarded_install(bool (*fn)(const void *), const void *addrs, std::string_view hook_name)
         -> bool {
         hook_context::set_name(hook_name);
@@ -22,5 +20,4 @@ namespace diagnostics {
             return false;
         }
     }
-#pragma clang diagnostic pop
 } // namespace diagnostics

@@ -31,9 +31,6 @@ namespace diagnostics {
         { F::replay(regs) } -> std::same_as<void>;
     };
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wlanguage-extension-token"
-
     /// Runs `Functor` under SEH; this is what a mid hook actually calls. Once `fault_filter()` has
     /// handled a fault, every later call skips `Functor` for the rest of the session: a
     /// `ReplayingHookCallback` runs only its `replay`, which stands in for the erased instructions,
@@ -61,8 +58,6 @@ namespace diagnostics {
             }
         }
     }
-
-#pragma clang diagnostic pop
 
     /// Sets the thread's `hook_context` name to `hook_name`, then returns `fn(addrs)` under SEH. A
     /// fault that `fault_filter()` handles returns false.

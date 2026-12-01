@@ -28,8 +28,6 @@ namespace diagnostics::unhandled_filter {
     } // namespace
 #pragma clang diagnostic pop
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wlanguage-extension-token"
     auto WINAPI filter(EXCEPTION_POINTERS *ep) -> LONG {
         auto *report = g_report.load(std::memory_order_acquire);
         // A stack overflow leaves a few KB of stack, far less than the reporter
@@ -50,7 +48,6 @@ namespace diagnostics::unhandled_filter {
         auto *previous = g_previous.load(std::memory_order_acquire);
         return previous != nullptr ? previous(ep) : EXCEPTION_CONTINUE_SEARCH;
     }
-#pragma clang diagnostic pop
 
     auto install(Reporter report) -> bool {
         if (g_hook) {

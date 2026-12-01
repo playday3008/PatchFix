@@ -269,8 +269,6 @@ namespace diagnostics {
             }
         }
 
-#    pragma clang diagnostic push
-#    pragma clang diagnostic ignored "-Wlanguage-extension-token"
         void walk(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
             // A smashed stack makes RtlVirtualUnwind fault; keep the frames found so far.
             __try {
@@ -278,7 +276,6 @@ namespace diagnostics {
             } __except (EXCEPTION_EXECUTE_HANDLER) {
             }
         }
-#    pragma clang diagnostic pop
     } // namespace
 #else
 #    error Unsupported architecture
