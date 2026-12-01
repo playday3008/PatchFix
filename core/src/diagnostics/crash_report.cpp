@@ -214,18 +214,16 @@ namespace diagnostics {
                 return result;
             };
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
-            auto orig_span =
-                std::span<const std::uint8_t>(patch.original_bytes.data(), patch.original_size);
-            crash_log.critical("VEH: >>> Original: {}", format_hex(orig_span));
+            const auto original = std::span {patch.original_bytes}.first(
+                std::min<std::size_t>(patch.original_size, patch.original_bytes.size()));
+            crash_log.critical("VEH: >>> Original: {}", format_hex(original));
 
             // We are already handling a fault, and the patch site is a plausible
             // candidate for the page that caused it, so read it the way that fails
             // instead of faulting again inside the handler.
             std::array<std::uint8_t, 64> current {};
-            auto   copy_size = std::min<std::size_t>(patch.original_size, current.size());
-            SIZE_T read      = 0;
+            auto                         copy_size = std::min(original.size(), current.size());
+            SIZE_T                       read      = 0;
             if (ReadProcessMemory(GetCurrentProcess(),
                                   reinterpret_cast<const void *>(patch.base),
                                   current.data(),
@@ -235,8 +233,7 @@ namespace diagnostics {
                 return;
             }
             crash_log.critical("VEH: >>> Current:  {}",
-                               format_hex(std::span<const std::uint8_t>(current.data(), read)));
-#pragma clang diagnostic pop
+                               format_hex(std::span {current}.first(read)));
         }
 
         // Reporting allocates, takes the logger mutex and loads dbghelp. If the
