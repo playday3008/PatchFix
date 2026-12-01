@@ -30,6 +30,10 @@ set(CMAKE_CXX_FLAGS_INIT "-fstack-protector-strong")
 # would instantiate them again (about 20% more compile time).
 set(CMAKE_CXX_COMPILE_OPTIONS_INSTANTIATE_TEMPLATES_PCH -fpch-instantiate-templates)
 
+# Leave the PCH timestamp out so ccache can cache sources that use it, given
+# CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime.
+string(APPEND CMAKE_CXX_FLAGS_INIT " -Xclang -fno-pch-timestamp")
+
 if(CMAKE_HOST_WIN32)
     return()
 endif()
