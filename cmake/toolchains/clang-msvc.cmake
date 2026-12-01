@@ -93,7 +93,7 @@ string(JOIN " " CMAKE_RC_FLAGS_INIT
 # shell, which fails with a syntax error rather than anything mentioning wine.
 find_program(WINE_EXECUTABLE wine)
 if(WINE_EXECUTABLE)
-    set(CMAKE_CROSSCOMPILING_EMULATOR "${WINE_EXECUTABLE}")
+    set(CMAKE_CROSSCOMPILING_EMULATOR "${CMAKE_CURRENT_LIST_DIR}/../wine-run.sh;${WINE_EXECUTABLE}")
 else()
     message(WARNING "wine not found: the cross-compiled tests will build but cannot be run")
 endif()
