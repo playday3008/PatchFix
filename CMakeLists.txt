@@ -1,4 +1,10 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.29)
+
+# CMP0203 (CMake 4.2+) would define _WINDLL for the game DLLs but not for the
+# static core, breaking their reuse of core's precompiled header.
+if(POLICY CMP0203)
+    cmake_policy(SET CMP0203 OLD)
+endif()
 
 # spdlog's cmake_minimum_required(VERSION 3.10) is the binding constraint
 set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
@@ -9,16 +15,18 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Preset builds live in build/<arch>. Point build/compile_commands.json at the
 # most recently configured or built one so clangd follows whichever arch is in
-# use. CMake has no variable for it, but only Ninja and Makefile generators
-# write a compile database.
+# use, see cmake/compile-db-link.cmake. CMake has no variable for it, but only
+# Ninja and Makefile generators write a compile database.
 cmake_path(GET CMAKE_BINARY_DIR PARENT_PATH PATCHFIX_BUILD_ROOT)
 if(CMAKE_GENERATOR MATCHES "Ninja|Makefiles" AND PATCHFIX_BUILD_ROOT STREQUAL "${CMAKE_SOURCE_DIR}/build")
     cmake_path(GET CMAKE_BINARY_DIR FILENAME PATCHFIX_BUILD_ARCH_DIR)
-    set(PATCHFIX_COMPILE_DB_TARGET "${PATCHFIX_BUILD_ARCH_DIR}/compile_commands.json")
-    set(PATCHFIX_COMPILE_DB_LINK "${PATCHFIX_BUILD_ROOT}/compile_commands.json")
-    file(CREATE_LINK "${PATCHFIX_COMPILE_DB_TARGET}" "${PATCHFIX_COMPILE_DB_LINK}" SYMBOLIC)
+    set(COMPILE_DB_TARGET "${PATCHFIX_BUILD_ARCH_DIR}/compile_commands.json")
+    set(COMPILE_DB_LINK "${PATCHFIX_BUILD_ROOT}/compile_commands.json")
+    include(cmake/compile-db-link.cmake)
     add_custom_target(PatchFix.CompileDbLink ALL
-        COMMAND "${CMAKE_COMMAND}" -E create_symlink "${PATCHFIX_COMPILE_DB_TARGET}" "${PATCHFIX_COMPILE_DB_LINK}"
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCOMPILE_DB_TARGET=${COMPILE_DB_TARGET}" "-DCOMPILE_DB_LINK=${COMPILE_DB_LINK}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/compile-db-link.cmake"
         VERBATIM
     )
 endif()
@@ -41,20 +49,10 @@ include(cmake/PatchFix.cmake)
 
 option(PATCHFIX_WERROR "Treat warnings as errors" OFF)
 
-# clang-cl reads "-Wall" as "-Weverything", and only the frontend variant tells the two clang drivers apart.
-set(PATCHFIX_MSVC_FRONTEND $<OR:$<CXX_COMPILER_ID:MSVC>,$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>>)
-
 set(SHARED_COMPILE_OPTIONS
-    $<${PATCHFIX_MSVC_FRONTEND}:
-        /W4
-        /wd4201
-        $<$<BOOL:${PATCHFIX_WERROR}>:/WX>
-    >
-    $<$<AND:$<CXX_COMPILER_ID:Clang,AppleClang,GNU>,$<NOT:${PATCHFIX_MSVC_FRONTEND}>>:
-        -Wall -Wextra -Wpedantic
-        $<$<BOOL:${PATCHFIX_WERROR}>:-Werror>
-    >
-    $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wdocumentation>
+    -Wall -Wextra -Wpedantic
+    -Wdocumentation
+    $<$<BOOL:${PATCHFIX_WERROR}>:-Werror>
 )
 
 set(SHARED_COMPILE_DEFINITIONS
