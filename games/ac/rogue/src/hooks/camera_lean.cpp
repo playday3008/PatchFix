@@ -49,13 +49,13 @@ namespace hooks {
 #pragma clang diagnostic ignored "-Wglobal-constructors"
         mem::MidHook g_frame_hook;
         mem::MidHook g_weight_hook;
+#pragma clang diagnostic pop
 
         std::uintptr_t             g_camera_manager = 0;
         std::atomic<float>         g_reference_fps {30.0F};
         std::atomic<float>         g_frame_dt {0.0F};
         std::atomic<std::uint64_t> g_prev_ticks {0};
         std::int64_t               g_qpc_frequency = 0;
-#pragma clang diagnostic pop
 
         auto camera_fx() -> std::uintptr_t {
             const auto *manager = mem::read<const CameraManager *>(g_camera_manager);

@@ -23,10 +23,10 @@ namespace mem::protect {
 
         std::atomic<Method> g_method {Method::virtual_protect};
 
+        NtProtectVirtualMemory_t *pNtProtectVirtualMemory = nullptr;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        NtProtectVirtualMemory_t               *pNtProtectVirtualMemory = nullptr;
         win32::UniqueHandle<win32::NullInvalid> g_self_process;
 #pragma clang diagnostic pop
 

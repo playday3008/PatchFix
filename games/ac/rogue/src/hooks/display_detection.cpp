@@ -22,12 +22,12 @@ namespace hooks {
         using Data = games::game_data<games::ac::Rogue>;
         using Tag  = games::ac::rogue::DisplayDetectionHook;
 
+        std::atomic<float> g_cached_width {0.0F};
+        std::atomic<float> g_cached_height {0.0F};
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        std::atomic<float> g_cached_width {0.0F};
-        std::atomic<float> g_cached_height {0.0F};
-        mem::MidHook       g_display_hook;
+        mem::MidHook g_display_hook;
 #pragma clang diagnostic pop
 
         struct DisplayFlagHook {

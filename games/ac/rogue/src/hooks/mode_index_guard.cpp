@@ -25,9 +25,9 @@ namespace hooks {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        mem::MidHook          g_hook;
-        std::atomic<unsigned> g_reports {0};
+        mem::MidHook g_hook;
 #pragma clang diagnostic pop
+        std::atomic<unsigned> g_reports {0};
 
         // The getter indexes its mode array with no bounds check, so the -1 the
         // settings code stores when the saved mode is missing from the list reads

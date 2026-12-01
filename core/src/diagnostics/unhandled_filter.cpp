@@ -10,11 +10,12 @@
 #include "core/win32/module.hpp"
 
 namespace diagnostics::unhandled_filter {
+    namespace {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-    namespace {
-        safetyhook::InlineHook                    g_hook;
+        safetyhook::InlineHook g_hook;
+#pragma clang diagnostic pop
         std::atomic<LPTOP_LEVEL_EXCEPTION_FILTER> g_previous {nullptr};
         std::atomic<Reporter>                     g_report {nullptr};
 
@@ -28,7 +29,6 @@ namespace diagnostics::unhandled_filter {
             return g_previous.exchange(filter);
         }
     } // namespace
-#pragma clang diagnostic pop
 
     auto WINAPI filter(EXCEPTION_POINTERS *ep) -> LONG {
         auto *report = g_report.load(std::memory_order_acquire);

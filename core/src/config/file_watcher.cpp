@@ -23,13 +23,13 @@
 #include "core/win32/utf8.hpp"
 
 namespace config {
+    auto watcher() -> std::unique_ptr<FileWatcher> & {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
-    auto watcher() -> std::unique_ptr<FileWatcher> & {
         static std::unique_ptr<FileWatcher> instance;
+#pragma clang diagnostic pop
         return instance;
     }
-#pragma clang diagnostic pop
 
     FileWatcher::FileWatcher(const std::filesystem::path &file_path, Callback on_change)
         : m_dir_path(file_path.parent_path().empty() ? std::filesystem::path(".")
