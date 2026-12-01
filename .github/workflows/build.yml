@@ -132,11 +132,11 @@ jobs:
       - name: Build ${{ matrix.arch }} Release
         run: cmake --build --preset windows-${{ matrix.arch }}-release
 
-      - name: Run ${{ matrix.arch }} tests
-        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error
-
       - name: Build ${{ matrix.arch }} Debug
         run: cmake --build --preset windows-${{ matrix.arch }}-debug
+
+      - name: Run ${{ matrix.arch }} tests
+        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -226,9 +226,6 @@ jobs:
 
       - name: Build ${{ matrix.arch }} Debug
         run: cmake --build --preset wine-${{ matrix.arch }}-debug
-
-      - name: Build ${{ matrix.arch }} tests
-        run: cmake --build --preset wine-${{ matrix.arch }}-release --target PatchFix.Tests
 
       - name: Run ${{ matrix.arch }} tests
         run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error -j "$(nproc)" --timeout 120
