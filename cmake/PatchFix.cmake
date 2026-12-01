@@ -64,8 +64,6 @@ function(patchfix_add_game)
     add_library(${target} SHARED ${sources} "${version_rc}")
     target_link_libraries(${target} PRIVATE PatchFix.Core)
     target_precompile_headers(${target} REUSE_FROM PatchFix.Core)
-    # Visual Studio defines _WINDLL for DLL projects, which the static core's header lacks.
-    target_compile_options(${target} PRIVATE /U_WINDLL)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     set_target_properties(${target} PROPERTIES
         OUTPUT_NAME "${PATCHFIX_OUTPUT_NAME}"

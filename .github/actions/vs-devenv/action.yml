@@ -1,0 +1,54 @@
+name: VS developer environment
+description: Load the Visual Studio developer environment for an architecture into later steps, as a Developer PowerShell would
+
+inputs:
+  arch:
+    description: Target architecture, x64, x86 or arm64
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Load VS developer environment
+      shell: pwsh
+      run: |
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+        if (-not $vs) { throw 'Visual Studio not found' }
+        # vcvarsall takes <host>_<target> to cross-compile; the host decides
+        # which build of VS's LLVM runs here.
+        $hostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+        $hostVc, $hostLlvm = switch ($hostArch) {
+          'X64'   { 'x64', 'x64' }
+          'Arm64' { 'arm64', 'ARM64' }
+          default { throw "Unsupported host architecture '$hostArch'" }
+        }
+        $target = '${{ inputs.arch }}'
+        if ($target -notin 'x64', 'x86', 'arm64') { throw "Unknown arch '$target'" }
+        $arch = if ($target -eq $hostVc) { $target } else { "${hostVc}_$target" }
+        $before = @{}
+        Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+        $after = cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" $arch >nul && set"
+        if ($LASTEXITCODE -ne 0) { throw "vcvarsall.bat $arch failed" }
+        # The runner ships a standalone LLVM that comes before VS's on PATH and
+        # that MSVC's STL rejects (STL1000). A developer machine normally has
+        # none, so this is the one step the README does not ask for.
+        $llvm = "$vs\VC\Tools\Llvm\$hostLlvm\bin"
+        # Export only what vcvarsall added or changed. The heredoc form keeps a
+        # value containing a newline from breaking GITHUB_ENV.
+        $delim = "EOF_$([guid]::NewGuid().ToString('N'))"
+        $after | ForEach-Object {
+          if ($_ -notmatch '^([^=]+)=(.*)$') { return }
+          $name = $matches[1]; $value = $matches[2]
+          if ($name -eq 'Path') { $value = "$llvm;$value" }
+          if ($before[$name] -cne $value) { "$name<<$delim"; $value; $delim }
+        } | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+    - name: Check build tools
+      shell: pwsh
+      run: |
+        foreach ($tool in 'cmake', 'ninja', 'clang', 'clang++', 'llvm-ar', 'llvm-ranlib', 'llvm-rc', 'llvm-mt', 'lld-link') {
+          $found = Get-Command $tool -ErrorAction SilentlyContinue
+          if (-not $found) { throw "$tool not found on PATH" }
+          "{0,-12} {1}" -f $tool, $found.Source
+        }
+        clang++ --version

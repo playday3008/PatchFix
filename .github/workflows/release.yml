@@ -129,11 +129,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure Release
-        run: cmake --preset windows-${{ needs.validate.outputs.arch }}-release "-DPATCHFIX_VERSION_SUFFIX=${{ needs.validate.outputs.version_suffix }}"
+      - uses: ./.github/actions/vs-devenv
+        with:
+          arch: ${{ needs.validate.outputs.arch }}
+
+      - name: Configure
+        run: cmake --preset windows-${{ needs.validate.outputs.arch }} "-DPATCHFIX_VERSION_SUFFIX=${{ needs.validate.outputs.version_suffix }}"
 
       - name: Build Release
-        run: cmake --build --preset windows-${{ needs.validate.outputs.arch }}-release --config Release --target ${{ needs.validate.outputs.target }}
+        run: cmake --build --preset windows-${{ needs.validate.outputs.arch }}-release --target ${{ needs.validate.outputs.target }}
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

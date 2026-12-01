@@ -36,14 +36,6 @@ target_link_libraries(PatchFix.Core PUBLIC
 )
 target_compile_definitions(PatchFix.Core PUBLIC ${SHARED_COMPILE_DEFINITIONS})
 target_compile_options(PatchFix.Core PUBLIC ${SHARED_COMPILE_OPTIONS})
-target_compile_options(PatchFix.Core PUBLIC
-    $<$<CXX_COMPILER_ID:Clang>:/GS>
-    $<$<CXX_COMPILER_ID:MSVC>:/GS>
-)
-target_link_options(PatchFix.Core PUBLIC
-    $<$<CXX_COMPILER_ID:Clang>:/DYNAMICBASE /NXCOMPAT>
-    $<$<CXX_COMPILER_ID:MSVC>:/DYNAMICBASE /NXCOMPAT>
-)
 set_target_properties(PatchFix.Core PROPERTIES
     CXX_STANDARD 23
     CXX_STANDARD_REQUIRED ON

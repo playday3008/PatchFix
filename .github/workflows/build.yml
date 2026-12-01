@@ -88,7 +88,7 @@ jobs:
           for arch in x64 x86; do
             dir="build/$arch"
             PCH=$(ninja -C "$dir" -f build-Release.ninja -t targets all \
-                  | grep -oP '^\S+/Release/cmake_pch\.cxx\.pch(?=:)')
+                  | grep -oP '^\S+/Release/cmake_pch\.hxx\.pch(?=:)')
             test -n "$PCH"
             cmake --build --preset "wine-$arch-release" --target $PCH
           done
@@ -119,31 +119,24 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64, x86]
-    env:
-      # MSBuild reads these as properties: compile source files in parallel
-      # within a project, not only projects in parallel under /m.
-      UseMultiToolTask: 'true'
-      EnforceProcessCountAcrossBuilds: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Configure ${{ matrix.arch }} Release
-        run: cmake --preset windows-${{ matrix.arch }}-release
+      - uses: ./.github/actions/vs-devenv
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: Configure ${{ matrix.arch }}
+        run: cmake --preset windows-${{ matrix.arch }}
 
       - name: Build ${{ matrix.arch }} Release
-        run: cmake --build --preset windows-${{ matrix.arch }}-release --config Release --parallel
+        run: cmake --build --preset windows-${{ matrix.arch }}-release
 
-      - name: Build ${{ matrix.arch }} tests
-        run: cmake --build --preset windows-${{ matrix.arch }}-release --config Release --target PatchFix.Tests --parallel
+      - name: Build ${{ matrix.arch }} Debug
+        run: cmake --build --preset windows-${{ matrix.arch }}-debug
 
       - name: Run ${{ matrix.arch }} tests
         run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error
-
-      - name: Configure ${{ matrix.arch }} Debug
-        run: cmake --preset windows-${{ matrix.arch }}-debug
-
-      - name: Build ${{ matrix.arch }} Debug
-        run: cmake --build --preset windows-${{ matrix.arch }}-debug --config Debug --parallel
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -233,9 +226,6 @@ jobs:
 
       - name: Build ${{ matrix.arch }} Debug
         run: cmake --build --preset wine-${{ matrix.arch }}-debug
-
-      - name: Build ${{ matrix.arch }} tests
-        run: cmake --build --preset wine-${{ matrix.arch }}-release --target PatchFix.Tests
 
       - name: Run ${{ matrix.arch }} tests
         run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error -j "$(nproc)" --timeout 120

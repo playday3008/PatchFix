@@ -54,9 +54,9 @@ Replace `version` with the name of the DLL your ASI loader uses, without `.dll`.
 
 ### Prerequisites
 
-- CMake 3.28+
-- **Windows**: Visual Studio 2026 with ClangCL toolset and C++23 support
-- **Linux** (cross-compile): LLVM 22 (clang-cl, lld-link, llvm-lib, llvm-rc, llvm-mt), Ninja, [msvc-wine](https://github.com/mstorsjo/msvc-wine) installed to `~/.msvc`
+- CMake `3.29`+
+- **Windows**: Build Tools for Visual Studio 2026 (or Visual Studio 2026) with the `Desktop development with C++` workload and the `C++ Clang Compiler for Windows` component
+- **Linux** (cross-compile): LLVM `22` (`clang`, `clang++`, `lld-link`, `llvm-ar`, `llvm-ranlib`, `llvm-rc`, `llvm-mt`), `ninja`, [msvc-wine](https://github.com/mstorsjo/msvc-wine) installed to `~/.msvc`
 
 All dependencies are fetched automatically by CMake:
 
@@ -68,10 +68,18 @@ All dependencies are fetched automatically by CMake:
 
 ### Windows
 
-```sh
-cmake --preset windows-x64-release
+Build from a `Developer PowerShell for VS 2026`, which puts Visual Studio's `cmake`, `ninja` and `clang` on `PATH`; `clang` finds the MSVC toolset and Windows SDK for either architecture by itself:
+
+```powershell
+cmake --preset windows-x64
 cmake --build --preset windows-x64-release
 ```
+
+Use `windows-x86` / `windows-x86-release` for x86 games.
+
+For editing, use an editor with `clangd`, such as VS Code with the `clangd` and `CMake Tools` extensions: the repo's `.clangd` files point it at each architecture's `compile_commands.json`. Visual Studio's IntelliSense does not use `clangd`.
+
+MSVC's STL accepts only the `clang` version Visual Studio ships (`error STL1000: Unexpected compiler version`). A standalone LLVM install earlier on `PATH` shadows it; remove that from `PATH`, or put `VC\Tools\Llvm\x64\bin` ahead of it.
 
 ### Linux (cross-compile via msvc-wine)
 
@@ -80,7 +88,7 @@ cmake --preset wine-x64
 cmake --build --preset wine-x64-release
 ```
 
-Output: one `.asi` per game in `build/<arch>/bin/Release/` (`x64` or `x86`, per the game's `patchfix_add_game(ARCH ...)`); x86 games build with the `wine-x86` / `windows-x86-*` presets. To build a single game, pass its target, e.g. `cmake --build --preset wine-x64-release --target ac-rogue`.
+Output: one `.asi` per game in `build/<arch>/bin/Release/` (`x64` or `x86`, per the game's `patchfix_add_game(ARCH ...)`); x86 games build with the `wine-x86` / `windows-x86` presets. To build a single game, pass its target, e.g. `cmake --build --preset wine-x64-release --target ac-rogue`.
 
 ### Adding a game
 

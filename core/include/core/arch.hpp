@@ -11,9 +11,10 @@
 #    undef PATCHFIX_ARCH_X86
 #    undef PATCHFIX_ARCH_ARM64
 #else
-// Target architecture from compiler-defined macros only: MSVC and clang-cl set
-// _M_*, GCC and clang set __*__. The SDK's _X86_/_AMD64_ come from <Windows.h>
-// and are missing from any file that includes narrower SDK headers.
+// Target architecture from compiler-defined macros only: MSVC and clang
+// targeting the MSVC ABI set _M_*, GCC and clang set __*__. The SDK's
+// _X86_/_AMD64_ come from <Windows.h> and are missing from any file that
+// includes narrower SDK headers.
 #    if defined(_M_X64) || defined(__x86_64__)
 #        define PATCHFIX_ARCH_X64
 #    elif defined(_M_IX86) || defined(__i386__)
