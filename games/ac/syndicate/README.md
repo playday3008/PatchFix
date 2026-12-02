@@ -48,8 +48,8 @@ All settings are in `AC.Syndicate.PatchFix.ini`. Changes are picked up automatic
 
 | Key          | Default | Values | Description |
 |--------------|---------| ------ | ----------- |
-| `UnlockAll`  | `false` (shipped INI sets `true`) | `true`, `false` | Make all languages available regardless of purchase region. Requires language data files to be present. |
-| `IncludeLocTest` | `false` | `true`, `false` | Include the internal LocTest language in the unlock list. Only useful for development/testing. |
+| `UnlockAll`  | `false` | `true`, `false` | Make all languages available regardless of purchase region. Requires language data files to be present; see [Language Unlock](#language-unlock). Applies at the next launch. |
+| `IncludeLocTest` | `false` | `true`, `false` | Include the internal LocTest language in the unlock list. Only useful for development/testing. Applies at the next launch. |
 
 ### \[Hooks\]
 
@@ -128,7 +128,9 @@ Syndicate's frame limiter works differently from Rogue — it uses inline code r
 
 The mechanism mirrors Rogue's bitfield approach but with structural differences. Syndicate uses three separate bitfields (menu, subtitle, audio) instead of Rogue's shared UI/subtitle pair, and its language enum has 23 entries (adding Simplified Chinese, absent in Rogue).
 
-The patch overwrites the bitfields with the union of all languages that ship across any retail SKU: `0x007BFFFE` for menu and subtitles (21 languages) and `0x0068262E` for audio (10 languages). A mid-hook on the bitfield write instruction ensures the values persist through the engine's initialization sequence. An optional `IncludeLocTest` flag adds the internal test language to the unlock set.
+The game loads the bitfields at startup, before the patch installs; the patch then adds the union of all languages that ship across any retail SKU: `0x007BFFFE` for menu and subtitles (21 languages) and `0x0068262E` for audio (10 languages). An optional `IncludeLocTest` flag adds the internal test language to the unlock set.
+
+The list is not filtered by what is installed. An install's `localization.lang` already lists the languages whose data it ships, so every language the patch adds needs data copied from another SKU: without its text the menus go blank, and without its voice pack (`sounddata/PC/sounds_<code>*.pck`) or subtitles the game crashes as soon as the language is selected. Voice packs are Wwise packages that name their language in the header (`russian`, `english(us)`), and the game plays a pack only under the language it names, so a pack copied to another language's file name needs that name patched as well.
 
 Unlike Rogue, Syndicate does not require a Game ID fixup — DLC entitlements are handled through a different backend mechanism that doesn't derive the SKU from language bitfields.
 
