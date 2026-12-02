@@ -61,7 +61,10 @@ KeepEmptyLines:
 ReflowComments: Always
 
 # Includes
-SortIncludes: CaseSensitive
+SortIncludes:
+  Enabled: true
+  IgnoreCase: false
+  IgnoreExtension: false
 IncludeBlocks: Regroup
 IncludeCategories:
   # C standard library
@@ -76,9 +79,13 @@ IncludeCategories:
     Priority: 30
     SortPriority: 30
   # Other Windows / system headers
-  - Regex: '^<(winternl|DbgHelp|guiddef|timeapi|dxgi|excpt)\.h>'
+  - Regex: '^<(winternl|DbgHelp|guiddef|timeapi|excpt|windef)\.h>'
     Priority: 30
     SortPriority: 31
+  # Other Windows / DirectX
+  - Regex: '^<(dxgi|dinput|d3d11)\.h>'
+    Priority: 30
+    SortPriority: 32
   # Test frameworks
   - Regex: '^<catch2/'
     Priority: 35
