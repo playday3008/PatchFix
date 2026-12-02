@@ -42,6 +42,10 @@ namespace games::ac::rogue {
     /// for it. The viewport fit and the multi-monitor check read their size from it. Not fully
     /// mapped.
     struct DisplayManager {
+        /// Element of `_array030`. Nothing reads one, so its size and type are unknown; the
+        /// destructor runs no element destructors over them.
+        struct Entry030;
+
         const void                 *vtable;             ///< +0x000
         std::uint32_t               origin_x;           ///< +0x008
         std::uint32_t               origin_y;           ///< +0x00C
@@ -51,9 +55,13 @@ namespace games::ac::rogue {
         std::array<std::byte, 0x03> _pad019;
         /// +0x01C. Width of one monitor; 800 from the base ctor, width / 3 when the monitor query
         /// fails.
-        std::uint32_t               single_width;
-        SmallArray<View *>          views; ///< +0x020, added through vtable slot 1
-        std::array<std::byte, 0x18> _pad030;
+        std::uint32_t      single_width;
+        SmallArray<View *> views; ///< +0x020, added through vtable slot 1
+        /// +0x030. The base ctor (`sub_1405C2290`) leaves it empty and the dtor (`sub_1405CDDF0`)
+        /// frees its buffer if owned; no virtual of either vtable and no other found code touches
+        /// it.
+        SmallArray<Entry030>        _array030;
+        std::array<std::byte, 0x08> _pad040;
         /// +0x048. Counts added views whose +0xB0 byte is set.
         std::uint32_t                flagged_view_count;
         std::array<std::byte, 0x9B4> _pad04c;
@@ -69,6 +77,7 @@ namespace games::ac::rogue {
     static_assert(0x018 == offsetof(DisplayManager, multi_monitor_flag));
     static_assert(0x01C == offsetof(DisplayManager, single_width));
     static_assert(0x020 == offsetof(DisplayManager, views));
+    static_assert(0x030 == offsetof(DisplayManager, _array030));
     static_assert(0x048 == offsetof(DisplayManager, flagged_view_count));
     static_assert(0xA00 == offsetof(DisplayManager, hwnd));
     static_assert(0xA08 == offsetof(DisplayManager, renderer));
