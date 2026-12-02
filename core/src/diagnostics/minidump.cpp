@@ -70,13 +70,13 @@ namespace diagnostics::minidump {
         const auto        dump_path = build_dump_path();
         const std::string dump_name = win32::utf8::from_path(dump_path);
 
-        HANDLE hFile = CreateFileW(dump_path.c_str(),
-                                   GENERIC_WRITE,
-                                   0,
-                                   nullptr,
-                                   CREATE_ALWAYS,
-                                   FILE_ATTRIBUTE_NORMAL,
-                                   nullptr);
+        auto *const hFile = CreateFileW(dump_path.c_str(),
+                                        GENERIC_WRITE,
+                                        0,
+                                        nullptr,
+                                        CREATE_ALWAYS,
+                                        FILE_ATTRIBUTE_NORMAL,
+                                        nullptr);
         if (hFile == INVALID_HANDLE_VALUE) {
             logger::crash().warn("Minidump: failed to create {}", dump_name);
             return;

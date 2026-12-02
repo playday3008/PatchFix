@@ -54,6 +54,10 @@ Checks: >
 WarningsAsErrors: ''
 
 CheckOptions:
+  # Pointers whose pointee is never modified are declared `const T *`
+  misc-const-correctness.WarnPointersAsPointers: 'true'
+  # Pointers that are never reassigned are declared `T *const`
+  misc-const-correctness.WarnPointersAsValues: 'true'
   # Performance Checks
   performance-for-range-copy.WarnOnAllAutoCopies: 'true'
   performance-inefficient-string-concatenation.StrictMode: 'true'
