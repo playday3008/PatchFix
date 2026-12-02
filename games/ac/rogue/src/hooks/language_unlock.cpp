@@ -14,9 +14,12 @@
 
 #include "games/ac/rogue/language.hpp"
 #include "games/ac/rogue/registry.hpp"
+#include "games/ac/rogue/structs.hpp"
 
 namespace hooks {
     using games::ac::rogue::Language;
+    using games::ac::rogue::LanguageAvailability;
+    using games::ac::rogue::LocalizationManager;
     using games::ac::rogue::k_all_menu;
     using games::ac::rogue::k_all_audio;
 
@@ -32,17 +35,17 @@ namespace hooks {
             steam_asia = 0x67EU,
         };
 
-        std::uintptr_t  s_is_steam_addr    = 0;
-        std::uintptr_t  s_set_audio_lang   = 0;
-        std::uint32_t  *s_menu_bf_global   = nullptr;
-        std::uint32_t  *s_audio_bf_global  = nullptr;
-        std::uint32_t  *s_lang_idx_global  = nullptr;
-        std::uint32_t  *s_ui_lang_global   = nullptr;
-        Language        s_ui_language      = Language::None;
-        GameId          s_real_game_id     = GameId::uplay_ww;
-        std::uintptr_t *s_loc_mgr_ptr      = nullptr;
-        std::uintptr_t  s_reload_lang_fn   = 0;
-        Language        s_current_language = Language::None;
+        std::uintptr_t        s_is_steam_addr    = 0;
+        std::uintptr_t        s_set_audio_lang   = 0;
+        LanguageAvailability *s_ui_languages     = nullptr;
+        LanguageAvailability *s_audio_languages  = nullptr;
+        std::uint32_t        *s_lang_idx_global  = nullptr;
+        std::uint32_t        *s_ui_lang_global   = nullptr;
+        Language              s_ui_language      = Language::None;
+        GameId                s_real_game_id     = GameId::uplay_ww;
+        LocalizationManager **s_loc_mgr_ptr      = nullptr;
+        std::uintptr_t        s_reload_lang_fn   = 0;
+        Language              s_current_language = Language::None;
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
@@ -64,7 +67,7 @@ namespace hooks {
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 replay(regs);
 
-                auto orig = *s_menu_bf_global;
+                const auto orig = s_ui_languages->available;
 
                 const bool is_steam = mem::invoke<std::uint8_t()>(s_is_steam_addr) != 0;
 
@@ -77,8 +80,8 @@ namespace hooks {
                     s_real_game_id = is_steam ? GameId::steam_ww : GameId::uplay_ww;
                 }
 
-                *s_menu_bf_global  = k_all_menu;
-                *s_audio_bf_global = k_all_audio;
+                s_ui_languages->available    = k_all_menu;
+                s_audio_languages->available = k_all_audio;
 
                 if (s_ui_language != Language::None) {
                     if (s_lang_idx_global != nullptr) {
@@ -121,18 +124,18 @@ namespace hooks {
         }
 
         if (s_loc_mgr_ptr != nullptr && s_reload_lang_fn != 0) {
-            auto loc_mgr = *s_loc_mgr_ptr;
-            if (loc_mgr != 0) {
-                mem::invoke<void(std::uintptr_t, unsigned, int, int)>(s_reload_lang_fn,
-                                                                      loc_mgr,
-                                                                      0U,
-                                                                      static_cast<int>(idx),
-                                                                      0);
-                mem::invoke<void(std::uintptr_t, unsigned, int, int)>(s_reload_lang_fn,
-                                                                      loc_mgr,
-                                                                      2U,
-                                                                      static_cast<int>(idx),
-                                                                      0);
+            auto *loc_mgr = *s_loc_mgr_ptr;
+            if (loc_mgr != nullptr) {
+                mem::invoke<void(LocalizationManager *, unsigned, int, int)>(s_reload_lang_fn,
+                                                                             loc_mgr,
+                                                                             0U,
+                                                                             static_cast<int>(idx),
+                                                                             0);
+                mem::invoke<void(LocalizationManager *, unsigned, int, int)>(s_reload_lang_fn,
+                                                                             loc_mgr,
+                                                                             2U,
+                                                                             static_cast<int>(idx),
+                                                                             0);
                 logger::get()->info("LanguageUnlockHook: reloaded UI strings for language {}", idx);
             }
         }
@@ -185,7 +188,7 @@ namespace hooks {
             if (addrs.loc_init.has_value()) {
                 auto loc_init = addrs.loc_init.value();
                 s_loc_mgr_ptr =
-                    reinterpret_cast<std::uintptr_t *>(mem::insn::read_rel(loc_init + 0x0C));
+                    reinterpret_cast<LocalizationManager **>(mem::insn::read_rel(loc_init + 0x0C));
                 auto reload_opt = mem::insn::branch_target(loc_init + 0x20);
                 if (reload_opt) {
                     s_reload_lang_fn = *reload_opt;
@@ -228,20 +231,21 @@ namespace hooks {
         }
         s_set_audio_lang = *set_audio_opt;
 
-        s_menu_bf_global =
-            reinterpret_cast<std::uint32_t *>(mem::insn::read_rel(lang_bf_write + 2));
-        s_audio_bf_global =
-            reinterpret_cast<std::uint32_t *>(mem::insn::read_rel(lang_bf_write + 8));
+        // The first two stores write the `available` mask, at offset 0, of each global.
+        s_ui_languages =
+            reinterpret_cast<LanguageAvailability *>(mem::insn::read_rel(lang_bf_write + 2));
+        s_audio_languages =
+            reinterpret_cast<LanguageAvailability *>(mem::insn::read_rel(lang_bf_write + 8));
 
         // Pre-patch bitfields before game main calls GetLanguage/SetGameLanguage.
         // The lang file loader may overwrite these later — the callback re-patches.
-        *s_menu_bf_global  = k_all_menu;
-        *s_audio_bf_global = k_all_audio;
+        s_ui_languages->available    = k_all_menu;
+        s_audio_languages->available = k_all_audio;
 
         logger::get()->trace("LanguageUnlockHook: IsSteam=0x{:X}", s_is_steam_addr);
-        logger::get()->trace("LanguageUnlockHook: menu_bf=0x{:X} audio_bf=0x{:X}",
-                             reinterpret_cast<std::uintptr_t>(s_menu_bf_global),
-                             reinterpret_cast<std::uintptr_t>(s_audio_bf_global));
+        logger::get()->trace("LanguageUnlockHook: ui_languages=0x{:X} audio_languages=0x{:X}",
+                             reinterpret_cast<std::uintptr_t>(s_ui_languages),
+                             reinterpret_cast<std::uintptr_t>(s_audio_languages));
 
         if (auto h = mem::hook::make<LangBitfieldPatch>(lang_setup, lang_setup + 7)) {
             g_lang_bf_hook = std::move(*h);

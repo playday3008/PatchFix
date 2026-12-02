@@ -58,7 +58,7 @@ namespace hooks {
                     return;
                 }
                 const auto *display =
-                    reinterpret_cast<const games::ac::rogue::DisplaySettings *>(regs.rax);
+                    reinterpret_cast<const games::ac::rogue::DisplayManager *>(regs.rax);
                 const float w = display->width;
                 const float h = display->height;
                 if (w > 0.0F && h > 0.0F) {
@@ -90,7 +90,7 @@ namespace hooks {
                     return;
                 }
                 const auto *display =
-                    reinterpret_cast<const games::ac::rogue::DisplaySettings *>(regs.rax);
+                    reinterpret_cast<const games::ac::rogue::DisplayManager *>(regs.rax);
                 const float w = display->width;
                 const float h = display->height;
                 if (h > 0.0F) {

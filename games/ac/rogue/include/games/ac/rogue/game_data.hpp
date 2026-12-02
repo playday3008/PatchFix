@@ -40,7 +40,7 @@ namespace games {
         /// Hook sites resolved from `scan_entries` at startup.
         struct ResolvedAddresses {
             /// The `movss xmm0, [rip+disp32]` loading 9/16 ahead of `divss xmm0, xmm1` in the
-            /// viewport fit, with the `DisplaySettings` in `rax`; `ViewportFitting` loads the
+            /// viewport fit, with the `DisplayManager` in `rax`; `ViewportFitting` loads the
             /// inverse of the target aspect instead.
             std::optional<std::uintptr_t> viewport_ratio_load;
             /// The `mulss xmm4, [rip+disp32]` by 16/9 in the same viewport fit; `ViewportFitting`
@@ -54,10 +54,10 @@ namespace games {
             /// `scaling_branch_start`; the end of the replaced range.
             std::optional<std::uintptr_t> scaling_branch_end;
             /// The `comiss xmm1, xmm0; jae; mov edx, esi` in the display settings update that picks
-            /// the value stored to `DisplaySettings::multi_monitor_flag`; `DisplayDetection` sets
+            /// the value stored to `DisplayManager::multi_monitor_flag`; `DisplayDetection` sets
             /// `edx` from `MultiMonitor` instead.
             std::optional<std::uintptr_t> display_flag;
-            /// The `movss [rbx+40h], xmm6` that stores `CameraSettings::fov`; `FOVCorrection`
+            /// The `movss [rbx+40h], xmm6` that stores `View::fov`; `FOVCorrection`
             /// stores the corrected FOV instead.
             std::optional<std::uintptr_t> fov_store;
             /// The 16:9 fit at `movaps xmm2, xmm0; mulss xmm2, [rip+disp32]`, which rescales one
@@ -68,21 +68,21 @@ namespace games {
             /// and `[rsp+34h]`, the second halved by `mulss`; `ViewportScaling` scales both by one
             /// minus the active stretch.
             std::optional<std::uintptr_t> scaling_offsets;
-            /// The `mov byte [rcx+2C0h], 0` that clears `GameState::pause_flag`; `GameStateHook`
-            /// sets `is_in_game()` here.
+            /// The `mov byte [rcx+2C0h], 0` that clears `WhiteRoomManager::pause_flag`;
+            /// `GameStateHook` sets `is_in_game()` here.
             std::optional<std::uintptr_t> game_unpause;
-            /// The `mov byte [r8+2C0h], 1` that sets `GameState::pause_flag`; `GameStateHook`
-            /// clears `is_in_game()` here.
+            /// The `mov byte [r8+2C0h], 1` that sets `WhiteRoomManager::pause_flag`;
+            /// `GameStateHook` clears `is_in_game()` here.
             std::optional<std::uintptr_t> game_pause;
-            /// A second `mov byte [rdi+2C0h], 1` that sets `GameState::pause_flag`, handled like
-            /// `game_pause`.
+            /// A second `mov byte [rdi+2C0h], 1` that sets `WhiteRoomManager::pause_flag`, handled
+            /// like `game_pause`.
             std::optional<std::uintptr_t> game_pause2;
             /// Entry of the game ID getter, which calls the Steam check at +0x12; `LanguageUnlock`
             /// makes it return the ID of the SKU the original bitfields belong to.
             std::optional<std::uintptr_t> get_game_id;
             /// The three RIP-relative stores in `InitLanguageFromFile` that write `edi`, `ebx` and
-            /// `eax` to `LanguageBitfields::ui_available`, `audio_available` and `ui_default`; only
-            /// read for the addresses of the first two.
+            /// `eax` to the UI and audio `LanguageAvailability::available` and the UI `fallback`;
+            /// only read for the addresses of the first two.
             std::optional<std::uintptr_t> lang_bf_write;
             /// The `mov ecx, ebx; call` to the audio language setter after the bitfields are
             /// written, with the call to `GetLanguage` at +7; `LanguageUnlock` rewrites the
@@ -97,8 +97,8 @@ namespace games {
             /// The `mulss xmm0, [rip+disp32]` in `UpdateFrameTiming` whose operand is the frame
             /// deadline period in milliseconds; `FPSUnlock` rewrites the constant.
             std::optional<std::uintptr_t> fps_cap_mulss;
-            /// A function that loads `g_pGameState` and clears `GameState::cleanup_flag`; only read
-            /// for the address of that global.
+            /// A function that loads `g_pGameState` and clears `WhiteRoomManager::cleanup_flag`;
+            /// only read for the address of that global.
             std::optional<std::uintptr_t> game_state_global;
             /// Entry of the localization manager init, which stores its `this` in a global and
             /// passes it with the result of `GetLanguage` to the string reload call at +0x20; used
@@ -114,9 +114,9 @@ namespace games {
             /// reserve helper inside the mode list builder; only read for the allocator global and
             /// the helper's address.
             std::optional<std::uintptr_t> mode_list_reserve_site;
-            /// The `mov rax, [rip+disp32]` loading the camera manager global, followed by the load
+            /// The `mov rax, [rip+disp32]` loading the `CameraProxy` global, followed by the load
             /// of its `CameraFXInterface` at +0x38; only read for the address of that global.
-            std::optional<std::uintptr_t> camera_manager_load;
+            std::optional<std::uintptr_t> camera_proxy_load;
             /// The `mov rax, [rbx+8]` in the sequence track dispatcher, right after the call that
             /// returns the track's fade weight in `xmm0`; `CameraLean` scales that weight for
             /// additive tracks bound to `CameraFXInterface`.
@@ -161,7 +161,7 @@ namespace games {
             {.name="MODE_GET_BY_INDEX",   .field=&ResolvedAddresses::mode_get_by_index,      .offset=0x00,  .bytes="4C 8B 91 08 0A 00 00 6B D2 1C 66 0F EF C9 66 0F EF C0 49 8B 82 A8 01 00 00"},
             {.name="MODE_LIST_BUILD",     .field=&ResolvedAddresses::mode_list_build,        .offset=0x000, .bytes=k_mode_list_build_sig},
             {.name="MODE_LIST_RESERVE",   .field=&ResolvedAddresses::mode_list_reserve_site, .offset=0x304, .bytes=k_mode_list_build_sig},
-            {.name="CAMERA_MANAGER_LOAD", .field=&ResolvedAddresses::camera_manager_load,    .offset=0x00,  .bytes="48 8B 05 ? ? ? ? 49 8B F9 49 8B F0 48 8B 58 38"},
+            {.name="CAMERA_PROXY_LOAD",   .field=&ResolvedAddresses::camera_proxy_load,      .offset=0x00,  .bytes="48 8B 05 ? ? ? ? 49 8B F9 49 8B F0 48 8B 58 38"},
             {.name="TRACK_WEIGHT_SITE",   .field=&ResolvedAddresses::track_weight_site,      .offset=0x05,  .bytes="E8 ? ? ? ? 48 8B 43 08 8B 08 0F 28 D0 83 E1 07"},
             {.name="CAMERA_INTERPOLATE",  .field=&ResolvedAddresses::camera_interpolate,     .offset=0x00,  .bytes="44 0F 29 84 24 ? ? ? ? 44 0F 28 C0 E8"},
             {.name="MOUSE_STATE_UPDATE",  .field=&ResolvedAddresses::mouse_state_update,     .offset=0x01E, .bytes="4C 8D 87 80 21 02 00 48 8D 97 A8 23 02 00 48 8B CF E8 ? ? ? ? 48 8B CF E8 ? ? ? ? 48 8B 5C 24 40 0F 57 F6 48 85 F6"},

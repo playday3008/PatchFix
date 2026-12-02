@@ -23,14 +23,15 @@ namespace hooks {
         using Tag = games::ac::rogue::CameraLeanHook;
 
         // The sprint lean is a sequence track bound to the roll angle of the
-        // CameraFXInterface object the camera manager owns. The track uses the
+        // CameraFXInterface object the camera proxy owns. The track uses the
         // engine's additive blend, which adds curve * weight to the current value
         // once per frame with no delta time, so the lean climbs faster the more
         // frames are drawn: a gentle sway at 60 fps becomes a 30-40 degree roll at
         // 200. Scaling the weight by the measured frame time restores the rate the
         // curve was tuned for.
 
-        using games::ac::rogue::CameraManager;
+        using games::ac::rogue::CameraFXInterface;
+        using games::ac::rogue::CameraProxy;
         using games::ac::rogue::TrackBinding;
         using games::ac::rogue::TrackBindingEntry;
 
@@ -51,24 +52,24 @@ namespace hooks {
         mem::MidHook g_weight_hook;
 #pragma clang diagnostic pop
 
-        std::uintptr_t             g_camera_manager = 0;
+        std::uintptr_t             g_camera_proxy_slot = 0;
         std::atomic<float>         g_reference_fps {30.0F};
         std::atomic<float>         g_frame_dt {0.0F};
         std::atomic<std::uint64_t> g_prev_ticks {0};
         std::int64_t               g_qpc_frequency = 0;
 
-        auto camera_fx() -> std::uintptr_t {
-            const auto *manager = mem::read<const CameraManager *>(g_camera_manager);
-            return manager == nullptr ? 0 : manager->camera_fx;
+        auto camera_fx() -> const CameraFXInterface * {
+            const auto *proxy = mem::read<const CameraProxy *>(g_camera_proxy_slot);
+            return proxy == nullptr ? nullptr : proxy->camera_fx;
         }
 
-        auto binding_targets(const TrackBinding &binding, std::uintptr_t object) -> bool {
+        auto binding_targets(const TrackBinding &binding, const void *object) -> bool {
             if (binding.entries == nullptr) {
                 return false;
             }
             const auto entries = mem::span_at<const TrackBindingEntry>(
                 reinterpret_cast<std::uintptr_t>(binding.entries),
-                binding.count);
+                binding.entries_header.count);
             return std::ranges::contains(entries, object, &TrackBindingEntry::target);
         }
 
@@ -105,8 +106,8 @@ namespace hooks {
                     (*binding.descriptor & k_mode_mask) != k_mode_additive) {
                     return;
                 }
-                const auto fx = camera_fx();
-                if (fx == 0 || !binding_targets(binding, fx)) {
+                const auto *fx = camera_fx();
+                if (fx == nullptr || !binding_targets(binding, fx)) {
                     return;
                 }
                 const auto fps = g_reference_fps.load(std::memory_order_relaxed);
@@ -139,8 +140,8 @@ namespace hooks {
         g_qpc_frequency = freq.QuadPart;
 
         // mov rax, [rip+disp32] inside the function that applies the FX rotation.
-        g_camera_manager = mem::insn::read_rel(addrs.camera_manager_load.value() + 3);
-        logger::get()->trace("CameraLean: camera manager global at 0x{:X}", g_camera_manager);
+        g_camera_proxy_slot = mem::insn::read_rel(addrs.camera_proxy_load.value() + 3);
+        logger::get()->trace("CameraLean: camera proxy global at 0x{:X}", g_camera_proxy_slot);
 
         auto frame = mem::hook::make<SampleFrameTime>(addrs.camera_interpolate.value());
         if (!frame) {

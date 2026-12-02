@@ -57,12 +57,14 @@ namespace hooks::detail {
         return val;
     }
 
-    /// Case-insensitive equality via `std::tolower`; views of different lengths never match.
-    inline auto ascii_iequal(std::string_view a, std::string_view b) -> bool {
-        return std::ranges::equal(a, b, [](char x, char y) -> bool {
-            return std::tolower(static_cast<unsigned char>(x)) ==
-                   std::tolower(static_cast<unsigned char>(y));
-        });
+    /// `c` with `A`-`Z` folded to lower case; every other byte unchanged, whatever the locale.
+    constexpr auto ascii_lower(char c) -> char {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+
+    /// Equality ignoring ASCII case; views of different lengths never match.
+    constexpr auto ascii_iequal(std::string_view a, std::string_view b) -> bool {
+        return std::ranges::equal(a, b, {}, ascii_lower, ascii_lower);
     }
 
     /// Matches `s` against the names in `table` case-insensitively, then as an integer. Names must
