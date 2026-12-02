@@ -22,6 +22,14 @@ namespace games::ac::rogue {
     static_assert(0x08 == alignof(SmallArray<std::nullptr_t>));
     static_assert(0x10 == sizeof(SmallArray<std::nullptr_t>));
 
+    /// The engine's `BigArray` as Rogue lays it out: 16 bytes, 8-byte aligned.
+    template<typename T>
+    using BigArray = games::ac::BigArray<T, 8>;
+    static_assert(0x00 == offsetof(BigArray<std::nullptr_t>, data));
+    static_assert(0x08 == offsetof(BigArray<std::nullptr_t>, count));
+    static_assert(0x08 == alignof(BigArray<std::nullptr_t>));
+    static_assert(0x10 == sizeof(BigArray<std::nullptr_t>));
+
     /// Reflected string table owner (`LocalizationManager`, vtable 0x1423646D0), kept in the
     /// global `LOC_INIT` stores `this` to. Left opaque: only passed back to the game.
     struct LocalizationManager;

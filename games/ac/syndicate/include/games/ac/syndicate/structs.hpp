@@ -22,6 +22,14 @@ namespace games::ac::syndicate {
     static_assert(0x04 == alignof(SmallArray<std::nullptr_t>));
     static_assert(0x0C == sizeof(SmallArray<std::nullptr_t>));
 
+    /// The engine's `BigArray` as Syndicate lays it out: 16 bytes, 8-byte aligned.
+    template<typename T>
+    using BigArray = games::ac::BigArray<T, 8>;
+    static_assert(0x00 == offsetof(BigArray<std::nullptr_t>, data));
+    static_assert(0x08 == offsetof(BigArray<std::nullptr_t>, count));
+    static_assert(0x08 == alignof(BigArray<std::nullptr_t>));
+    static_assert(0x10 == sizeof(BigArray<std::nullptr_t>));
+
     /// Display mode entry passed to `ModeList_InsertSorted` (0x141C72310). Both producers, the
     /// DXGI path (`Display_ProcessDXGIOutput`) and the D3D9 path (`sub_141C6DCA0`), build it on the
     /// stack over vtable 0x144177DF8, which has no reflection getter, so the engine has no name for
