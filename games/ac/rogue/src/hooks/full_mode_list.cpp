@@ -27,8 +27,10 @@ namespace hooks {
         constexpr std::uint32_t k_min_width  = 800;
         constexpr std::uint32_t k_min_height = 600;
 
-        // char reserve(vector *self, uint32_t capacity, void *allocator)
-        using ReserveFn = char (*)(void *, std::uint32_t, void *);
+        // char reserve(array *self, uint32_t capacity, void *allocator)
+        using ReserveFn = char (*)(games::ac::rogue::SmallArray<DXGI_MODE_DESC> *,
+                                   std::uint32_t,
+                                   void *);
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
@@ -53,7 +55,7 @@ namespace hooks {
         // the saved mode no longer resolves to an index. Fill the list with every
         // mode the output reports instead, in the order the lookup expects.
         void rebuild(Renderer &renderer) {
-            renderer.modes_header.count = 0;
+            renderer.modes.count = 0;
 
             auto *output = renderer.output;
             if (output == nullptr) {
@@ -103,24 +105,24 @@ namespace hooks {
                 return refresh_hz(a) < refresh_hz(b);
             });
 
-            const auto capacity = renderer.modes_header.capacity;
+            const auto capacity = renderer.modes.capacity;
             if (modes.size() > capacity) {
-                g_reserve(static_cast<void *>(&renderer.modes),
+                g_reserve(&renderer.modes,
                           static_cast<std::uint32_t>(modes.size()),
                           *g_allocator_slot);
             }
 
-            if (renderer.modes == nullptr) {
+            if (renderer.modes.data == nullptr) {
                 logger::get()->error("FullModeList: mode list allocation failed");
                 return;
             }
 
             std::ranges::copy(
                 modes,
-                mem::span_at<DXGI_MODE_DESC>(reinterpret_cast<std::uintptr_t>(renderer.modes),
+                mem::span_at<DXGI_MODE_DESC>(reinterpret_cast<std::uintptr_t>(renderer.modes.data),
                                              modes.size())
                     .begin());
-            renderer.modes_header.count = static_cast<std::uint16_t>(modes.size());
+            renderer.modes.count = static_cast<std::uint16_t>(modes.size());
 
             logger::get()->info("FullModeList: published {} modes ({}x{} @{}Hz first, {}x{} @{}Hz "
                                 "last)",

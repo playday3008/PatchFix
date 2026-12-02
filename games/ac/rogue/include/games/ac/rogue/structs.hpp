@@ -9,29 +9,22 @@
 #include <d3d11.h>
 #include <dxgi.h>
 
+#include "games/ac/array.hpp"
+
 #include "games/ac/rogue/language.hpp"
 
 namespace games::ac::rogue {
+    /// The engine's `SmallArray` as Rogue lays it out: 16 bytes, 8-byte aligned.
+    template<typename T>
+    using SmallArray = games::ac::SmallArray<T, 8>;
+    static_assert(0x00 == offsetof(SmallArray<std::nullptr_t>, data));
+    static_assert(0x0A == offsetof(SmallArray<std::nullptr_t>, count));
+    static_assert(0x08 == alignof(SmallArray<std::nullptr_t>));
+    static_assert(0x10 == sizeof(SmallArray<std::nullptr_t>));
+
     /// Reflected string table owner (`LocalizationManager`, vtable 0x1423646D0), kept in the
     /// global `LOC_INIT` stores `this` to. Left opaque: only passed back to the game.
     struct LocalizationManager;
-
-    /// Engine growable array header that follows the data pointer: capacity and flags, then the
-    /// count. The game reads the whole header as a dword and masks the capacity with 0x3FFF (the
-    /// mode list at `sub_1406F0880` and the view list at `sub_1405C23B0`). The generic array
-    /// destructors (for example `sub_140006360`) test both flags. The 0x1C-stride reserve the mode
-    /// list uses (`sub_1417AB020`) clears both after it reallocates.
-    struct ArrayHeader {
-        std::uint16_t capacity : 14; ///< +0x00, bits 0-13
-        /// +0x00, bit 14. The destructors run the element destructors only when this is clear.
-        std::uint16_t no_destruct : 1;
-        /// +0x00, bit 15. The destructors and the reserve free the buffer only when this is
-        /// clear.
-        std::uint16_t no_free : 1;
-        std::uint16_t count; ///< +0x02
-    };
-    static_assert(0x02 == offsetof(ArrayHeader, count));
-    static_assert(0x04 == sizeof(ArrayHeader));
 
     struct View;
     struct Renderer;
@@ -51,9 +44,8 @@ namespace games::ac::rogue {
         /// +0x01C. Width of one monitor; 800 from the base ctor, width / 3 when the monitor query
         /// fails.
         std::uint32_t               single_width;
-        View                      **views;        ///< +0x020, added through vtable slot 1
-        ArrayHeader                 views_header; ///< +0x028
-        std::array<std::byte, 0x1C> _pad02c;
+        SmallArray<View *>          views; ///< +0x020, added through vtable slot 1
+        std::array<std::byte, 0x18> _pad030;
         /// +0x048. Counts added views whose +0xB0 byte is set.
         std::uint32_t                flagged_view_count;
         std::array<std::byte, 0x9B4> _pad04c;
@@ -69,7 +61,6 @@ namespace games::ac::rogue {
     static_assert(0x018 == offsetof(DisplayManager, multi_monitor_flag));
     static_assert(0x01C == offsetof(DisplayManager, single_width));
     static_assert(0x020 == offsetof(DisplayManager, views));
-    static_assert(0x028 == offsetof(DisplayManager, views_header));
     static_assert(0x048 == offsetof(DisplayManager, flagged_view_count));
     static_assert(0xA00 == offsetof(DisplayManager, hwnd));
     static_assert(0xA08 == offsetof(DisplayManager, renderer));
@@ -252,9 +243,7 @@ namespace games::ac::rogue {
         std::array<std::byte, 0x10> _pad188;
         std::uint8_t                fullscreen; ///< +0x198, passed to SetFullscreenState
         std::array<std::byte, 0x0F> _pad199;
-        DXGI_MODE_DESC             *modes;        ///< +0x1A8
-        ArrayHeader                 modes_header; ///< +0x1B0
-        std::array<std::byte, 0x04> _pad1b4;
+        SmallArray<DXGI_MODE_DESC>  modes; ///< +0x1A8
     };
     static_assert(0x010 == offsetof(Renderer, swap_chain));
     static_assert(0x018 == offsetof(Renderer, output));
@@ -266,7 +255,6 @@ namespace games::ac::rogue {
                                offsetof(DXGI_MODE_DESC, Format));
     static_assert(0x198 == offsetof(Renderer, fullscreen));
     static_assert(0x1A8 == offsetof(Renderer, modes));
-    static_assert(0x1B0 == offsetof(Renderer, modes_header));
     static_assert(0x1B8 == sizeof(Renderer));
 
     /// Entry of a sequence track binding's target array (`sub_140390A00`).
@@ -285,15 +273,13 @@ namespace games::ac::rogue {
         std::array<std::byte, 0x08> _pad000;
         const std::uint32_t        *descriptor; ///< +0x008, low three bits select the blend
         std::array<std::byte, 0xF8> _pad010;
-        const TrackBindingEntry    *entries; ///< +0x108
-        /// +0x110. Only `count` is seen read (as a word at +0x112); the capacity half is assumed
-        /// from the engine's array layout.
-        ArrayHeader                 entries_header;
-        std::array<std::byte, 0x0C> _pad114;
+        /// +0x108. Only the pointer and `count` (a word at +0x112) are seen read; the capacity
+        /// half is assumed from the engine's array layout.
+        SmallArray<const TrackBindingEntry> entries;
+        std::array<std::byte, 0x08>         _pad118;
     };
     static_assert(0x008 == offsetof(TrackBinding, descriptor));
     static_assert(0x108 == offsetof(TrackBinding, entries));
-    static_assert(0x110 == offsetof(TrackBinding, entries_header));
     static_assert(0x120 == sizeof(TrackBinding));
 
     /// Camera effect state, reflected as `CameraFXInterface` (record 0x142D8F1D0, vtable
