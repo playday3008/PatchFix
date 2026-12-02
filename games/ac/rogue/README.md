@@ -111,7 +111,7 @@ uint32_t audio_languages;      // bit N set = language N available for audio
 
 A worldwide Steam copy might have bits set for English, French, Spanish, German, Italian, etc. — but not Russian, Korean, or ChineseTrad. A Russian retail copy will have Russian set but not others.
 
-Not all 22 enum values correspond to actual localization data. Eight languages (Hungarian, Czech, Danish, Norwegian, Swedish, Portuguese, Finnish, LocTest) are defined in the engine but never shipped with any retail SKU. The patch hooks the language setup routine and overwrites the bitfields with the union of all languages that actually exist across any SKU: `0x00343B7E` for menu/subtitles (14 languages) and `0x0004112E` for audio (7 languages — English, French, Spanish, German, Italian, Russian, Brazilian Portuguese). An optional `UILanguage` setting forces a specific default by writing directly to the game's global language index.
+Not all 22 enum values correspond to actual localization data. Eight languages (Hungarian, Czech, Danish, Norwegian, Swedish, Portuguese, Finnish, LocTest) are defined in the engine but never shipped with any retail SKU. The game loads the bitfields at startup, before the patch installs; the patch then adds the union of all languages that actually exist across any SKU: `0x00343B7E` for menu/subtitles (14 languages) and `0x0004112E` for audio (7 languages: English, French, Spanish, German, Italian, Russian, Brazilian Portuguese). The option menus read the bitfields live, so the extra languages show up and a saved choice among them persists. An optional `UILanguage` setting picks the UI language, which the game has no menu for: the patch adds it to the menu bitfield, sets the UI and install language globals, and reloads the UI strings. Changed at runtime, text already on screen switches on the next load.
 
 ### Game ID Detection
 
@@ -130,7 +130,7 @@ uint16_t get_game_id(void) {
 
 Ubisoft's backend uses this ID to validate DLC entitlements. If the patch unlocked all language bits without fixing the game ID, a worldwide copy would see Russian in its bitfield, report as the RU SKU, and the backend would reject the user's DLC keys.
 
-The patch solves this by snapshotting the original bitfields before overwriting them, running the region detection on the unmodified values to determine the true SKU, and replacing `GetGameId` with a stub that always returns the pre-computed correct ID.
+The patch widens the bitfields only once the game has already called `GetGameId` and stored the result, so the region it reports comes from the unmodified values.
 
 ### Viewport and FOV
 

@@ -77,20 +77,20 @@ namespace games {
             /// A second `mov byte [rdi+2C0h], 1` that sets `WhiteRoomManager::pause_flag`, handled
             /// like `game_pause`.
             std::optional<std::uintptr_t> game_pause2;
-            /// Entry of the game ID getter, which calls the Steam check at +0x12; `LanguageUnlock`
-            /// makes it return the ID of the SKU the original bitfields belong to.
-            std::optional<std::uintptr_t> get_game_id;
-            /// The three RIP-relative stores in `InitLanguageFromFile` that write `edi`, `ebx` and
-            /// `eax` to the UI and audio `LanguageAvailability::available` and the UI `fallback`;
-            /// only read for the addresses of the first two.
-            std::optional<std::uintptr_t> lang_bf_write;
-            /// The `mov ecx, ebx; call` to the audio language setter after the bitfields are
-            /// written, with the call to `GetLanguage` at +7; `LanguageUnlock` rewrites the
-            /// bitfields here.
-            std::optional<std::uintptr_t> lang_setup;
-            /// Entry of a function that loads `g_languageIndex` and compares it with 23; only read
-            /// for the address of that global.
-            std::optional<std::uintptr_t> get_language;
+            /// The `call GetLanguage` in `mov ecx, ebx; call SetAudioLanguage; call GetLanguage`
+            /// near the end of `InitLanguageFromFile`; only read for the address of
+            /// `g_uiLanguage`.
+            std::optional<std::uintptr_t> get_ui_language_call;
+            /// The displacement of the `mov [rip+disp32], edi` in `InitLanguageFromFile` that
+            /// stores the menu `LanguageAvailability::available`, which the UI and subtitle
+            /// languages share; only read for that global.
+            std::optional<std::uintptr_t> menu_languages;
+            /// The displacement of the `mov [rip+disp32], ebx` that stores the audio one; only read
+            /// for that global.
+            std::optional<std::uintptr_t> audio_languages;
+            /// The displacement of the `mov eax, [rip+disp32]` in `GetLanguageIndex` that loads
+            /// `g_languageIndex`, the install language; only read for that global.
+            std::optional<std::uintptr_t> language_index;
             /// A thunk that loads the `FrameTiming` global into `rcx` and jumps to
             /// `UpdateFrameTiming`; only read for the address of that global.
             std::optional<std::uintptr_t> fps_timing_ptr;
@@ -100,10 +100,12 @@ namespace games {
             /// A function that loads `g_pGameState` and clears `WhiteRoomManager::cleanup_flag`;
             /// only read for the address of that global.
             std::optional<std::uintptr_t> game_state_global;
-            /// Entry of the localization manager init, which stores its `this` in a global and
-            /// passes it with the result of `GetLanguage` to the string reload call at +0x20; used
-            /// to reload UI strings at runtime.
-            std::optional<std::uintptr_t> loc_init;
+            /// The displacement of the `mov [rip+disp32], rcx` in `LocalizationManager::Init` that
+            /// stores `this`; only read for that global.
+            std::optional<std::uintptr_t> loc_manager;
+            /// The `call` in `LocalizationManager::Init` that loads the strings of one `LocSlot`;
+            /// `LanguageUnlock` calls it to switch the UI language at runtime.
+            std::optional<std::uintptr_t> loc_reload_call;
             /// Entry of the display mode getter, which indexes the 28-byte mode entries with no
             /// bounds check; `ModeIndexGuard` clamps the index.
             std::optional<std::uintptr_t> mode_get_by_index;
@@ -137,6 +139,14 @@ namespace games {
             "48 89 4C 24 08 55 56 57 41 54 48 8D 6C 24 ? 48 81 EC 88 00 00 00 48 8B F1 45 33 "
             "E4 4C 8D 45 ? 66 44 89 A1 B2 01 00 00";
 
+        /// The file path's `movzx eax, [rsp+..]` and stores of the UI and audio masks.
+        static constexpr std::string_view k_language_file_stores_sig =
+            "0F B6 44 24 ? 89 3D ? ? ? ? 89 1D ? ? ? ? 89 05";
+        /// `LocalizationManager::Init` up to and including its first string reload call.
+        static constexpr std::string_view k_loc_init_sig =
+            "40 53 48 83 EC ? 48 8B D9 48 89 0D ? ? ? ? E8 ? ? ? ? 45 33 C9 33 D2 48 8B CB 44 8B "
+            "C0 E8 ? ? ? ?";
+
         // clang-format off
         static constexpr auto scan_entries = std::to_array<ScanEntry<ResolvedAddresses>>({
             {.name="VIEWPORT_RATIO_LOAD", .field=&ResolvedAddresses::viewport_ratio_load,    .offset=0x05,  .bytes="0F 28 E8 EB ? F3 0F 10 05 ? ? ? ? F3 0F 5E C1 F3 0F 59 C4"},
@@ -150,14 +160,15 @@ namespace games {
             {.name="GAME_UNPAUSE",        .field=&ResolvedAddresses::game_unpause,           .offset=0x00,  .bytes="C6 81 C0 02 00 00 00 48 8B 91 90 02 00 00 48 8B D9"},
             {.name="GAME_PAUSE",          .field=&ResolvedAddresses::game_pause,             .offset=0x11,  .bytes="48 C1 E1 20 48 C1 F9 3F 48 23 08 48 39 4A 18 75 08 41 C6 80 C0 02 00 00 01"},
             {.name="GAME_PAUSE2",         .field=&ResolvedAddresses::game_pause2,            .offset=0x06,  .bytes="48 39 46 18 75 ? C6 87 C0 02 00 00 01 48 8B 74 24"},
-            {.name="GET_GAME_ID",         .field=&ResolvedAddresses::get_game_id,            .offset=0x00,  .bytes="48 83 EC 28 B9 ? ? ? ? E8 ? ? ? ? 84 C0 74 ? E8 ? ? ? ? 33 C9 84 C0 0F 95 C1 8D 81 ? ? ? ?"},
-            {.name="LANG_BF_WRITE",       .field=&ResolvedAddresses::lang_bf_write,          .offset=0x05,  .bytes="0F B6 44 24 ? 89 3D ? ? ? ? 89 1D ? ? ? ? 89 05"},
-            {.name="LANG_SETUP",          .field=&ResolvedAddresses::lang_setup,             .offset=0x00,  .bytes="8B CB E8 ? ? ? ? E8 ? ? ? ? 8B C8 E8 ? ? ? ?"},
-            {.name="GET_LANGUAGE",        .field=&ResolvedAddresses::get_language,           .offset=0x00,  .bytes="48 83 EC 28 8B 05 ? ? ? ? 83 F8 17 7C"},
+            {.name="GET_UI_LANGUAGE",     .field=&ResolvedAddresses::get_ui_language_call,   .offset=0x07,  .bytes="8B CB E8 ? ? ? ? E8 ? ? ? ? 8B C8 E8 ? ? ? ?"},
+            {.name="MENU_LANGUAGES",      .field=&ResolvedAddresses::menu_languages,         .offset=0x07,  .bytes=k_language_file_stores_sig},
+            {.name="AUDIO_LANGUAGES",     .field=&ResolvedAddresses::audio_languages,        .offset=0x0D,  .bytes=k_language_file_stores_sig},
+            {.name="LANGUAGE_INDEX",      .field=&ResolvedAddresses::language_index,         .offset=0x06,  .bytes="48 83 EC 28 8B 05 ? ? ? ? 83 F8 17 7C"},
             {.name="FPS_TIMING_PTR",      .field=&ResolvedAddresses::fps_timing_ptr,         .offset=0x0C,  .bytes="C3 CC CC CC CC CC CC CC CC CC CC CC 48 8B 0D ? ? ? ? E9"},
             {.name="FPS_CAP_MULSS",       .field=&ResolvedAddresses::fps_cap_mulss,          .offset=0x15,  .bytes="48 8B 05 ? ? ? ? F3 48 0F 2A C0 48 85 C0 79 04 F3 0F 58 C1 F3 0F 59 05 ? ? ? ? 33 D2 0F 2F C7"},
             {.name="GAME_STATE_GLOBAL",   .field=&ResolvedAddresses::game_state_global,      .offset=0x00,  .bytes="48 8B 05 ? ? ? ? C6 80 C8 02 00 00 00 C3"},
-            {.name="LOC_INIT",            .field=&ResolvedAddresses::loc_init,               .offset=0x00,  .bytes="40 53 48 83 EC ? 48 8B D9 48 89 0D"},
+            {.name="LOC_MANAGER",         .field=&ResolvedAddresses::loc_manager,            .offset=0x0C,  .bytes=k_loc_init_sig},
+            {.name="LOC_RELOAD",          .field=&ResolvedAddresses::loc_reload_call,        .offset=0x20,  .bytes=k_loc_init_sig},
             {.name="MODE_GET_BY_INDEX",   .field=&ResolvedAddresses::mode_get_by_index,      .offset=0x00,  .bytes="4C 8B 91 08 0A 00 00 6B D2 1C 66 0F EF C9 66 0F EF C0 49 8B 82 A8 01 00 00"},
             {.name="MODE_LIST_BUILD",     .field=&ResolvedAddresses::mode_list_build,        .offset=0x000, .bytes=k_mode_list_build_sig},
             {.name="MODE_LIST_RESERVE",   .field=&ResolvedAddresses::mode_list_reserve_site, .offset=0x304, .bytes=k_mode_list_build_sig},
