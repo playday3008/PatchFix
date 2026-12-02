@@ -15,7 +15,7 @@
 #include "games/ac/syndicate/registry.hpp"
 
 namespace hooks {
-    using games::ac::syndicate::bf;
+    using games::ac::syndicate::LanguageMask;
     using games::ac::syndicate::k_all_audio;
     using games::ac::syndicate::k_all_menu;
     using games::ac::syndicate::k_all_subtitle;
@@ -25,7 +25,7 @@ namespace hooks {
         using Tag = games::ac::syndicate::LanguageUnlockHook;
 
         constexpr std::uintptr_t k_bf_write_fallback_offset = 0x121;
-        constexpr bf             k_loctest_bit = util::bitfield::bit(Language::LocTest);
+        constexpr LanguageMask   k_loctest_bit = util::bitfield::bit(Language::LocTest);
 
         // The hook erases the three RIP-relative stores at the site and replays
         // them in the callback: a RIP-relative instruction pins the trampoline
@@ -39,9 +39,9 @@ namespace hooks {
         // Third replayed store (`mov [rip+disp32], eax`), next to the menu bitfield.
         std::uint32_t *s_eax_store_global = nullptr;
 
-        bf s_eff_menu     = 0;
-        bf s_eff_subtitle = 0;
-        bf s_eff_audio    = 0;
+        LanguageMask s_eff_menu     = 0;
+        LanguageMask s_eff_subtitle = 0;
+        LanguageMask s_eff_audio    = 0;
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
@@ -83,10 +83,10 @@ namespace hooks {
             return true;
         }
 
-        const bf loctest = include_loctest ? k_loctest_bit : 0;
-        s_eff_menu       = k_all_menu | loctest;
-        s_eff_subtitle   = k_all_subtitle | loctest;
-        s_eff_audio      = k_all_audio | loctest;
+        const LanguageMask loctest = include_loctest ? k_loctest_bit : 0;
+        s_eff_menu                 = k_all_menu | loctest;
+        s_eff_subtitle             = k_all_subtitle | loctest;
+        s_eff_audio                = k_all_audio | loctest;
 
         if (include_loctest) {
             logger::get()->info("Syndicate LanguageUnlockHook: LocTest language included");

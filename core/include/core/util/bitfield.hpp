@@ -35,10 +35,10 @@ namespace util::bitfield {
         return static_cast<mask_t<E>>(1) << std::to_underlying(l);
     }
 
-    /// Whether the bit for `l` is set in `bf`.
+    /// Whether the bit for `l` is set in `mask`.
     template<counted_enum E>
-    constexpr auto has(mask_t<E> bf, E l) -> bool {
-        return (bf & bit(l)) != 0;
+    constexpr auto has(mask_t<E> mask, E l) -> bool {
+        return (mask & bit(l)) != 0;
     }
 
     /// Mask with the bits for the half-open range [`begin`, `end`) set; compile-time only.
