@@ -29,7 +29,7 @@ All settings are in `AC.Syndicate.PatchFix.ini`. Changes are picked up automatic
 
 | Key          | Default       | Values                  | Description |
 |--------------|---------------|-------------------------| ----------- |
-| `PromptType` | `PlayStation` | `Xbox`, `PlayStation`   | Force controller button prompt type. Useful when Steam Input remapping causes wrong prompts. |
+| `PromptType` | `PlayStation` | `Xbox` (`XInput`), `PlayStation` (`DualShock4`), `KeyboardMouse`, `DirectInput`, `DirectInputPad`, `DualShock3` | Force controller button prompt type. Useful when Steam Input remapping causes wrong prompts. `KeyboardMouse` shows keyboard prompts and makes the game treat the controller as keyboard and mouse; `DualShock4` shows PlayStation prompts; every other type shows Xbox prompts. |
 | `DisableCameraSmoothing` | `true` | `true`, `false` | Disable the camera smoothing applied to look input, so the camera follows the mouse directly instead of lerping toward it. |
 
 ### \[Display\]
@@ -80,9 +80,9 @@ The patch hooks the PID comparison and extends it to accept both `0x05C4` and `0
 
 ### Controller Prompt Override
 
-The engine determines button prompt style through `get_active_device_type`, which walks the input context chain (`InputContext` → `InputSystemState` → `DeviceManager` → active `DeviceSlot`) and returns a device type code: 0 for keyboard, 2 for Xbox, 5 for DS4/PlayStation. A downstream `== 5` check decides whether to show PlayStation or Xbox prompts.
+The engine determines button prompt style through `get_active_device_type`, which walks the input context chain (`InputContext` → `InputSystemState` → `DeviceManager` → active `DeviceSlot`) and returns a device type code: 0 for keyboard, 1 for a generic DirectInput device, 2 for XInput, 3 for a known DirectInput pad, 4 for a DualShock 3 and 5 for a DualShock 4. The prompt code shows keyboard prompts for 0, PlayStation prompts for 5 and Xbox prompts for anything else. Most other callers only test for 0, to tell keyboard from controller.
 
-The patch hooks `get_active_device_type` at its entry point. When a controller is active and the hook is enabled, it replaces the return value with the configured prompt type (2 for Xbox, 5 for PlayStation) and skips the rest of the function. This is hot-reloadable and respects the per-hook toggle.
+The patch hooks `get_active_device_type` at its entry point. When a controller is active and the hook is enabled, it replaces the return value with the configured device type and skips the rest of the function. This is hot-reloadable and respects the per-hook toggle.
 
 ### Camera Smoothing
 

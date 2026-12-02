@@ -59,7 +59,7 @@ namespace games::ac::syndicate {
         /// from the device's classification at its +0x790 (`sub_14232B370`): 1 to 5 is a known
         /// pad, 0xA a DualShock 3, 0xB a DualShock 4. The slot stores it as a dword, hence the
         /// base type.
-        // NOLINTNEXTLINE(performance-enum-size)
+        // NOLINTNEXTLINE(performance-enum-size,readability-enum-initial-value)
         enum class Type : std::uint32_t {
             KeyboardMouse  = 0,
             DirectInput    = 1, ///< DirectInput device of any other classification.
@@ -68,6 +68,7 @@ namespace games::ac::syndicate {
             DualShock3     = 4, ///< VID 0x054C, PID 0x0268.
             /// VID 0x054C, PID 0x05C4; with `DS4v2Fix` also the v2 revision, PID 0x09CC.
             DualShock4 = 5,
+            _count,
         };
 
         Pad                     *device;     ///< +0x000

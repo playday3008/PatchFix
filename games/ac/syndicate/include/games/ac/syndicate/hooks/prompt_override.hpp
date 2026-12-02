@@ -24,23 +24,26 @@ namespace games::ac::syndicate {
 } // namespace games::ac::syndicate
 
 namespace hooks {
-    /// The `PromptType` setting: the device type whose button prompts to force. Accepts `Xbox`
-    /// (`XInput`) and `PlayStation` (`DualShock4`) in any case, or the integers 2 and 5. Anything
-    /// else yields `DualShock4`.
+    /// The `PromptType` setting: the device type to report for the active controller. Accepts
+    /// each `DeviceSlot::Type` name, `Xbox` for `XInput` and `PlayStation` for `DualShock4`, in
+    /// any case, or the integers 0 to 5. Anything else yields `DualShock4`.
     template<>
     struct default_parser<games::ac::syndicate::DeviceSlot::Type> {
         [[maybe_unused]] static auto operator()(const std::string &s)
             -> games::ac::syndicate::DeviceSlot::Type {
-            using Type            = games::ac::syndicate::DeviceSlot::Type;
-            constexpr auto table  = std::to_array<std::pair<std::string_view, Type>>({
+            using Type           = games::ac::syndicate::DeviceSlot::Type;
+            constexpr auto table = std::to_array<std::pair<std::string_view, Type>>({
+                {"KeyboardMouse", Type::KeyboardMouse},
+                {"DirectInput", Type::DirectInput},
+                {"XInput", Type::XInput},
+                {"DirectInputPad", Type::DirectInputPad},
+                {"DualShock3", Type::DualShock3},
+                {"DualShock4", Type::DualShock4},
+                // Backwards compatibility for the old names, which are not in the enum.
                 {"Xbox", Type::XInput},
                 {"PlayStation", Type::DualShock4},
             });
-            auto           result = detail::parse_enum(s, table, Type::DualShock4);
-            if (result != Type::XInput && result != Type::DualShock4) {
-                return Type::DualShock4;
-            }
-            return result;
+            return detail::parse_enum(s, table, Type::DualShock4);
         }
     };
 
