@@ -33,6 +33,7 @@ namespace hooks {
         std::uint32_t        *s_language_index = nullptr; ///< `g_languageIndex`
         LocalizationManager **s_loc_manager    = nullptr; ///< Optional.
         std::uintptr_t        s_reload_slot    = 0;       ///< Optional.
+        std::uintptr_t        s_save_language  = 0;       ///< Optional.
 
         /// Written by `install`, which finishes before the INI watcher starts.
         bool     s_applied = false;
@@ -43,9 +44,9 @@ namespace hooks {
             return reinterpret_cast<T *>(mem::insn::read_rel(disp_addr));
         }
 
-        /// Switches the UI language. With `reload`, also reloads the UI strings; text already on
-        /// screen changes on the next load.
-        void set_ui_language(Language lang, bool reload) {
+        /// Switches the UI language, saves it as the game's own, and reloads the UI strings if
+        /// they are loaded. Text already on screen changes on the next load.
+        void set_ui_language(Language lang) {
             const auto index = std::to_underlying(lang);
             // The game resets a UI language missing from the mask to the fallback.
             s_menu_languages->available |= util::bitfield::bit(lang);
@@ -54,8 +55,14 @@ namespace hooks {
             *s_ui_language    = index;
             s_current         = lang;
 
+            // The options screen saves the install language only when the player applies a
+            // change, so without this a later `None` would load whichever override it saw last.
+            if (s_save_language != 0) {
+                mem::invoke<void(std::uint32_t)>(s_save_language, index);
+            }
+
             auto *manager = s_loc_manager != nullptr ? *s_loc_manager : nullptr;
-            if (reload && manager != nullptr && s_reload_slot != 0) {
+            if (manager != nullptr && s_reload_slot != 0) {
                 for (const auto slot : {LocSlot::ui, LocSlot::ui_secondary}) {
                     mem::invoke<void(LocalizationManager *, LocSlot, std::uint32_t, bool)>(
                         s_reload_slot,
@@ -75,12 +82,11 @@ namespace hooks {
             return;
         }
         if (lang == Language::None) {
-            logger::get()->warn(
-                "LanguageUnlockHook: cannot revert to the default language at runtime, restart "
-                "required");
+            // The current language is saved already, so `None` keeps it.
+            s_current = lang;
             return;
         }
-        set_ui_language(lang, true);
+        set_ui_language(lang);
     }
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
@@ -107,6 +113,13 @@ namespace hooks {
             s_loc_manager = global_at<LocalizationManager *>(*addrs.loc_manager);
             s_reload_slot = mem::insn::branch_target(*addrs.loc_reload_call).value_or(0);
         }
+        if (addrs.save_language_call) {
+            s_save_language = mem::insn::branch_target(*addrs.save_language_call).value_or(0);
+        }
+        if (s_save_language == 0) {
+            logger::get()->info("LanguageUnlockHook: language save not found, UILanguage applies "
+                                "to this launch only");
+        }
         if (s_reload_slot == 0) {
             logger::get()->info(
                 "LanguageUnlockHook: string reload not found, runtime switching unavailable");
@@ -123,14 +136,23 @@ namespace hooks {
             return true;
         }
 
+        const auto stock = s_menu_languages->available;
         if (unlock_all) {
             s_menu_languages->available |= k_all_menu;
             audio_languages->available |= k_all_audio;
         }
-        // The game builds its strings from these globals later, so no reload is needed here,
-        // and none may run off the game thread while it is still loading.
         if (lang != Language::None) {
-            set_ui_language(lang, false);
+            set_ui_language(lang);
+        } else if (const auto saved = *s_language_index;
+                   saved != *s_ui_language && saved != 0 &&
+                   saved <= std::to_underlying(Language::LocTest) &&
+                   !util::bitfield::has(stock, static_cast<Language>(saved))) {
+            // The game read the saved language into `g_languageIndex` but reset `g_uiLanguage`
+            // to the fallback, as the stock mask lacked it. The widened mask has it now.
+            logger::get()->info("LanguageUnlockHook: restoring saved UI language {}", saved);
+            set_ui_language(static_cast<Language>(saved));
+            // Still `None` as configured, so other INI edits do not count as a switch.
+            s_current = Language::None;
         }
         s_applied = true;
 

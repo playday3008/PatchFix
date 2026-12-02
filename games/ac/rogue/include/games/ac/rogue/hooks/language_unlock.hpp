@@ -111,9 +111,10 @@ namespace hooks {
             &Addrs::audio_languages,
             &Addrs::language_index,
         };
-        static constexpr auto optional_patterns = std::array<PatternField, 2> {
+        static constexpr auto optional_patterns = std::array<PatternField, 3> {
             &Addrs::loc_manager,
             &Addrs::loc_reload_call,
+            &Addrs::save_language_call,
         };
 
         struct Config : config_base<Config> {

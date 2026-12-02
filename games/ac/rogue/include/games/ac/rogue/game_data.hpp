@@ -106,6 +106,9 @@ namespace games {
             /// The `call` in `LocalizationManager::Init` that loads the strings of one `LocSlot`;
             /// `LanguageUnlock` calls it to switch the UI language at runtime.
             std::optional<std::uintptr_t> loc_reload_call;
+            /// The `call` in the options apply handler that saves the install language to the
+            /// registry as `Language`; `LanguageUnlock` calls the callee to save `UILanguage`.
+            std::optional<std::uintptr_t> save_language_call;
             /// Entry of the display mode getter, which indexes the 28-byte mode entries with no
             /// bounds check; `ModeIndexGuard` clamps the index.
             std::optional<std::uintptr_t> mode_get_by_index;
@@ -169,6 +172,7 @@ namespace games {
             {.name="GAME_STATE_GLOBAL",   .field=&ResolvedAddresses::game_state_global,      .offset=0x00,  .bytes="48 8B 05 ? ? ? ? C6 80 C8 02 00 00 00 C3"},
             {.name="LOC_MANAGER",         .field=&ResolvedAddresses::loc_manager,            .offset=0x0C,  .bytes=k_loc_init_sig},
             {.name="LOC_RELOAD",          .field=&ResolvedAddresses::loc_reload_call,        .offset=0x20,  .bytes=k_loc_init_sig},
+            {.name="SAVE_LANGUAGE",       .field=&ResolvedAddresses::save_language_call,     .offset=0x06,  .bytes="8B CB 44 89 4F 14 E8 ? ? ? ?"},
             {.name="MODE_GET_BY_INDEX",   .field=&ResolvedAddresses::mode_get_by_index,      .offset=0x00,  .bytes="4C 8B 91 08 0A 00 00 6B D2 1C 66 0F EF C9 66 0F EF C0 49 8B 82 A8 01 00 00"},
             {.name="MODE_LIST_BUILD",     .field=&ResolvedAddresses::mode_list_build,        .offset=0x000, .bytes=k_mode_list_build_sig},
             {.name="MODE_LIST_RESERVE",   .field=&ResolvedAddresses::mode_list_reserve_site, .offset=0x304, .bytes=k_mode_list_build_sig},
