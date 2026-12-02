@@ -112,7 +112,7 @@ The patch hooks the insert function and checks each mode's reduced aspect ratio 
 
 At an ultrawide resolution the game renders a stretched 16:9 image in fullscreen and borderless, while windowed mode looks correct.
 
-The renderer holds three aspect-ratio blocks, one per display topology. The mode-change handler computes the correct ratio and writes it to the block at `+0x958`, but the viewport code reads the one at `+0x928` — which only the AMD Eyefinity and NVIDIA Surround paths ever write, and both are gated off on a single monitor. It therefore keeps the hardcoded 16:9 value it was initialized with, so the viewport computes `1.7777778 / 1.7777778 = 1.0`, concludes no correction is needed, and stretches a 16:9 projection across the wider buffer.
+The view surface (`DX11ViewSurface`) holds three aspect-ratio blocks, one per display topology. The mode-change handler computes the correct ratio and writes it to the block at `+0x958`, but the viewport code reads the one at `+0x928` — which only the AMD Eyefinity and NVIDIA Surround paths ever write, and both are gated off on a single monitor. It therefore keeps the hardcoded 16:9 value it was initialized with, so the viewport computes `1.7777778 / 1.7777778 = 1.0`, concludes no correction is needed, and stretches a 16:9 projection across the wider buffer.
 
 The patch hooks the tail of the recompute and mirrors the computed ratio, with its gate bytes, into the block the viewport actually reads; `AspectRatio` overrides the value instead. It runs before the Eyefinity and Surround paths, so a multi-monitor span still has the final say.
 

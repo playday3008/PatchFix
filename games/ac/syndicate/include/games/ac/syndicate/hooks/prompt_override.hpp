@@ -17,32 +17,28 @@
 #include "core/hooks/registry/parsers.hpp"
 
 #include "games/ac/syndicate/game_data.hpp"
+#include "games/ac/syndicate/structs.hpp"
 
 namespace games::ac::syndicate {
-    /// Button prompt set to force, as the device type code `get_active_device_type` returns.
-    enum class PromptType : std::uint8_t {
-        Xbox        = 2, ///< Device type of an Xbox controller.
-        PlayStation = 5, ///< Device type of a DualShock 4.
-    };
-
     struct PromptOverrideHook {};
 } // namespace games::ac::syndicate
 
 namespace hooks {
-    /// Accepts `Xbox` and `PlayStation` in any case, or the integers 2 and 5. Anything else yields
-    /// `PlayStation`.
+    /// The `PromptType` setting: the device type whose button prompts to force. Accepts `Xbox`
+    /// (`XInput`) and `PlayStation` (`DualShock4`) in any case, or the integers 2 and 5. Anything
+    /// else yields `DualShock4`.
     template<>
-    struct default_parser<games::ac::syndicate::PromptType> {
+    struct default_parser<games::ac::syndicate::DeviceSlot::Type> {
         [[maybe_unused]] static auto operator()(const std::string &s)
-            -> games::ac::syndicate::PromptType {
-            using PT              = games::ac::syndicate::PromptType;
-            constexpr auto table  = std::to_array<std::pair<std::string_view, PT>>({
-                {"Xbox", PT::Xbox},
-                {"PlayStation", PT::PlayStation},
+            -> games::ac::syndicate::DeviceSlot::Type {
+            using Type            = games::ac::syndicate::DeviceSlot::Type;
+            constexpr auto table  = std::to_array<std::pair<std::string_view, Type>>({
+                {"Xbox", Type::XInput},
+                {"PlayStation", Type::DualShock4},
             });
-            auto           result = detail::parse_enum(s, table, PT::PlayStation);
-            if (result != PT::Xbox && result != PT::PlayStation) {
-                return PT::PlayStation;
+            auto           result = detail::parse_enum(s, table, Type::DualShock4);
+            if (result != Type::XInput && result != Type::DualShock4) {
+                return Type::DualShock4;
             }
             return result;
         }
@@ -64,8 +60,8 @@ namespace hooks {
         static constexpr auto optional_patterns = std::array<PatternField, 0> {};
 
         struct Config : config_base<Config> {
-            ini_field<games::ac::syndicate::PromptType> type {
-                "Input", "PromptType", games::ac::syndicate::PromptType::PlayStation};
+            ini_field<games::ac::syndicate::DeviceSlot::Type> type {
+                "Input", "PromptType", games::ac::syndicate::DeviceSlot::Type::DualShock4};
 
             static constexpr std::size_t field_count = 1;
             static constexpr auto        field_ptrs  = std::tuple {&Config::type};

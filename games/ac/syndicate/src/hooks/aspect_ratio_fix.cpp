@@ -51,8 +51,8 @@ namespace hooks {
                     return;
                 }
 
-                auto *state = reinterpret_cast<games::ac::syndicate::RendererAspectState *>(
-                    regs.rbx + games::ac::syndicate::k_renderer_aspect_offset);
+                // The recompute's `this`.
+                auto *state = reinterpret_cast<games::ac::syndicate::DX11ViewSurface *>(regs.rbx);
 
                 float ratio = games::ac::syndicate::registry().config<Tag>().aspect_ratio.get();
                 if (ratio <= 0.0F) {

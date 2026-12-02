@@ -13,12 +13,14 @@
 
 #include "games/ac/syndicate/language.hpp"
 #include "games/ac/syndicate/registry.hpp"
+#include "games/ac/syndicate/structs.hpp"
 
 namespace hooks {
+    using games::ac::syndicate::LanguageAvailability;
     using games::ac::syndicate::LanguageMask;
-    using games::ac::syndicate::k_all_audio;
     using games::ac::syndicate::k_all_menu;
     using games::ac::syndicate::k_all_subtitle;
+    using games::ac::syndicate::k_all_audio;
     using games::ac::syndicate::Language;
 
     namespace {
@@ -33,10 +35,11 @@ namespace hooks {
         // the time hooks install.
         constexpr std::size_t k_replayed_stores_size = 18;
 
-        std::uint32_t *s_menu_bf_global     = nullptr;
-        std::uint32_t *s_subtitle_bf_global = nullptr;
-        std::uint32_t *s_audio_bf_global    = nullptr;
-        // Third replayed store (`mov [rip+disp32], eax`), next to the menu bitfield.
+        LanguageAvailability *s_menu_languages     = nullptr;
+        LanguageAvailability *s_subtitle_languages = nullptr;
+        LanguageAvailability *s_audio_languages    = nullptr;
+        // Target of the third replayed store (`mov [rip+disp32], eax`), the menu's `current`;
+        // resolved from the instruction itself so the replay writes exactly where it did.
         std::uint32_t *s_eax_store_global = nullptr;
 
         LanguageMask s_eff_menu     = 0;
@@ -60,12 +63,12 @@ namespace hooks {
                 replay(regs);
             }
 
-            /// Replays the erased `mov [menu_bf], edi`, `mov [audio_bf], ebx` and
+            /// Replays the erased `mov [menu.available], edi`, `mov [audio.available], ebx` and
             /// `mov [rip+disp32], eax`.
             [[maybe_unused]] static void replay(mem::Registers &regs) {
-                *s_menu_bf_global   = static_cast<std::uint32_t>(regs.rdi);
-                *s_audio_bf_global  = static_cast<std::uint32_t>(regs.rbx);
-                *s_eax_store_global = static_cast<std::uint32_t>(regs.rax);
+                s_menu_languages->available  = static_cast<LanguageMask>(regs.rdi);
+                s_audio_languages->available = static_cast<LanguageMask>(regs.rbx);
+                *s_eax_store_global          = static_cast<std::uint32_t>(regs.rax);
             }
         };
     } // namespace
@@ -99,24 +102,25 @@ namespace hooks {
                              lang_setup,
                              lang_bf_write);
 
-        s_menu_bf_global =
-            reinterpret_cast<std::uint32_t *>(mem::insn::read_rel(lang_bf_write + 2));
-        s_audio_bf_global =
-            reinterpret_cast<std::uint32_t *>(mem::insn::read_rel(lang_bf_write + 8));
+        // The `available` stores write offset 0 of each global.
+        s_menu_languages =
+            reinterpret_cast<LanguageAvailability *>(mem::insn::read_rel(lang_bf_write + 2));
+        s_audio_languages =
+            reinterpret_cast<LanguageAvailability *>(mem::insn::read_rel(lang_bf_write + 8));
+        s_subtitle_languages =
+            reinterpret_cast<LanguageAvailability *>(mem::insn::read_rel(lang_bf_write + 0x18));
         s_eax_store_global =
             reinterpret_cast<std::uint32_t *>(mem::insn::read_rel(lang_bf_write + 0x0E));
-        s_subtitle_bf_global =
-            reinterpret_cast<std::uint32_t *>(mem::insn::read_rel(lang_bf_write + 0x18));
 
-        logger::get()->trace(
-            "Syndicate LanguageUnlockHook: menu_bf=0x{:X} subtitle_bf=0x{:X} audio_bf=0x{:X}",
-            reinterpret_cast<std::uintptr_t>(s_menu_bf_global),
-            reinterpret_cast<std::uintptr_t>(s_subtitle_bf_global),
-            reinterpret_cast<std::uintptr_t>(s_audio_bf_global));
+        logger::get()->trace("Syndicate LanguageUnlockHook: menu_languages=0x{:X} "
+                             "subtitle_languages=0x{:X} audio_languages=0x{:X}",
+                             reinterpret_cast<std::uintptr_t>(s_menu_languages),
+                             reinterpret_cast<std::uintptr_t>(s_subtitle_languages),
+                             reinterpret_cast<std::uintptr_t>(s_audio_languages));
 
-        *s_menu_bf_global     = s_eff_menu;
-        *s_subtitle_bf_global = s_eff_subtitle;
-        *s_audio_bf_global    = s_eff_audio;
+        s_menu_languages->available     = s_eff_menu;
+        s_subtitle_languages->available = s_eff_subtitle;
+        s_audio_languages->available    = s_eff_audio;
 
         auto hook_result =
             mem::hook::make<LangBitfieldPatch>(lang_bf_write,

@@ -36,7 +36,8 @@ namespace hooks {
                 }
                 const auto *slot = ctx->state->device_manager->active_slot();
 
-                if (slot == nullptr || slot->device_type == 0) {
+                if (slot == nullptr ||
+                    slot->type == games::ac::syndicate::DeviceSlot::Type::KeyboardMouse) {
                     return;
                 }
 
