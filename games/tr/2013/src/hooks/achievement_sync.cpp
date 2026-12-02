@@ -37,12 +37,13 @@ namespace hooks {
         // achievement the store already has changes nothing; one that fails while
         // the store is offline is tried again on the next walk.
 
-        // grant(manager, entry); skips entries without a store achievement.
-        using GrantFn = void __thiscall(void *manager, const void *entry);
+        // grant(profile, entry); skips entries without a store achievement.
+        using GrantFn = void __thiscall(games::tr::tr2013::PlayerProfile          *profile,
+                                        const games::tr::tr2013::AchievementEntry *entry);
 
         using games::tr::tr2013::AchievementEntry;
         using games::tr::tr2013::AchievementTable;
-        using games::tr::tr2013::LocalPlayerProfileData;
+        using games::tr::tr2013::PlayerProfile;
 
         // The table-count function starts `push ebp; mov ebp, esp; mov eax,
         // [table]`; the address of the table pointer is the mov operand.
@@ -57,8 +58,8 @@ namespace hooks {
         mem::MidHook g_hook;
 #pragma clang diagnostic pop
 
-        // Runs right before the single-player walk is called, with the
-        // achievement manager in eax.
+        // Runs right before the single-player walk is called, with the player
+        // profile in eax.
         struct GrantMultiplayer {
             [[maybe_unused]] static constexpr std::string_view name = "AchievementSync";
 
@@ -66,8 +67,8 @@ namespace hooks {
                 if (!games::tr::tr2013::registry().enabled<Tag>()) {
                     return;
                 }
-                auto       *manager = reinterpret_cast<void *>(regs.eax);
-                const auto *profile = mem::read<const LocalPlayerProfileData *>(regs.eax);
+                auto       *player  = reinterpret_cast<PlayerProfile *>(regs.eax);
+                const auto *profile = player->data;
                 const auto *table   = mem::read<const AchievementTable *>(g_table_ptr);
                 if (profile == nullptr || table == nullptr || table->mp_entries == nullptr) {
                     return;
@@ -81,7 +82,7 @@ namespace hooks {
                     if (flag == 0) {
                         continue;
                     }
-                    mem::invoke<GrantFn>(g_grant, manager, &entry);
+                    mem::invoke<GrantFn>(g_grant, player, &entry);
                     ++granted;
                 }
                 logger::get()->debug(

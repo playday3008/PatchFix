@@ -9,6 +9,7 @@
 #include "core/mem/hook.hpp"
 
 #include "games/tr/2013/registry.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace hooks {
     namespace {
@@ -23,7 +24,7 @@ namespace hooks {
         constexpr float k_max_aspect = 16.0F / 9.0F;
 
         // PCGameShell::GetAspectRatio, taken from the vtable at the call site.
-        using GetAspectRatio = float(__fastcall *)(void *self, void *edx);
+        using GetAspectRatio = float(__fastcall *)(games::tr::tr2013::PCGameShell *self, void *edx);
         std::atomic<GetAspectRatio> g_original {nullptr};
 
 #pragma clang diagnostic push
@@ -34,7 +35,7 @@ namespace hooks {
 
         // __fastcall with an unused edx matches the __thiscall call site: this in
         // ecx, no stack arguments, float returned in st(0).
-        auto __fastcall clamped_aspect(void *self, void *edx) -> float {
+        auto __fastcall clamped_aspect(games::tr::tr2013::PCGameShell *self, void *edx) -> float {
             auto aspect = g_original.load(std::memory_order_relaxed)(self, edx);
             return aspect > k_max_aspect ? k_max_aspect : aspect;
         }

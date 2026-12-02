@@ -83,9 +83,9 @@ namespace games {
             /// while it was held, returning false when no different mode was queued.
             std::optional<std::uintptr_t> mouse_mode_unlock;
             /// Just before the call that unlocks the profile's flagged single-player achievements
-            /// in the store when progress is applied, with the achievement manager in `eax`.
+            /// in the store when progress is applied, with the `PlayerProfile` in `eax`.
             std::optional<std::uintptr_t> achievement_resync;
-            /// The award's `call` to the `__thiscall` grant `(manager, entry)`, which unlocks an
+            /// The award's `call` to the `__thiscall` grant `(profile, entry)`, which unlocks an
             /// achievement table entry in the store; the hook reads the call target.
             std::optional<std::uintptr_t> achievement_grant_call;
             /// Entry of the function returning the number of achievements in a list, which starts

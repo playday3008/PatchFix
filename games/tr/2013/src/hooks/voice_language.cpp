@@ -30,8 +30,7 @@ namespace hooks {
         // Options are applied. Writing it through the game's settings object, the
         // same one those reads use, keeps its cache and the registry in step.
 
-        // Returns the settings object (nx::NxSettingsImpl).
-        using GetSettings = void *(*)();
+        using GetSettings = games::tr::tr2013::NxSettingsImpl *(*)();
 
         GetSettings g_get_settings = nullptr;
 
@@ -70,9 +69,7 @@ namespace hooks {
                 if (settings == nullptr) {
                     return;
                 }
-                const auto *vtable =
-                    static_cast<const games::tr::tr2013::NxSettingsImpl *>(settings)->vtable;
-                if (!vtable->set_int(settings, nullptr, "VOLanguage", 0, language)) {
+                if (!settings->vtable->set_int(settings, nullptr, "VOLanguage", 0, language)) {
                     logger::get()->warn(
                         "TR2013 VoiceLanguageHook: failed to save voice language {}",
                         language);
