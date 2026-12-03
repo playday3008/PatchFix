@@ -75,7 +75,7 @@ TEST_CASE("default_parser<float> tolerates surrounding whitespace", "[parsers][f
 }
 
 TEST_CASE("ratio_parser colon format", "[parsers][ratio]") {
-    float result = ratio_parser {}("16:9");
+    const float result = ratio_parser {}("16:9");
     CHECK(result == Catch::Approx(16.0F / 9.0F));
 }
 

@@ -81,9 +81,9 @@ namespace {
 // ANSI code page would not catch a narrow round trip.
 TEST_CASE("module::path keeps a non-ASCII directory under both narrow path conversions",
           "[win32][path]") {
-    const char *locale = GENERATE("C", ".UTF8");
-    const auto  dir    = std::filesystem::temp_directory_path() /
-                         (L"PatchFix Тест テスト " + std::to_wstring(GetCurrentProcessId()));
+    const char *const locale = GENERATE("C", ".UTF8");
+    const auto        dir    = std::filesystem::temp_directory_path() /
+                               (L"PatchFix Тест テスト " + std::to_wstring(GetCurrentProcessId()));
 
     const ModuleCopy copy(dir);
     REQUIRE(copy.module != nullptr);

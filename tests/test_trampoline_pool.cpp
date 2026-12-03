@@ -78,7 +78,7 @@ namespace {
         }
 
         ~NearMemoryHog() {
-            for (void *r : regions_) {
+            for (void *const r : regions_) {
                 VirtualFree(r, 0, MEM_RELEASE);
             }
         }

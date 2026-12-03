@@ -19,6 +19,7 @@
 
 #include "core/logger.hpp"
 
+#include "core/config/notify_records.hpp"
 #include "core/win32/unique_handle.hpp"
 #include "core/win32/utf8.hpp"
 
@@ -104,7 +105,7 @@ namespace config {
                 continue;
             }
 
-            if (records_name_our_file(std::span(buffer).first(bytes_returned))) {
+            if (detail::records_name_file(std::span(buffer).first(bytes_returned), m_file_name)) {
                 // Coalesce the burst of writes an editor makes when saving. Waiting on
                 // the stop event rather than sleeping keeps shutdown prompt and stops
                 // us from running the callback on the way out.
@@ -120,9 +121,10 @@ namespace config {
         }
     }
 
-    auto FileWatcher::records_name_our_file(std::span<const std::byte> records) const -> bool {
-        // Offsets come from the kernel, but the buffer is a fixed-size local, so every
-        // record is bounds-checked against what ReadDirectoryChangesW actually wrote.
+    auto detail::records_name_file(std::span<const std::byte>   records,
+                                   const std::filesystem::path &file_name) -> bool {
+        // Offsets come from the kernel, but every record is still bounds-checked against
+        // `records`, the bytes ReadDirectoryChangesW actually wrote.
         std::size_t offset = 0;
         while (offset + sizeof(FILE_NOTIFY_INFORMATION) <= records.size()) {
             const auto &record = records.subspan(offset).front();
@@ -142,7 +144,7 @@ namespace config {
             try {
                 const std::wstring_view name(static_cast<LPCWCH>(info->FileName),
                                              info->FileNameLength / sizeof(WCHAR));
-                if (std::filesystem::path(name) == m_file_name) {
+                if (std::filesystem::path(name) == file_name) {
                     logger::get()->trace("FileWatcher: change detected for {}",
                                          win32::utf8::from_wide(name.data(),
                                                                 static_cast<int>(name.size())));

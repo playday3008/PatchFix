@@ -8,7 +8,7 @@
 using namespace hooks;
 
 TEST_CASE("ini_field default value", "[ini_field]") {
-    ini_field<float> field("Section", "Key", 3.14F);
+    const ini_field<float> field("Section", "Key", 3.14F);
     CHECK(field.get() == Catch::Approx(3.14F));
 }
 
