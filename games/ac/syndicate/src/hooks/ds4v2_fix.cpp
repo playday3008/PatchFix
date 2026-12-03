@@ -93,7 +93,7 @@ namespace hooks {
         g_hook = std::move(*hook_result);
 
         logger::get()->info(
-            "Syndicate DS4v2FixHook: installed — DS4 v2 (PID 0x09CC) now recognized");
+            "Syndicate DS4v2FixHook: installed; DS4 v2 (PID 0x09CC) now recognized");
         return true;
     }
 } // namespace hooks

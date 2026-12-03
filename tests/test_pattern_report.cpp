@@ -14,8 +14,7 @@
 #include "games/game_data.hpp"
 
 // A miniature stand-in for a real game_data: two scanned patterns, one of which
-// a hook treats as optional. Using the real game specializations here would drag
-// in the Windows-only hook headers.
+// a hook treats as optional.
 namespace {
     struct MockGame {};
 
@@ -38,9 +37,7 @@ namespace {
 
     struct MockHook {};
 
-    // Mirrors RegistryOps::pattern_name. That one lives inside a class template
-    // parameterized on a HookList of real hooks, which cannot be instantiated
-    // outside a game build, so the lookup is exercised through a copy.
+    // Mirrors RegistryOps::pattern_name.
     auto pattern_name(MockField field) -> std::string {
         for (const auto &entry : MockData::scan_entries) {
             if (entry.field == field) {

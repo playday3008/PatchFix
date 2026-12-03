@@ -38,7 +38,6 @@ namespace hooks {
     /// Owns the config and the enabled and installed flags of every hook in `HookList`.
     template<typename HookList>
     class Registry {
-        /// `std::tuple` of one `detail::HookState` per hook, indexed by type.
         using Storage = detail::make_storage<HookList>::type;
         /// Every hook's state, written by `install_all` and `reload` and read from hook callbacks.
         Storage states_;

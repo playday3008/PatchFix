@@ -27,10 +27,9 @@ namespace hooks {
         constexpr std::uint32_t k_min_width  = 800;
         constexpr std::uint32_t k_min_height = 600;
 
-        // char reserve(array *self, uint32_t capacity, void *allocator)
-        using ReserveFn = char (*)(games::ac::rogue::SmallArray<DXGI_MODE_DESC> *,
-                                   std::uint32_t,
-                                   void *);
+        using ReserveFn = char (*)(games::ac::rogue::SmallArray<DXGI_MODE_DESC> *self,
+                                   std::uint32_t                                 capacity,
+                                   void                                         *allocator);
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"

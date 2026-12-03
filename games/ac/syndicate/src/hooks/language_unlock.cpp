@@ -28,7 +28,6 @@ namespace hooks {
     } // namespace
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
-        // on_reload intentionally absent: the masks are widened once, at install.
         logger::get()->trace("Syndicate LanguageUnlockHook: installing");
 
         const auto &cfg = games::ac::syndicate::registry().config<Tag>();

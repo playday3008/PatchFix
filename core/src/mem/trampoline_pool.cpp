@@ -51,8 +51,8 @@ namespace mem::trampoline_pool {
         -> std::expected<std::uintptr_t, std::string> {
         g_allocator = safetyhook::Allocator::global();
 
-        // shortcut: one block shared by every hook (~450 bytes per mid hook, so
-        // ~140 hooks); raise k_size if a game approaches that.
+        // One block shared by every hook (~450 bytes per mid hook, so ~140 hooks); raise k_size
+        // if a game approaches that.
         auto block = g_allocator->allocate_near({reinterpret_cast<std::uint8_t *>(lo),
                                                  reinterpret_cast<std::uint8_t *>(hi)},
                                                 k_size,

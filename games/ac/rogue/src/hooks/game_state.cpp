@@ -52,8 +52,7 @@ namespace hooks {
             auto *state       = reinterpret_cast<games::ac::rogue::WhiteRoomManager *>(base);
             state->pause_flag = value;
 
-            // The engine hands us a live instance here, so adopt it as the cached
-            // pointer the other hooks read.
+            // Adopt the live instance if install found none.
             if (game_state_ptr().load(std::memory_order_relaxed) == nullptr) {
                 game_state_ptr().store(state, std::memory_order_relaxed);
                 logger::get()->info("GameStateHook: adopted GameState* at 0x{:X} from {}",

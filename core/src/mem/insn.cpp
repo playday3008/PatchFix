@@ -50,16 +50,12 @@ namespace mem::insn {
     } // namespace
 
     auto branch_target(std::uintptr_t addr) -> std::optional<std::uintptr_t> {
-        // Reads code bytes at a raw address.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
         auto opcode = *reinterpret_cast<const std::uint8_t *>(addr);
         switch (opcode) {
             case op_call_rel32:
             case op_jmp_rel32:
                 return read_rel(addr + 1, 4);
             case op_indirect: {
-                // Reads code bytes at a raw address.
-                // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
                 auto modrm = *reinterpret_cast<const std::uint8_t *>(addr + 1);
                 if (modrm == modrm_call_rip || modrm == modrm_jmp_rip) {
 #    ifdef PATCHFIX_ARCH_X86
@@ -81,8 +77,8 @@ namespace mem::insn {
 
 #elifdef PATCHFIX_ARCH_ARM64
     auto branch_target(std::uintptr_t addr) -> std::optional<std::uintptr_t> {
-        // ponytail: no AArch64 decoder yet. Decode B/BL imm26 and ADRP+LDR+BR
-        // thunks here once an ARM64 target needs it.
+        // No AArch64 decoder yet. Decode B/BL imm26 and ADRP+LDR+BR thunks here once an ARM64
+        // target needs it.
         static_assert(false, "branch_target has no AArch64 decoder");
         static_cast<void>(addr);
         return std::nullopt;

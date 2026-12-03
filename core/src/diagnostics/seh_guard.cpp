@@ -16,7 +16,7 @@ namespace diagnostics {
         __try {
             return fn(addrs);
         } __except (fault_filter(GetExceptionInformation(), hook_context::name())) {
-            logger::get()->critical("Hook installation crashed — hook skipped");
+            logger::get()->critical("Hook installation crashed: hook skipped");
             return false;
         }
     }

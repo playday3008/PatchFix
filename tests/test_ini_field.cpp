@@ -53,8 +53,7 @@ TEST_CASE("ini_field load_from bool", "[ini_field]") {
     CHECK(field.get() == true);
 }
 
-// Deleting a key from the INI has to put the field back to its default. Leaving
-// the previous value in place made the deletion a silent no-op until restart.
+// Deleting a key from the INI has to put the field back to its default.
 TEST_CASE("ini_field load_from restores the default when the key is removed", "[ini_field]") {
     mINI::INIStructure ini;
     ini["FOV"]["Multiplier"] = "2.0";

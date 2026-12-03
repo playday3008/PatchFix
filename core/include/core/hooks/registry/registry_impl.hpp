@@ -75,13 +75,12 @@ namespace hooks::detail {
                     return std::array<std::size_t, sizeof...(Deps)> {hook_idx<Deps>...};
                 }(typename HookTraits<Tag>::soft_deps {});
             }
-            static constexpr auto hard = compute_hard(); ///< Backs `HookOps::hard_deps` for this
-                                                         ///< hook.
-            static constexpr auto soft = compute_soft(); ///< Backs `HookOps::soft_deps` for this
-                                                         ///< hook.
+            /// Backs `HookOps::hard_deps` for this hook.
+            static constexpr auto hard = compute_hard();
+            /// Backs `HookOps::soft_deps` for this hook.
+            static constexpr auto soft = compute_soft();
         };
 
-        /// Number of tags in a `hook_list`.
         template<typename... Tags>
         static constexpr auto hook_list_size(hook_list<Tags...> /*unused*/) -> std::size_t {
             return sizeof...(Tags);
@@ -188,13 +187,10 @@ namespace hooks::detail {
             /// Calls `HookTraits<Tag>::install` with the `Data::ResolvedAddresses` that `addrs`
             /// points at and returns its result.
             bool (*do_install_fn)(const void *addrs) {};
-            /// Forwards to `Registry::set_installed<Tag>`.
             void (*set_installed)(Registry<HookList> &r, bool val) {};
-            /// Forwards to `Registry::set_enabled<Tag>`, bypassing the `on_disable` callback.
+            /// Sets the enabled flag without calling `on_disable`.
             void (*set_enabled)(Registry<HookList> &r, bool val) {};
-            /// Forwards to `Registry::enabled<Tag>`.
             bool (*is_enabled)(const Registry<HookList> &r) {};
-            /// Forwards to `Registry::installed<Tag>`.
             bool (*is_installed)(const Registry<HookList> &r) {};
             /// Calls `on_reload` with the hook's config, or does nothing when the hook has none.
             void (*call_on_reload)(Registry<HookList> &r) {};
