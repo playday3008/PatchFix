@@ -9,6 +9,8 @@
 #include <shared_mutex>
 #include <vector>
 
+#include <Windows.h>
+
 namespace diagnostics::patch_registry {
     namespace {
         std::shared_mutex g_mutex;
@@ -17,6 +19,46 @@ namespace diagnostics::patch_registry {
 #pragma clang diagnostic ignored "-Wglobal-constructors"
         std::vector<Entry> g_patches;
 #pragma clang diagnostic pop
+
+        auto find_locked(std::uintptr_t addr) -> std::optional<Entry> {
+            auto it = std::ranges::upper_bound(g_patches, addr, {}, &Entry::base);
+            if (it != g_patches.begin()) {
+                --it;
+                if (addr >= it->base && addr < it->base + it->size) {
+                    return *it;
+                }
+            }
+            return std::nullopt;
+        }
+
+        auto find_nearby_locked(std::uintptr_t addr, std::size_t threshold)
+            -> std::optional<Entry> {
+            auto it = std::ranges::lower_bound(g_patches, addr, {}, &Entry::base);
+
+            std::optional<Entry> best;
+            std::size_t          best_dist = threshold + 1;
+
+            if (it != g_patches.begin()) {
+                auto prev     = std::prev(it);
+                auto past_end = prev->base + prev->size;
+                if (addr >= past_end) {
+                    auto dist = addr - past_end;
+                    if (dist < best_dist) {
+                        best_dist = dist;
+                        best      = *prev;
+                    }
+                }
+            }
+
+            if (it != g_patches.end() && it->base > addr) {
+                auto dist = it->base - addr;
+                if (dist < best_dist) {
+                    best = *it;
+                }
+            }
+
+            return best;
+        }
     } // namespace
 
     void add(std::uintptr_t                base,
@@ -49,43 +91,32 @@ namespace diagnostics::patch_registry {
 
     auto find(std::uintptr_t addr) -> std::optional<Entry> {
         const std::shared_lock<std::shared_mutex> lock(g_mutex);
-        auto it = std::ranges::upper_bound(g_patches, addr, {}, &Entry::base);
-        if (it != g_patches.begin()) {
-            --it;
-            if (addr >= it->base && addr < it->base + it->size) {
-                return *it;
-            }
-        }
-        return std::nullopt;
+        return find_locked(addr);
     }
 
     auto find_nearby(std::uintptr_t addr, std::size_t threshold) -> std::optional<Entry> {
         const std::shared_lock<std::shared_mutex> lock(g_mutex);
-        auto it = std::ranges::lower_bound(g_patches, addr, {}, &Entry::base);
+        return find_nearby_locked(addr, threshold);
+    }
 
-        std::optional<Entry> best;
-        std::size_t          best_dist = threshold + 1;
-
-        if (it != g_patches.begin()) {
-            auto prev     = std::prev(it);
-            auto past_end = prev->base + prev->size;
-            if (addr >= past_end) {
-                auto dist = addr - past_end;
-                if (dist < best_dist) {
-                    best_dist = dist;
-                    best      = *prev;
-                }
-            }
+    auto attribute(std::uintptr_t addr, std::size_t threshold) -> Attribution {
+        // A few tries ride out another thread's brief `add()`; only a holder that never lets go,
+        // such as this thread faulting inside `add()`, ends in `busy`.
+        constexpr int                       k_tries = 64;
+        std::shared_lock<std::shared_mutex> lock(g_mutex, std::defer_lock);
+        for (int i = 0; i < k_tries && !lock.try_lock(); ++i) {
+            YieldProcessor();
         }
-
-        if (it != g_patches.end() && it->base > addr) {
-            auto dist = it->base - addr;
-            if (dist < best_dist) {
-                best = *it;
-            }
+        if (!lock.owns_lock()) {
+            return {.match = Match::busy, .entry = {}};
         }
-
-        return best;
+        if (auto entry = find_locked(addr)) {
+            return {.match = Match::contains, .entry = *entry};
+        }
+        if (auto entry = find_nearby_locked(addr, threshold)) {
+            return {.match = Match::nearby, .entry = *entry};
+        }
+        return {};
     }
 
     auto all() -> std::vector<Entry> {

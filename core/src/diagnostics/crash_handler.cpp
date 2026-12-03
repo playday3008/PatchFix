@@ -49,9 +49,11 @@ namespace diagnostics::crash_handler {
                 return EXCEPTION_CONTINUE_SEARCH;
             }
 
-            if (patch_registry::find(rip) || patch_registry::find_nearby(rip, 64)) {
+            const auto patch = patch_registry::attribute(rip);
+            if (patch.match == patch_registry::Match::contains ||
+                patch.match == patch_registry::Match::nearby) {
                 log_crash_report_lightweight(ep);
-                log_patch_attribution(ep);
+                log_patch_attribution(patch, rip);
                 return EXCEPTION_CONTINUE_SEARCH;
             }
 
@@ -61,6 +63,8 @@ namespace diagnostics::crash_handler {
             static std::atomic<unsigned> foreign_faults {0};
             if (foreign_faults.fetch_add(1, std::memory_order_relaxed) < k_max_foreign_faults) {
                 log_crash_report_lightweight(ep);
+                // A busy registry may hide one of our patches; say so rather than nothing.
+                log_patch_attribution(patch, rip);
             }
 
             return EXCEPTION_CONTINUE_SEARCH;

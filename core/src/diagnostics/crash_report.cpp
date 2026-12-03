@@ -224,46 +224,6 @@ namespace diagnostics {
             }
         }
 
-        void log_patch_bytes(const patch_registry::Entry &patch) {
-            auto &crash_log  = logger::crash();
-            auto  format_hex = [](std::span<const std::uint8_t> data) -> std::string {
-                std::string result;
-                result.reserve(data.size() * 3);
-                for (const auto [i, value] : std::views::enumerate(data)) {
-                    if (i > 0) {
-                        result += ' ';
-                    }
-                    auto byte = static_cast<unsigned>(value);
-                    auto hi   = byte >> 4U;
-                    auto lo   = byte & 0x0FU;
-                    result += static_cast<char>(hi < 10 ? '0' + hi : 'A' + hi - 10);
-                    result += static_cast<char>(lo < 10 ? '0' + lo : 'A' + lo - 10);
-                }
-                return result;
-            };
-
-            const auto original = std::span {patch.original_bytes}.first(
-                std::min<std::size_t>(patch.original_size, patch.original_bytes.size()));
-            crash_log.critical("VEH: >>> Original: {}", format_hex(original));
-
-            // We are already handling a fault, and the patch site is a plausible
-            // candidate for the page that caused it, so read it the way that fails
-            // instead of faulting again inside the handler.
-            std::array<std::uint8_t, 64> current {};
-            auto                         copy_size = std::min(original.size(), current.size());
-            SIZE_T                       read      = 0;
-            if (ReadProcessMemory(GetCurrentProcess(),
-                                  reinterpret_cast<const void *>(patch.base),
-                                  current.data(),
-                                  copy_size,
-                                  &read) == FALSE) {
-                crash_log.critical("VEH: >>> Current:  <unreadable>");
-                return;
-            }
-            crash_log.critical("VEH: >>> Current:  {}",
-                               format_hex(std::span {current}.first(read)));
-        }
-
         // Reporting allocates, takes the logger mutex and loads dbghelp. If the
         // original fault happened inside the allocator or under the loader lock,
         // doing any of that again on the same thread deadlocks or double-faults,
@@ -420,30 +380,107 @@ namespace diagnostics {
         logger::write_crash_line(format_fault_registers(line, fault));
     }
 
-    void log_patch_attribution(EXCEPTION_POINTERS *ep) {
-        auto rip = context_ip(ep->ContextRecord);
+    auto format_hex(std::span<char> out, std::span<const std::uint8_t> bytes) -> std::string_view {
+        std::size_t written = 0;
+        for (const auto [i, value] : std::views::enumerate(bytes)) {
+            const auto rest   = out.subspan(written);
+            const auto result = std::format_to_n(rest.data(),
+                                                 static_cast<std::ptrdiff_t>(rest.size()),
+                                                 "{}{:02X}",
+                                                 i > 0 ? " " : "",
+                                                 value);
+            written += static_cast<std::size_t>(result.out - rest.data());
+        }
+        return {out.data(), written};
+    }
 
-        if (const auto patch = patch_registry::find(rip)) {
-            logger::crash().critical(
-                "VEH: >>> Address patched by hook '{}' ({}, {} bytes at 0x{:X})",
-                patch->hook_name,
-                patch->type == patch_registry::Type::mid_hook ? "mid_hook" : "byte_write",
-                patch->size,
-                patch->base);
-            log_patch_bytes(*patch);
+    auto format_patch_match(std::span<char>                    out,
+                            const patch_registry::Attribution &match,
+                            std::uintptr_t                     ip) -> std::string_view {
+        const auto  size  = static_cast<std::ptrdiff_t>(out.size());
+        const auto &patch = match.entry;
+        switch (match.match) {
+            case patch_registry::Match::contains:
+                return {out.data(),
+                        std::format_to_n(
+                            out.data(),
+                            size,
+                            "VEH: >>> Address patched by hook '{}' ({}, {} bytes at 0x{:X})",
+                            patch.hook_name,
+                            patch.type == patch_registry::Type::mid_hook ? "mid_hook"
+                                                                         : "byte_write",
+                            patch.size,
+                            patch.base)
+                            .out};
+            case patch_registry::Match::nearby: {
+                const auto past_end = patch.base + patch.size;
+                const auto distance = ip >= past_end ? ip - past_end : patch.base - ip;
+                return {
+                    out.data(),
+                    std::format_to_n(out.data(),
+                                     size,
+                                     "VEH: >>> Suspect: address is {} bytes from hook '{}' patch "
+                                     "site (0x{:X}, {} bytes)",
+                                     distance,
+                                     patch.hook_name,
+                                     patch.base,
+                                     patch.size)
+                        .out};
+            }
+            case patch_registry::Match::busy:
+                return {out.data(),
+                        std::format_to_n(out.data(),
+                                         size,
+                                         "VEH: >>> Patch registry busy, attribution skipped")
+                            .out};
+            case patch_registry::Match::none:
+            default:
+                return {};
+        }
+    }
+
+    void log_patch_attribution(const patch_registry::Attribution &match, std::uintptr_t ip) {
+        std::array<char, 512> line {};
+        const auto            header = format_patch_match(line, match, ip);
+        if (header.empty()) {
+            return;
+        }
+        logger::write_crash_line(header);
+        if (match.match != patch_registry::Match::contains) {
             return;
         }
 
-        if (const auto patch = patch_registry::find_nearby(rip, 64)) {
-            auto past_end = patch->base + patch->size;
-            auto distance = (rip >= past_end) ? rip - past_end : patch->base - rip;
-            logger::crash().critical(
-                "VEH: >>> Suspect: address is {} bytes from hook '{}' patch site (0x{:X}, {} bytes)",
-                distance,
-                patch->hook_name,
-                patch->base,
-                patch->size);
+        const auto &patch    = match.entry;
+        const auto  original = std::span {patch.original_bytes}.first(
+            std::min<std::size_t>(patch.original_size, patch.original_bytes.size()));
+        std::array<char, std::tuple_size_v<decltype(patch_registry::Entry::original_bytes)> * 3>
+                   hex {};
+        const auto write_bytes = [&](std::string_view              label,
+                                     std::span<const std::uint8_t> bytes) -> void {
+            const auto result = std::format_to_n(line.data(),
+                                                 static_cast<std::ptrdiff_t>(line.size()),
+                                                 "VEH: >>> {}{}",
+                                                 label,
+                                                 format_hex(hex, bytes));
+            logger::write_crash_line({line.data(), result.out});
+        };
+        write_bytes("Original: ", original);
+
+        // We are already handling a fault, and the patch site is a plausible
+        // candidate for the page that caused it, so read it the way that fails
+        // instead of faulting again inside the handler.
+        std::array<std::uint8_t, 64> current {};
+        const auto                   copy_size = std::min(original.size(), current.size());
+        SIZE_T                       read      = 0;
+        if (ReadProcessMemory(GetCurrentProcess(),
+                              reinterpret_cast<const void *>(patch.base),
+                              current.data(),
+                              copy_size,
+                              &read) == FALSE) {
+            logger::write_crash_line("VEH: >>> Current:  <unreadable>");
+            return;
         }
+        write_bytes("Current:  ", std::span {current}.first(read));
     }
 
     auto fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int {
