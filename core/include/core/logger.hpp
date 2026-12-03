@@ -53,6 +53,14 @@ class logger {
     /// lookup, unlike `get()`, though writing a message still allocates.
     static auto crash() -> spdlog::logger &;
 
+    /// Appends `message` to the log file as one `crash` line at `critical` level, laid out like
+    /// the lines `spdlog` writes. Bypasses `spdlog` for a vectored exception handler running on a
+    /// corrupt heap: no allocation and no `spdlog` lock, at the cost of not flushing output that
+    /// `spdlog` still buffers, which then lands after this line. The line, prefix included, is cut
+    /// at 510 bytes before the line ending.
+    /// Does nothing before `init()`, after `shutdown()`, or when the log file could not be opened.
+    static void write_crash_line(std::string_view message);
+
     logger(const logger &)                     = delete;
     logger(logger &&)                          = delete;
     auto operator=(const logger &) -> logger & = delete;

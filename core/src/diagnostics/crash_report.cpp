@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -19,12 +20,39 @@
 #include "core/diagnostics/minidump.hpp"
 #include "core/diagnostics/patch_registry.hpp"
 #include "core/diagnostics/stack_walker.hpp"
-#include "core/win32/module.hpp"
 
 namespace diagnostics {
     namespace {
         // Hex digits of an address on this architecture, as a {:0{}X} width.
         constexpr int k_addr_digits = sizeof(std::uintptr_t) * 2;
+
+        // Long enough for a full path on a typical install; a longer one is reported as a raw
+        // address rather than by a base name taken from a cut-off path.
+        constexpr DWORD k_module_path_size = 1024;
+        // A path component is at most 255 UTF-16 units, each at most three UTF-8 bytes.
+        constexpr std::size_t k_module_name_utf8_size = std::size_t {255} * 3;
+
+        // Base name of `handle` as UTF-8 in `out`, or empty on any failure. Stack buffers only,
+        // unlike win32::module::file_name(), so it works while the heap is corrupt.
+        auto module_base_name(HMODULE handle, std::span<char, k_module_name_utf8_size> out)
+            -> std::string_view {
+            std::array<wchar_t, k_module_path_size> path {};
+            const DWORD len = GetModuleFileNameW(handle, path.data(), k_module_path_size);
+            if (len == 0 || len >= k_module_path_size) {
+                return {};
+            }
+            const std::wstring_view full {path.data(), len};
+            const auto              name  = full.substr(full.find_last_of(L"\\/") + 1);
+            const int               bytes = WideCharToMultiByte(CP_UTF8,
+                                                                0,
+                                                                name.data(),
+                                                                static_cast<int>(name.size()),
+                                                                out.data(),
+                                                                static_cast<int>(out.size()),
+                                                                nullptr,
+                                                                nullptr);
+            return {out.data(), static_cast<std::size_t>(bytes > 0 ? bytes : 0)};
+        }
     } // namespace
 
     auto context_ip(const CONTEXT *ctx) -> std::uintptr_t {
@@ -331,49 +359,65 @@ namespace diagnostics {
         crash_log.flush();
     }
 
+    auto format_fault_location(std::span<char> out, const FaultSummary &fault) -> std::string_view {
+        const auto size   = static_cast<std::ptrdiff_t>(out.size());
+        const auto result = fault.module_name.empty()
+                                ? std::format_to_n(out.data(),
+                                                   size,
+                                                   "VEH: {} (0x{:08X}) at 0x{:0{}X}",
+                                                   exception_code_name(fault.code),
+                                                   fault.code,
+                                                   fault.address,
+                                                   k_addr_digits)
+                                : std::format_to_n(out.data(),
+                                                   size,
+                                                   "VEH: {} (0x{:08X}) at {}+0x{:X}",
+                                                   exception_code_name(fault.code),
+                                                   fault.code,
+                                                   fault.module_name,
+                                                   fault.module_offset);
+        return {out.data(), result.out};
+    }
+
+    auto format_fault_registers(std::span<char> out, const FaultSummary &fault)
+        -> std::string_view {
+        const auto result = std::format_to_n(out.data(),
+                                             static_cast<std::ptrdiff_t>(out.size()),
+                                             "VEH: IP={:0{}X} SP={:0{}X} FP={:0{}X}",
+                                             fault.ip,
+                                             k_addr_digits,
+                                             fault.sp,
+                                             k_addr_digits,
+                                             fault.fp,
+                                             k_addr_digits);
+        return {out.data(), result.out};
+    }
+
     void log_crash_report_lightweight(EXCEPTION_POINTERS *ep) {
-        auto *rec       = ep->ExceptionRecord;
-        auto  code      = static_cast<std::uint32_t>(rec->ExceptionCode);
-        auto *ctx       = ep->ContextRecord;
-        auto &crash_log = logger::crash();
+        const auto *rec = ep->ExceptionRecord;
+        const auto *ctx = ep->ContextRecord;
 
-        auto fault_addr = reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress);
+        FaultSummary fault {
+            .code    = static_cast<std::uint32_t>(rec->ExceptionCode),
+            .address = reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress),
+            .ip      = context_ip(ctx),
+            .sp      = context_sp(ctx),
+            .fp      = context_fp(ctx),
+        };
 
-        HMODULE hModule    = nullptr;
-        bool    has_module = GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                                    GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                                reinterpret_cast<LPCSTR>(fault_addr),
-                                                &hModule) != FALSE;
-        if (has_module) {
-            auto       base          = reinterpret_cast<std::uintptr_t>(hModule);
-            auto       module_offset = fault_addr - base;
-            const auto module_name   = win32::module::file_name(hModule);
-            if (module_name.empty()) {
-                has_module = false;
-            } else {
-                crash_log.critical("VEH: {} (0x{:08X}) at {}+0x{:X}",
-                                   exception_code_name(code),
-                                   code,
-                                   module_name,
-                                   module_offset);
-            }
-        }
-        if (!has_module) {
-            crash_log.critical("VEH: {} (0x{:08X}) at 0x{:0{}X}",
-                               exception_code_name(code),
-                               code,
-                               fault_addr,
-                               k_addr_digits);
+        std::array<char, k_module_name_utf8_size> module_name {};
+        HMODULE                                   hModule = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(fault.address),
+                               &hModule) != FALSE) {
+            fault.module_name   = module_base_name(hModule, module_name);
+            fault.module_offset = fault.address - reinterpret_cast<std::uintptr_t>(hModule);
         }
 
-        crash_log.critical("VEH: IP={:0{}X} SP={:0{}X} FP={:0{}X}",
-                           context_ip(ctx),
-                           k_addr_digits,
-                           context_sp(ctx),
-                           k_addr_digits,
-                           context_fp(ctx),
-                           k_addr_digits);
-        crash_log.flush();
+        std::array<char, 512> line {};
+        logger::write_crash_line(format_fault_location(line, fault));
+        logger::write_crash_line(format_fault_registers(line, fault));
     }
 
     void log_patch_attribution(EXCEPTION_POINTERS *ep) {

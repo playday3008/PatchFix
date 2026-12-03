@@ -16,6 +16,8 @@ add_executable(PatchFix.Tests
     test_notify_records.cpp
     test_registry_install.cpp
     test_wide_paths.cpp
+    test_crash_report.cpp
+    test_crash_line.cpp
     "${CMAKE_SOURCE_DIR}/core/src/config/file_watcher.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/crash_journal.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/crash_report.cpp"

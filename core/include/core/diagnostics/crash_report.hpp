@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include <span>
 #include <string_view>
 
 #include <Windows.h>
@@ -33,8 +34,35 @@ namespace diagnostics {
     /// `init_dbghelp()` to have run.
     void log_crash_report(EXCEPTION_POINTERS *ep, std::string_view context_name);
 
-    /// Logs the exception code, its address as module+offset where known, and the
-    /// instruction, stack and frame pointers. No stack walk and no dbghelp, but it still allocates.
+    /// What `log_crash_report_lightweight()` reports about one fault.
+    struct FaultSummary {
+        std::uint32_t  code    = 0; ///< Exception code.
+        std::uintptr_t address = 0; ///< Address of the faulting instruction.
+        // Spelled out because -Wmissing-designated-field-initializers only skips members that
+        // have an initializer.
+        // NOLINTNEXTLINE(readability-redundant-member-init)
+        std::string_view module_name {};  ///< Module holding `address`, or empty when unknown.
+        std::uintptr_t module_offset = 0; ///< `address` minus the module base, used with a module.
+        std::uintptr_t ip            = 0; ///< Instruction pointer.
+        std::uintptr_t sp            = 0; ///< Stack pointer.
+        std::uintptr_t fp            = 0; ///< Frame pointer.
+    };
+
+    /// Formats `"VEH: <name> (0x<code>) at <module>+0x<offset>"`, or `at 0x<address>` padded to
+    /// pointer width when `fault.module_name` is empty, into `out`. Returns the written prefix of
+    /// `out`, cut at its end if the line is longer. Does not allocate.
+    [[nodiscard]] auto format_fault_location(std::span<char> out, const FaultSummary &fault)
+        -> std::string_view;
+
+    /// Formats `"VEH: IP=<ip> SP=<sp> FP=<fp>"`, each padded to pointer width, into `out`. Returns
+    /// the written prefix of `out`, cut at its end if the line is longer. Does not allocate.
+    [[nodiscard]] auto format_fault_registers(std::span<char> out, const FaultSummary &fault)
+        -> std::string_view;
+
+    /// Logs the exception code, its address as module+offset where known, and the instruction,
+    /// stack and frame pointers, through `logger::write_crash_line()`. No stack walk, no dbghelp,
+    /// no heap and no `spdlog` lock, so it works while the heap is corrupt. Looking up the module
+    /// takes the loader lock.
     void log_crash_report_lightweight(EXCEPTION_POINTERS *ep);
 
     /// Logs the hook whose patch contains the faulting instruction, with the patch's original and
