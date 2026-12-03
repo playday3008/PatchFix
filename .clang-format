@@ -70,9 +70,10 @@ IncludeCategories:
   # C standard library
   - Regex: '^<c(assert|ctype|errno|fenv|float|inttypes|limits|locale|math|setjmp|signal|stdarg|stddef|stdint|stdio|stdlib|string|time|uchar|wchar|wctype)>'
     Priority: 10
-  # C++ standard library (catch-all for angle brackets without .h)
-  - Regex: '^<[a-z_]+(|/.*)>$'
+  # C++ standard library: lowercase name, no extension, no directory
+  - Regex: '^<[a-z_]+>$'
     Priority: 20
+    CaseSensitive: true
   # Windows.h must precede headers that depend on it (SortPriority 0 is
   # a sentinel in clang-format — use non-zero values for both entries)
   - Regex: '^<Windows\.h>'
@@ -86,6 +87,11 @@ IncludeCategories:
   - Regex: '^<(dxgi|dinput|d3d11)\.h>'
     Priority: 30
     SortPriority: 32
+  # Fallback for any other <Name.h> without a directory; add known Windows headers to the
+  # explicit lists above
+  - Regex: '^<[A-Za-z0-9_]+\.h>$'
+    Priority: 30
+    SortPriority: 33
   # Test frameworks
   - Regex: '^<catch2/'
     Priority: 35
@@ -96,9 +102,9 @@ IncludeCategories:
     Priority: 40
   - Regex: '^<Hooking\.Patterns\.h>'
     Priority: 40
-  # Angle-bracket fallback
+  # Angle-bracket fallback: unknown libraries group with the external ones
   - Regex: '^<'
-    Priority: 25
+    Priority: 40
   # Logger (foundational utility, before other project headers)
   - Regex: '^"core/logger\.hpp"'
     Priority: 50
