@@ -163,9 +163,18 @@ TEST_CASE("records_name_file ignores trailing bytes after the last record", "[co
     CHECK(names_ours(r.span()));
 }
 
-TEST_CASE("records_name_file compares names case-sensitively", "[config][watcher]") {
+TEST_CASE("records_name_file ignores case, as Windows file names do", "[config][watcher]") {
     Records r;
     r.add(L"patchfix.INI");
+    CHECK(names_ours(r.span()));
+}
+
+TEST_CASE("records_name_file stops at a NextEntryOffset that would wrap the offset",
+          "[config][watcher]") {
+    Records    r;
+    const auto first = r.add(L"a.txt");
+    r.add(L"PatchFix.ini");
+    r.set_next(first, 0xFFFF'FFFC);
     CHECK_FALSE(names_ours(r.span()));
 }
 
