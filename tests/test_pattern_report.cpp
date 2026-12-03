@@ -7,8 +7,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "core/hooks/registry/config_base.hpp"
 #include "core/hooks/registry/dep_list.hpp"
 #include "core/hooks/registry/hook_traits.hpp"
+#include "core/hooks/registry/registry.hpp"
 #include "core/hooks/registry/validate.hpp"
 
 #include "games/game_data.hpp"
@@ -36,16 +38,6 @@ namespace {
     };
 
     struct MockHook {};
-
-    // Mirrors RegistryOps::pattern_name.
-    auto pattern_name(MockField field) -> std::string {
-        for (const auto &entry : MockData::scan_entries) {
-            if (entry.field == field) {
-                return std::string(entry.name);
-            }
-        }
-        return "<unscanned>";
-    }
 } // namespace
 
 namespace hooks {
@@ -54,6 +46,8 @@ namespace hooks {
         [[maybe_unused]]
         static constexpr std::string_view name = "MockHook";
 
+        using Addrs     = MockAddrs;
+        using Config    = empty_config;
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<>;
 
@@ -63,8 +57,17 @@ namespace hooks {
         static constexpr auto optional_patterns = std::array<MockField, 1> {
             &MockAddrs::optional_addr,
         };
+
+        [[maybe_unused]] static auto install(const Addrs & /*addrs*/) -> bool { return true; }
     };
 } // namespace hooks
+
+namespace {
+    auto pattern_name(MockField field) -> std::string {
+        using Ops = hooks::detail::RegistryOps<hooks::hook_list<MockHook>>;
+        return std::string(Ops::pattern_name<MockData>(field));
+    }
+} // namespace
 
 TEST_CASE("pattern_name resolves a member pointer to its signature name", "[registry][patterns]") {
     CHECK(pattern_name(&MockAddrs::required_addr) == "REQUIRED_SIG");
