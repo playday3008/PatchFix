@@ -97,9 +97,6 @@ namespace games {
             /// The `mulss xmm0, [rip+disp32]` in `UpdateFrameTiming` whose operand is the frame
             /// deadline period in milliseconds; `FPSUnlock` rewrites the constant.
             std::optional<std::uintptr_t> fps_cap_mulss;
-            /// A function that loads `g_pGameState` and clears `WhiteRoomManager::cleanup_flag`;
-            /// only read for the address of that global.
-            std::optional<std::uintptr_t> game_state_global;
             /// The displacement of the `mov [rip+disp32], rcx` in `LocalizationManager::Init` that
             /// stores `this`; only read for that global.
             std::optional<std::uintptr_t> loc_manager;
@@ -169,7 +166,6 @@ namespace games {
             {.name="LANGUAGE_INDEX",      .field=&ResolvedAddresses::language_index,         .offset=0x06,  .bytes="48 83 EC 28 8B 05 ? ? ? ? 83 F8 17 7C"},
             {.name="FPS_TIMING_PTR",      .field=&ResolvedAddresses::fps_timing_ptr,         .offset=0x0C,  .bytes="C3 CC CC CC CC CC CC CC CC CC CC CC 48 8B 0D ? ? ? ? E9"},
             {.name="FPS_CAP_MULSS",       .field=&ResolvedAddresses::fps_cap_mulss,          .offset=0x15,  .bytes="48 8B 05 ? ? ? ? F3 48 0F 2A C0 48 85 C0 79 04 F3 0F 58 C1 F3 0F 59 05 ? ? ? ? 33 D2 0F 2F C7"},
-            {.name="GAME_STATE_GLOBAL",   .field=&ResolvedAddresses::game_state_global,      .offset=0x00,  .bytes="48 8B 05 ? ? ? ? C6 80 C8 02 00 00 00 C3"},
             {.name="LOC_MANAGER",         .field=&ResolvedAddresses::loc_manager,            .offset=0x0C,  .bytes=k_loc_init_sig},
             {.name="LOC_RELOAD",          .field=&ResolvedAddresses::loc_reload_call,        .offset=0x20,  .bytes=k_loc_init_sig},
             {.name="SAVE_LANGUAGE",       .field=&ResolvedAddresses::save_language_call,     .offset=0x06,  .bytes="8B CB 44 89 4F 14 E8 ? ? ? ?"},

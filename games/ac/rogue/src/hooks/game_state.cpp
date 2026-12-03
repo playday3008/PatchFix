@@ -9,19 +9,12 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
-#include "core/mem/insn.hpp"
-#include "core/mem/write.hpp"
 
 #include "games/ac/rogue/structs.hpp"
 
 namespace hooks {
     auto is_in_game() -> std::atomic<bool> & {
         static std::atomic<bool> instance {false};
-        return instance;
-    }
-
-    auto game_state_ptr() -> std::atomic<games::ac::rogue::WhiteRoomManager *> & {
-        static std::atomic<games::ac::rogue::WhiteRoomManager *> instance {nullptr};
         return instance;
     }
 
@@ -36,8 +29,6 @@ namespace hooks {
 
         using Tag = games::ac::rogue::GameStateHook;
 
-        std::uintptr_t g_global_var_addr = 0;
-
         // Each hook replaces a `mov byte [<base>+2C0h], imm` through a different
         // base register, so the flag has to be written through that same register.
         // Going via the g_pGameState global instead would drop the write entirely
@@ -51,14 +42,6 @@ namespace hooks {
 
             auto *state       = reinterpret_cast<games::ac::rogue::WhiteRoomManager *>(base);
             state->pause_flag = value;
-
-            // Adopt the live instance if install found none.
-            if (game_state_ptr().load(std::memory_order_relaxed) == nullptr) {
-                game_state_ptr().store(state, std::memory_order_relaxed);
-                logger::get()->info("GameStateHook: adopted GameState* at 0x{:X} from {}",
-                                    base,
-                                    site);
-            }
 
             logger::get()->trace("GameStateHook: {} (pause_mode={}, is_ready={}, state_index={})",
                                  site,
@@ -112,26 +95,6 @@ namespace hooks {
 
     auto HookTraits<games::ac::rogue::GameStateHook>::install(const Addrs &addrs) -> bool {
         logger::get()->trace("GameStateHook: installing");
-
-        auto pattern_addr = addrs.game_state_global.value();
-        g_global_var_addr = mem::insn::read_rel(pattern_addr + 3);
-        auto gs_ptr       = mem::read<std::uintptr_t>(g_global_var_addr);
-
-        logger::get()->trace("GameStateHook: g_pGameState global at 0x{:X}, instance at 0x{:X}",
-                             g_global_var_addr,
-                             gs_ptr);
-
-        if (gs_ptr != 0) {
-            auto *state = reinterpret_cast<games::ac::rogue::WhiteRoomManager *>(gs_ptr);
-            game_state_ptr().store(state, std::memory_order_relaxed);
-            logger::get()->trace("GameStateHook: cached GameState* (is_ready={}, pause_mode={}, "
-                                 "state_index={})",
-                                 state->is_ready,
-                                 state->pause_mode,
-                                 state->state_index);
-        } else {
-            logger::get()->warn("GameStateHook: g_pGameState null at install, will late-resolve");
-        }
 
         auto unpause = addrs.game_unpause.value();
         auto pause   = addrs.game_pause.value();
