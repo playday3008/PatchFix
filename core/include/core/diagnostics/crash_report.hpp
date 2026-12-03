@@ -7,6 +7,8 @@
 
 #include <Windows.h>
 
+#include "core/diagnostics/patch_registry.hpp"
+
 namespace diagnostics {
     /// Instruction pointer of a CONTEXT.
     [[nodiscard]] auto context_ip(const CONTEXT *ctx) -> std::uintptr_t;
@@ -65,8 +67,21 @@ namespace diagnostics {
     /// takes the loader lock.
     void log_crash_report_lightweight(EXCEPTION_POINTERS *ep);
 
-    /// Logs the hook whose patch contains the faulting instruction, with the patch's original and
-    /// current bytes, or else names a patch within 64 bytes as a suspect. Logs nothing when neither
-    /// applies.
-    void log_patch_attribution(EXCEPTION_POINTERS *ep);
+    /// Formats `bytes` as uppercase hex pairs separated by spaces into `out`. Returns the written
+    /// prefix of `out`, cut at its end if the text is longer. Does not allocate.
+    [[nodiscard]] auto format_hex(std::span<char> out, std::span<const std::uint8_t> bytes)
+        -> std::string_view;
+
+    /// Formats the line naming the patch `match` found for the fault at `ip` into `out`: the hook
+    /// whose patch contains it, a patch nearby as a suspect with its distance, or that the
+    /// registry was busy. Empty for `Match::none`. Returns the written prefix of `out`, cut at its
+    /// end if the line is longer. Does not allocate.
+    [[nodiscard]] auto format_patch_match(std::span<char>                    out,
+                                          const patch_registry::Attribution &match,
+                                          std::uintptr_t ip) -> std::string_view;
+
+    /// Logs the line from `format_patch_match()`, and for a containing patch its original and
+    /// current bytes, through `logger::write_crash_line()`. No heap and no `spdlog` lock. Logs
+    /// nothing for `Match::none`.
+    void log_patch_attribution(const patch_registry::Attribution &match, std::uintptr_t ip);
 } // namespace diagnostics

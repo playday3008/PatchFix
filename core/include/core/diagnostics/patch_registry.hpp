@@ -47,6 +47,27 @@ namespace diagnostics::patch_registry {
     /// patch before or to the start of the patch after.
     auto find_nearby(std::uintptr_t addr, std::size_t threshold = 64) -> std::optional<Entry>;
 
+    /// How `attribute()` matched an address.
+    enum class Match : std::uint8_t {
+        none,     ///< No patch contains it or lies within the threshold.
+        contains, ///< `Attribution::entry` contains it.
+        nearby,   ///< `Attribution::entry` is the nearest patch within the threshold.
+        busy,     ///< The registry stayed locked, or a writer kept waiting; nothing was looked up.
+    };
+
+    /// Result of `attribute()`.
+    struct Attribution {
+        Match match = Match::none; ///< How the address matched.
+        Entry entry;               ///< The matched patch; meaningful for `contains` and `nearby`.
+    };
+
+    /// `find()`, else `find_nearby()`, under one lock that is tried a bounded number of times
+    /// instead of waited for. For exception handlers: a fault inside `add()` leaves the registry
+    /// locked by the faulting thread, where waiting would deadlock.
+    /// @param addr Address to look up, usually a fault address.
+    /// @param threshold As for `find_nearby()`.
+    auto attribute(std::uintptr_t addr, std::size_t threshold = 64) -> Attribution;
+
     /// A copy of every recorded patch, sorted by address.
     auto all() -> std::vector<Entry>;
 } // namespace diagnostics::patch_registry
