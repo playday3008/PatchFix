@@ -89,16 +89,6 @@ namespace diagnostics::patch_registry {
         g_patches.insert(it, entry);
     }
 
-    auto find(std::uintptr_t addr) -> std::optional<Entry> {
-        const std::shared_lock<std::shared_mutex> lock(g_mutex);
-        return find_locked(addr);
-    }
-
-    auto find_nearby(std::uintptr_t addr, std::size_t threshold) -> std::optional<Entry> {
-        const std::shared_lock<std::shared_mutex> lock(g_mutex);
-        return find_nearby_locked(addr, threshold);
-    }
-
     auto attribute(std::uintptr_t addr, std::size_t threshold) -> Attribution {
         // A few tries ride out another thread's brief `add()`; only a holder that never lets go,
         // such as this thread faulting inside `add()`, ends in `busy`.
@@ -117,10 +107,5 @@ namespace diagnostics::patch_registry {
             return {.match = Match::nearby, .entry = *entry};
         }
         return {};
-    }
-
-    auto all() -> std::vector<Entry> {
-        const std::shared_lock<std::shared_mutex> lock(g_mutex);
-        return {g_patches.begin(), g_patches.end()};
     }
 } // namespace diagnostics::patch_registry
