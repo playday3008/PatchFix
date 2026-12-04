@@ -46,6 +46,7 @@ namespace hooks {
                 std::tuple {&Config::unlock_all, &Config::include_loctest};
         };
 
+        // No on_reload: the masks are widened once, at install.
         static auto install(const Addrs &addrs) -> bool;
     };
 } // namespace hooks

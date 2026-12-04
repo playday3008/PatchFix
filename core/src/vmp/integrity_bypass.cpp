@@ -82,16 +82,15 @@ namespace vmp::integrity_bypass {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        // Written once in install() before the inline hook is armed.
-        // hk_create_thread can only run after the hook is live, and safetyhook's
-        // InlineHook::create provides a full memory barrier, so this is safe.
+        // Written once in install() before the hook is enabled; hk_create_thread
+        // cannot run until enable() returns.
         Sections               g_sections;
         safetyhook::InlineHook g_create_thread_hook;
 #pragma clang diagnostic pop
         std::atomic<int> g_blocked_count {0};
 
-        // VMP's original param may leak,
-        // but letting the integrity thread run would crash the process.
+        // VMP's original param may leak, but letting the integrity thread run
+        // would crash the process.
         auto WINAPI empty_thread(LPVOID /*param*/) -> DWORD {
             return 0;
         }

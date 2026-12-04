@@ -75,7 +75,7 @@ logger::logger(const std::filesystem::path &path, std::size_t maxSize, std::size
         m->sinks.push_back(
             std::make_shared<spdlog::sinks::rotating_file_sink_mt>(p, maxSize, maxFiles, true));
     } catch (const spdlog::spdlog_ex &) {
-        // rotate_on_open failed — previous process was killed and Wine
+        // rotate_on_open failed: the previous process was killed and Wine
         // hasn't released the file handle yet (no FILE_SHARE_DELETE).
         // Truncate via Win32 (succeeds because the old handle allows
         // FILE_SHARE_WRITE), then open without rotation.

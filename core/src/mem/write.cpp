@@ -29,8 +29,6 @@ namespace mem {
 #    error Unsupported architecture
 #endif
 
-        // Unprotects the range, records it in the patch registry under the
-        // running hook's name, writes the new bytes, then restores protection.
         auto patch(std::uintptr_t addr, std::span<const std::uint8_t> bytes) -> bool {
             auto old = detail::protect(addr, bytes.size(), PAGE_EXECUTE_READWRITE);
             if (!old) {

@@ -103,7 +103,7 @@ namespace hooks {
         }
 
         logger::get()->info(
-            "DisplayDetection: reload mode={}, w={}, h={} — flag written by callback each frame",
+            "DisplayDetection: reload mode={}, w={}, h={}; flag written by callback each frame",
             std::to_underlying(cfg.multi_monitor.get()),
             w,
             h);

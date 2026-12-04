@@ -72,18 +72,14 @@ namespace {
     static_assert(kC == 2);
 
     constexpr auto topo_sort() -> std::pair<std::array<std::size_t, N>, std::size_t> {
-        // MockA: no deps
-        // MockB: hard dep on MockA
-        // MockC: hard dep on MockA, soft dep on MockB
-        // Expected order: A, B, C
         std::array<std::size_t, N>                hard_counts = {0, 1, 1};
         std::array<std::array<std::size_t, N>, N> hard_deps {};
-        hard_deps[1][0] = kA; // B depends on A
-        hard_deps[2][0] = kA; // C depends on A
+        hard_deps[1][0] = kA;
+        hard_deps[2][0] = kA;
 
         std::array<std::size_t, N>                soft_counts = {0, 0, 1};
         std::array<std::array<std::size_t, N>, N> soft_deps {};
-        soft_deps[2][0] = kB; // C soft-depends on B
+        soft_deps[2][0] = kB;
 
         std::array<std::size_t, N>                in_degree {};
         std::array<std::array<std::size_t, N>, N> adj {};
@@ -128,16 +124,13 @@ namespace {
 
     constexpr auto result = topo_sort();
 
-    // All nodes visited (no cycle)
     static_assert(result.second == N, "All nodes should be visited");
 
-    // A must come before B and C
     static_assert(result.first[0] == kA, "A has no deps, should be first");
-    // B must come before C (C soft-depends on B)
     static_assert(result.first[1] == kB, "B depends only on A, should be second");
     static_assert(result.first[2] == kC, "C depends on A and B, should be last");
 } // namespace
 
 TEST_CASE("topo_sort compile-time verification", "[topo_sort]") {
-    SUCCEED("All static_asserts passed — topo_sort is correct at compile time");
+    SUCCEED("All static_asserts passed: topo_sort is correct at compile time");
 }

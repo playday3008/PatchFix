@@ -186,7 +186,6 @@ namespace diagnostics {
     } // namespace
 #elif defined(PATCHFIX_ARCH_X64) || defined(PATCHFIX_ARCH_ARM64)
     namespace {
-        // The program counter the unwinder reads and advances.
         auto pc(CONTEXT &ctx) -> DWORD64 & {
 #    ifdef PATCHFIX_ARCH_X64
             return ctx.Rip;
