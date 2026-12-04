@@ -24,13 +24,16 @@ namespace mem::trampoline_pool {
         // freed blocks stay reserved only while it lives. Holding it here keeps the
         // pool for every hook created later.
         std::shared_ptr<safetyhook::Allocator> g_allocator;
+#pragma clang diagnostic pop
 
         auto main_image_result() -> std::expected<std::uintptr_t, std::string> & {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
             static std::expected<std::uintptr_t, std::string> instance =
                 std::unexpected(std::string("not attempted"));
+#pragma clang diagnostic pop
             return instance;
         }
-#pragma clang diagnostic pop
 
         auto allocator_error_name(safetyhook::Allocator::Error err) -> std::string {
             switch (err) {

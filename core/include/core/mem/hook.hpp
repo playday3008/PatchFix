@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 #include <expected>
 #include <string>
@@ -91,12 +90,9 @@ namespace mem::hook {
         // Callers that pass an end emulate the instructions they erase. If the
         // erase fails the originals still run and the functor's emulation runs on
         // top, applying the transform twice, so refuse to install instead.
-        const std::size_t         size = end > addr ? end - addr : 0;
-        std::vector<std::uint8_t> saved(size);
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-        std::memcpy(saved.data(), reinterpret_cast<const void *>(addr), size);
-#pragma clang diagnostic pop
+        const std::size_t               size     = end > addr ? end - addr : 0;
+        const auto                      original = span_at<const std::uint8_t>(addr, size);
+        const std::vector<std::uint8_t> saved(original.begin(), original.end());
         if (size != 0 && !nop(addr, size)) {
             return std::unexpected("MidHook: failed to erase the replaced instructions");
         }

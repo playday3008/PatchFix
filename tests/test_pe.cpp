@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <iterator>
+#include <string_view>
 #include <vector>
 
 #include <Windows.h>
@@ -112,4 +113,21 @@ TEST_CASE("rva_to_file_offset refuses a section table past the end of the file")
     auto img = make_image();
     img.resize(0xA0);
     REQUIRE_FALSE(win32::pe::rva_to_file_offset(img, 0x1000).has_value());
+}
+
+TEST_CASE("sections reads short and full-width section names") {
+    // sections() reads the headers in place; vector storage is new-aligned, so
+    // the NT headers at 0x80 are aligned too.
+    auto img = make_image();
+
+    constexpr std::size_t table = 0x80 + offsetof(IMAGE_NT_HEADERS32, OptionalHeader) + 8;
+    constexpr std::size_t name  = offsetof(IMAGE_SECTION_HEADER, Name);
+    std::ranges::copy(std::string_view {".text"}, std::next(img.begin(), table + name));
+    std::ranges::copy(std::string_view {"LONGNAME"},
+                      std::next(img.begin(), table + sizeof(IMAGE_SECTION_HEADER) + name));
+
+    const auto secs = win32::pe::sections(reinterpret_cast<HMODULE>(img.data()));
+    REQUIRE(secs.size() == 2);
+    CHECK(secs.at(0).name == ".text");
+    CHECK(secs.at(1).name == "LONGNAME");
 }

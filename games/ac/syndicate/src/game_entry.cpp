@@ -11,8 +11,6 @@
 #include "games/run.hpp"
 
 namespace games {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wlanguage-extension-token"
     void init(HMODULE hModule, const std::stop_token &stop) {
         __try {
             games::run<games::ac::Syndicate>(hModule, stop, games::ac::syndicate::registry());
@@ -20,5 +18,4 @@ namespace games {
             logger::get()->critical("Fatal exception during init — plugin disabled");
         }
     }
-#pragma clang diagnostic pop
 } // namespace games

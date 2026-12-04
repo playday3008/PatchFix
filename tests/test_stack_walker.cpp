@@ -23,15 +23,12 @@ namespace {
         return EXCEPTION_EXECUTE_HANDLER;
     }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wlanguage-extension-token"
     [[gnu::noinline]] void raise_and_capture() {
         __try {
             RaiseException(0xE0000001, 0, 0, nullptr);
         } __except (filter(GetExceptionInformation())) {
         }
     }
-#pragma clang diagnostic pop
 
     // Two more real frames between the raise and the test body.
     volatile int g_sink = 0;
@@ -63,23 +60,18 @@ namespace {
     // faulting load away.
     const volatile int *volatile g_bad_ptr = nullptr;
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wlanguage-extension-token"
     [[gnu::noinline]] void fault_in_leaf() {
         __try {
             g_sink = leaf_read(g_bad_ptr);
         } __except (filter(GetExceptionInformation())) {
         }
     }
-#pragma clang diagnostic pop
 
     // A call through a null function pointer faults with the program counter at
     // 0. The walk must still record that frame and reach the caller.
     using NullFn              = void (*)();
     volatile NullFn g_null_fn = nullptr;
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wlanguage-extension-token"
     [[gnu::noinline]] void fault_on_null_call() {
         __try {
             g_null_fn();
@@ -120,7 +112,6 @@ namespace {
         } __except (corrupt_filter(GetExceptionInformation())) {
         }
     }
-#pragma clang diagnostic pop
 } // namespace
 
 TEST_CASE("capture_stack walks past the faulting frame", "[stack_walker]") {

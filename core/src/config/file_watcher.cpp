@@ -23,13 +23,13 @@
 #include "core/win32/utf8.hpp"
 
 namespace config {
+    auto watcher() -> std::unique_ptr<FileWatcher> & {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
-    auto watcher() -> std::unique_ptr<FileWatcher> & {
         static std::unique_ptr<FileWatcher> instance;
+#pragma clang diagnostic pop
         return instance;
     }
-#pragma clang diagnostic pop
 
     FileWatcher::FileWatcher(const std::filesystem::path &file_path, Callback on_change)
         : m_dir_path(file_path.parent_path().empty() ? std::filesystem::path(".")
@@ -125,16 +125,12 @@ namespace config {
         // record is bounds-checked against what ReadDirectoryChangesW actually wrote.
         std::size_t offset = 0;
         while (offset + sizeof(FILE_NOTIFY_INFORMATION) <= records.size()) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
+            const auto &record = records.subspan(offset).front();
 #ifdef START_LIFETIME_AS_AVAILABLE
-            const auto *info = std::start_lifetime_as<const FILE_NOTIFY_INFORMATION>(
-                records.subspan(offset).data());
+            const auto *info = std::start_lifetime_as<const FILE_NOTIFY_INFORMATION>(&record);
 #else
-            const auto *info =
-                reinterpret_cast<const FILE_NOTIFY_INFORMATION *>(records.subspan(offset).data());
+            const auto *info = reinterpret_cast<const FILE_NOTIFY_INFORMATION *>(&record);
 #endif
-#pragma clang diagnostic pop
 
             const std::size_t name_end =
                 offsetof(FILE_NOTIFY_INFORMATION, FileName) + info->FileNameLength;

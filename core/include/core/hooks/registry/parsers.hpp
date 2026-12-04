@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,21 +15,16 @@
 #include <utility>
 
 namespace hooks::detail {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
     /// `std::from_chars` over a `string_view`, which need not be null-terminated.
     template<typename T>
     auto sv_from_chars(std::string_view sv, T &value) -> std::from_chars_result {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        return std::from_chars(sv.data(), sv.data() + sv.size(), value);
+        return std::from_chars(std::to_address(sv.begin()), std::to_address(sv.end()), value);
     }
 
     /// True when `from_chars` consumed the whole view, not just a valid prefix.
     inline auto consumed_all(std::string_view sv, const char *end) -> bool {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        return end == sv.data() + sv.size();
+        return end == std::to_address(sv.end());
     }
-#pragma clang diagnostic pop
 
     /// `sv` without leading and trailing characters that `std::isspace` accepts.
     inline auto trim(std::string_view sv) -> std::string_view {

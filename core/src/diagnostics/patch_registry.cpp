@@ -11,10 +11,10 @@
 
 namespace diagnostics::patch_registry {
     namespace {
+        std::shared_mutex g_mutex;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        std::shared_mutex  g_mutex;
         std::vector<Entry> g_patches;
 #pragma clang diagnostic pop
     } // namespace

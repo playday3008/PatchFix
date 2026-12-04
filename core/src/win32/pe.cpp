@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 #include <algorithm>
 #include <array>
@@ -16,6 +15,8 @@
 #include <vector>
 
 #include <Windows.h>
+
+#include "core/mem/write.hpp"
 
 namespace win32::pe {
     namespace {
@@ -52,20 +53,17 @@ namespace win32::pe {
             return {};
         }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
-        auto headers = std::span(IMAGE_FIRST_SECTION(nt), nt->FileHeader.NumberOfSections);
-#pragma clang diagnostic pop
+        const auto headers = mem::span_at<const IMAGE_SECTION_HEADER>(
+            reinterpret_cast<std::uintptr_t>(IMAGE_FIRST_SECTION(nt)),
+            nt->FileHeader.NumberOfSections);
 
         std::vector<Section> result;
         result.reserve(headers.size());
 
         for (const auto &sec : headers) {
-            const auto *raw_name = reinterpret_cast<const char *>(sec.Name);
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-            auto name = std::string(raw_name, ::strnlen(raw_name, IMAGE_SIZEOF_SHORT_NAME));
-#pragma clang diagnostic pop
+            // Null-padded to 8 bytes, with no terminator when the name fills them.
+            const auto raw_name = std::span {sec.Name};
+            auto       name     = std::string(raw_name.begin(), std::ranges::find(raw_name, 0));
 
             result.push_back({
                 .name            = std::move(name),

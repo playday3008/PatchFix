@@ -50,9 +50,16 @@ include(cmake/PatchFix.cmake)
 option(PATCHFIX_WERROR "Treat warnings as errors" OFF)
 
 set(SHARED_COMPILE_OPTIONS
+    # Enable all warnings, extra warnings, and pedantic warnings.
+    # Error on warnings if PATCHFIX_WERROR is ON.
     -Wall -Wextra -Wpedantic
-    -Wdocumentation
     $<$<BOOL:${PATCHFIX_WERROR}>:-Werror>
+
+    # Enable warnings for documentation comments, which are used in the codebase.
+    -Wdocumentation
+
+    # We use __try/__except (SEH), which is Microsoft-specific language extension.
+    -Wno-language-extension-token
 )
 
 set(SHARED_COMPILE_DEFINITIONS

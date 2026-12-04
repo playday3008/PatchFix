@@ -7,12 +7,15 @@
 
 #include <safetyhook.hpp>
 
+#include "core/win32/module.hpp"
+
 namespace diagnostics::unhandled_filter {
+    namespace {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-    namespace {
-        safetyhook::InlineHook                    g_hook;
+        safetyhook::InlineHook g_hook;
+#pragma clang diagnostic pop
         std::atomic<LPTOP_LEVEL_EXCEPTION_FILTER> g_previous {nullptr};
         std::atomic<Reporter>                     g_report {nullptr};
 
@@ -26,10 +29,7 @@ namespace diagnostics::unhandled_filter {
             return g_previous.exchange(filter);
         }
     } // namespace
-#pragma clang diagnostic pop
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wlanguage-extension-token"
     auto WINAPI filter(EXCEPTION_POINTERS *ep) -> LONG {
         auto *report = g_report.load(std::memory_order_acquire);
         // A stack overflow leaves a few KB of stack, far less than the reporter
@@ -50,18 +50,15 @@ namespace diagnostics::unhandled_filter {
         auto *previous = g_previous.load(std::memory_order_acquire);
         return previous != nullptr ? previous(ep) : EXCEPTION_CONTINUE_SEARCH;
     }
-#pragma clang diagnostic pop
 
     auto install(Reporter report) -> bool {
         if (g_hook) {
             return true;
         }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wcast-function-type-strict"
-        auto *target = reinterpret_cast<decltype(SetUnhandledExceptionFilter) *>(
-            GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetUnhandledExceptionFilter"));
-#pragma clang diagnostic pop
+        auto *target = win32::module::proc<decltype(SetUnhandledExceptionFilter)>(
+            GetModuleHandleW(L"kernel32.dll"),
+            "SetUnhandledExceptionFilter");
         if (target == nullptr) {
             return false;
         }

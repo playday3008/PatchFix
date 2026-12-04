@@ -10,13 +10,11 @@
 
 #include "core/mem/hook.hpp"
 
+#include "games/ac/rogue/structs.hpp"
+
 namespace hooks {
     namespace {
         using Tag = games::ac::rogue::ModeIndexGuardHook;
-
-        // Display manager -> swapchain owner, then its mode list and entry count.
-        constexpr std::uintptr_t k_display_owner = 0xA08;
-        constexpr std::uintptr_t k_mode_count    = 0x1B2;
 
         // Stack layout at the entry of the getter: return address, then the fifth
         // argument (the refresh rate out parameter) in its home slot.
@@ -27,9 +25,9 @@ namespace hooks {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        mem::MidHook          g_hook;
-        std::atomic<unsigned> g_reports {0};
+        mem::MidHook g_hook;
 #pragma clang diagnostic pop
+        std::atomic<unsigned> g_reports {0};
 
         // The getter indexes its mode array with no bounds check, so the -1 the
         // settings code stores when the saved mode is missing from the list reads
@@ -39,12 +37,13 @@ namespace hooks {
             [[maybe_unused]] static constexpr std::string_view name = "ModeIndexGuard";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                const auto owner = *reinterpret_cast<std::uintptr_t *>(regs.rcx + k_display_owner);
-                if (owner == 0) {
+                const auto *renderer =
+                    reinterpret_cast<const games::ac::rogue::DisplayManager *>(regs.rcx)->renderer;
+                if (renderer == nullptr) {
                     return;
                 }
 
-                const auto count = *reinterpret_cast<std::uint16_t *>(owner + k_mode_count);
+                const auto count = renderer->mode_count;
                 const auto index = static_cast<std::uint32_t>(regs.rdx);
                 if (index < count) {
                     return;

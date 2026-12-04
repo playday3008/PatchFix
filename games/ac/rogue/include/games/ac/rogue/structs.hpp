@@ -5,6 +5,8 @@
 
 #include <array>
 
+#include <dxgi.h>
+
 namespace games::ac::rogue {
     /// Display configuration the viewport fit and the multi-monitor check read their size from.
     struct DisplaySettings {
@@ -158,4 +160,64 @@ namespace games::ac::rogue {
     static_assert(0x2D0 == offsetof(GameState, save_ref));
     static_assert(0x2D8 == offsetof(GameState, checkpoint_ref));
     static_assert(0x2E0 == sizeof(GameState));
+
+    /// Swapchain owner built by `sub_1406F3DD0`; holds the output and the display mode list that
+    /// `sub_1406F0880` fills and `sub_1406D8C20` indexes. Not fully mapped. The mode list is the
+    /// engine's growable array: pointer, capacity in the low 14 bits, count.
+    struct Renderer {
+        std::array<std::byte, 0x18>  _pad000;
+        IDXGIOutput                 *output; ///< +0x018, first output, set by the ctor
+        std::array<std::byte, 0x130> _pad020;
+        DXGI_FORMAT                  format; ///< +0x150, passed to GetDisplayModeList
+        std::array<std::byte, 0x54>  _pad154;
+        DXGI_MODE_DESC              *modes; ///< +0x1A8
+        /// +0x1B0. Only the low 14 bits are the capacity; the game reads this as a dword with
+        /// the count above it and masks with 0x3FFF. Bits 14 and 15 are flags: the array reserve
+        /// (`sub_1417AB020`) frees the old buffer only when bit 15 is clear. Bit 14 is
+        /// unidentified.
+        std::uint16_t mode_capacity;
+        std::uint16_t mode_count; ///< +0x1B2
+    };
+    static_assert(0x018 == offsetof(Renderer, output));
+    static_assert(0x150 == offsetof(Renderer, format));
+    static_assert(0x1A8 == offsetof(Renderer, modes));
+    static_assert(0x1B0 == offsetof(Renderer, mode_capacity));
+    static_assert(0x1B2 == offsetof(Renderer, mode_count));
+
+    /// Display manager whose `renderer` `sub_1406F4140` creates; the mode getter
+    /// `sub_1406D8C20` reaches the mode list through it. Not fully mapped.
+    struct DisplayManager {
+        std::array<std::byte, 0xA08> _pad000;
+        Renderer                    *renderer; ///< +0xA08
+    };
+    static_assert(0xA08 == offsetof(DisplayManager, renderer));
+
+    /// Entry of a sequence track binding's target array (`sub_140390A00`).
+    struct TrackBindingEntry {
+        std::array<std::byte, 0x28> _pad00;
+        std::uintptr_t              target; ///< +0x28, object whose property the track drives
+        std::array<std::byte, 0x08> _pad30;
+    };
+    static_assert(0x28 == offsetof(TrackBindingEntry, target));
+    static_assert(0x38 == sizeof(TrackBindingEntry));
+
+    /// Sequence track binding at the weight dispatcher (`sub_140390A00`, rbx). Not fully mapped.
+    struct TrackBinding {
+        std::array<std::byte, 0x08> _pad000;
+        const std::uint32_t        *descriptor; ///< +0x008, low three bits select the blend
+        std::array<std::byte, 0xF8> _pad010;
+        const TrackBindingEntry    *entries; ///< +0x108
+        std::array<std::byte, 0x02> _pad110;
+        std::uint16_t               count; ///< +0x112
+    };
+    static_assert(0x008 == offsetof(TrackBinding, descriptor));
+    static_assert(0x108 == offsetof(TrackBinding, entries));
+    static_assert(0x112 == offsetof(TrackBinding, count));
+
+    /// Camera manager behind the global `camera_manager_load` reads. Not fully mapped.
+    struct CameraManager {
+        std::array<std::byte, 0x38> _pad00;
+        std::uintptr_t              camera_fx; ///< +0x38, CameraFXInterface
+    };
+    static_assert(0x38 == offsetof(CameraManager, camera_fx));
 } // namespace games::ac::rogue

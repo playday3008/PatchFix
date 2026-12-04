@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 #include <algorithm>
 #include <array>
@@ -61,13 +60,9 @@ namespace diagnostics {
             if (h == nullptr) {
                 return d;
             }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wcast-function-type-strict"
-#define DBGHELP_RESOLVE(name) \
-    d.p##name = reinterpret_cast<decltype(name) *>(GetProcAddress(h, #name));
+#define DBGHELP_RESOLVE(name) d.p##name = win32::module::proc<decltype(name)>(h, #name);
             DBGHELP_EXPORTS(DBGHELP_RESOLVE)
 #undef DBGHELP_RESOLVE
-#pragma clang diagnostic pop
             if (d.pSymInitialize == nullptr || d.pSymGetOptions == nullptr ||
                 d.pSymSetOptions == nullptr ||
                 DuplicateHandle(GetCurrentProcess(),
@@ -112,6 +107,13 @@ namespace diagnostics {
             ++count;
             return count != buf.size();
         }
+
+        // SYMBOL_INFO with room for the name DbgHelp writes past its one-char `Name`.
+        struct SymbolBuffer {
+            SYMBOL_INFO                     info;
+            std::array<char, k_max_sym_len> name_tail;
+        };
+        static_assert(offsetof(SymbolBuffer, name_tail) == sizeof(SYMBOL_INFO));
     } // namespace
 
     void init_dbghelp() {
@@ -269,8 +271,6 @@ namespace diagnostics {
             }
         }
 
-#    pragma clang diagnostic push
-#    pragma clang diagnostic ignored "-Wlanguage-extension-token"
         void walk(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
             // A smashed stack makes RtlVirtualUnwind fault; keep the frames found so far.
             __try {
@@ -278,7 +278,6 @@ namespace diagnostics {
             } __except (EXCEPTION_EXECUTE_HANDLER) {
             }
         }
-#    pragma clang diagnostic pop
     } // namespace
 #else
 #    error Unsupported architecture
@@ -288,11 +287,7 @@ namespace diagnostics {
         if (buf.empty()) {
             return buf;
         }
-        CONTEXT local_ctx {};
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-        std::memcpy(&local_ctx, ctx, sizeof(CONTEXT));
-#pragma clang diagnostic pop
+        CONTEXT local_ctx = *ctx;
 
         std::size_t count = 0;
         walk(local_ctx, buf, count);
@@ -321,11 +316,8 @@ namespace diagnostics {
             return;
         }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
-        alignas(SYMBOL_INFO) std::array<std::byte, sizeof(SYMBOL_INFO) + k_max_sym_len> buf {};
-        auto *symbol = reinterpret_cast<SYMBOL_INFO *>(buf.data());
-#pragma clang diagnostic pop
+        SymbolBuffer buf {};
+        auto        *symbol  = &buf.info;
         symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
         symbol->MaxNameLen   = k_max_sym_len - 1;
 
@@ -347,7 +339,7 @@ namespace diagnostics {
                 frame.address != 0 && &frame != frames.data() ? frame.address - 1 : frame.address;
             if (api->pSymFromAddr(api->session, lookup, &displacement, symbol) != FALSE) {
                 // SYMBOL_INFO::Name is declared CHAR[1] but is a flexible array member; the
-                // real storage is the k_max_sym_len tail of buf. Decay it explicitly.
+                // real storage runs on into buf.name_tail. Decay it explicitly.
                 const auto *name     = static_cast<const char *>(symbol->Name);
                 auto        name_len = std::char_traits<char>::length(name);
                 auto        copy_len = std::min(name_len, k_max_sym_len - 1);

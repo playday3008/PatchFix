@@ -34,9 +34,9 @@ namespace hooks {
                     ctx->state->device_manager == nullptr) {
                     return;
                 }
-                const auto &slot = ctx->state->device_manager->active_slot();
+                const auto *slot = ctx->state->device_manager->active_slot();
 
-                if (slot.device_type == 0) {
+                if (slot == nullptr || slot->device_type == 0) {
                     return;
                 }
 

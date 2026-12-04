@@ -12,6 +12,7 @@ add_executable(PatchFix.Tests
     test_trampoline_pool.cpp
     test_unhandled_filter.cpp
     test_seh_guard.cpp
+    test_mem_read.cpp
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/crash_report.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/hook_context.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/minidump.cpp"
@@ -38,6 +39,17 @@ target_include_directories(PatchFix.Tests PRIVATE
 
 target_compile_definitions(PatchFix.Tests PRIVATE ${SHARED_COMPILE_DEFINITIONS})
 target_compile_options(PatchFix.Tests PRIVATE ${SHARED_COMPILE_OPTIONS})
+
+# UB checks, so undefined behaviour such as a misaligned load fails a test
+# instead of passing silently. Trap mode needs no sanitizer runtime and works
+# under wine. The function check reads a signature before each indirect callee
+# and faults on OS callbacks like the previous unhandled-exception filter, so it
+# is off.
+target_compile_options(PatchFix.Tests PRIVATE
+    -fsanitize=undefined,local-bounds
+    -fno-sanitize=function
+    -fsanitize-trap=all
+)
 
 set_target_properties(PatchFix.Tests PROPERTIES
     CXX_STANDARD 23

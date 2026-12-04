@@ -1,7 +1,10 @@
 #include "games/tr/2013/hooks/achievement_sync.hpp"
 
+#include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -13,6 +16,7 @@
 #include "core/mem/write.hpp"
 
 #include "games/tr/2013/registry.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace hooks {
     namespace {
@@ -36,16 +40,9 @@ namespace hooks {
         // grant(manager, entry); skips entries without a store achievement.
         using GrantFn = void __thiscall(void *manager, const void *entry);
 
-        // Achievement table header {sp_count, sp_entries, mp_count, mp_entries},
-        // loaded from game data.
-        constexpr std::uintptr_t k_mp_count_offset   = 0x08;
-        constexpr std::uintptr_t k_mp_entries_offset = 0x0C;
-        constexpr std::uintptr_t k_entry_size        = 76;
-
-        // The manager points at the profile data, whose multiplayer flag bytes
-        // follow 512 single-player ones.
-        constexpr std::uintptr_t k_mp_flags_offset = 0x1258;
-        constexpr std::uint32_t  k_mp_flags_size   = 0x200;
+        using games::tr::tr2013::AchievementEntry;
+        using games::tr::tr2013::AchievementTable;
+        using games::tr::tr2013::LocalPlayerProfileData;
 
         // The table-count function starts `push ebp; mov ebp, esp; mov eax,
         // [table]`; the address of the table pointer is the mov operand.
@@ -69,23 +66,22 @@ namespace hooks {
                 if (!games::tr::tr2013::registry().enabled<Tag>()) {
                     return;
                 }
-                auto      *manager = reinterpret_cast<void *>(regs.eax);
-                const auto profile = mem::read<std::uintptr_t>(regs.eax);
-                const auto table   = mem::read<std::uintptr_t>(g_table_ptr);
-                if (profile == 0 || table == 0) {
+                auto       *manager = reinterpret_cast<void *>(regs.eax);
+                const auto *profile = mem::read<const LocalPlayerProfileData *>(regs.eax);
+                const auto *table   = mem::read<const AchievementTable *>(g_table_ptr);
+                if (profile == nullptr || table == nullptr || table->mp_entries == nullptr) {
                     return;
                 }
-                const auto count   = mem::read<std::uint32_t>(table + k_mp_count_offset);
-                const auto entries = mem::read<std::uintptr_t>(table + k_mp_entries_offset);
+                const auto entries = mem::span_at<const AchievementEntry>(
+                    reinterpret_cast<std::uintptr_t>(table->mp_entries),
+                    std::min<std::size_t>(table->mp_count, profile->mp_flags.size()));
 
                 std::uint32_t granted = 0;
-                for (std::uint32_t i = 0; i < count && i < k_mp_flags_size; ++i) {
-                    if (mem::read<std::uint8_t>(profile + k_mp_flags_offset + i) == 0) {
+                for (const auto [flag, entry] : std::views::zip(profile->mp_flags, entries)) {
+                    if (flag == 0) {
                         continue;
                     }
-                    const auto *entry =
-                        reinterpret_cast<const void *>(entries + (i * k_entry_size));
-                    mem::invoke<GrantFn>(g_grant, manager, entry);
+                    mem::invoke<GrantFn>(g_grant, manager, &entry);
                     ++granted;
                 }
                 logger::get()->debug(

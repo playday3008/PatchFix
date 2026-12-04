@@ -2,8 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <span>
@@ -38,21 +38,14 @@ namespace mem {
             }
             auto hook_name = diagnostics::hook_context::name();
             if (!hook_name.empty()) {
-                const auto *src = reinterpret_cast<const std::uint8_t *>(addr);
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
-                const std::span<const std::uint8_t> original {src, bytes.size()};
-#pragma clang diagnostic pop
+                const auto original = span_at<const std::uint8_t>(addr, bytes.size());
                 diagnostics::patch_registry::add(addr,
                                                  bytes.size(),
                                                  original,
                                                  hook_name,
                                                  diagnostics::patch_registry::Type::byte_write);
             }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-            std::memcpy(reinterpret_cast<void *>(addr), bytes.data(), bytes.size());
-#pragma clang diagnostic pop
+            std::ranges::copy(bytes, span_at<std::uint8_t>(addr, bytes.size()).begin());
             FlushInstructionCache(GetCurrentProcess(),
                                   reinterpret_cast<void *>(addr),
                                   bytes.size());
@@ -62,11 +55,8 @@ namespace mem {
     } // namespace
 
     auto write(std::uintptr_t addr, const void *data, std::size_t size) -> bool {
-        const auto *src = static_cast<const std::uint8_t *>(data);
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
-        return patch(addr, {src, size});
-#pragma clang diagnostic pop
+        return patch(addr,
+                     span_at<const std::uint8_t>(reinterpret_cast<std::uintptr_t>(data), size));
     }
 
     auto nop(std::uintptr_t addr, std::size_t count) -> bool {

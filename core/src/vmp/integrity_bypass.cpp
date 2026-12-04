@@ -20,12 +20,10 @@
 #include "core/logger.hpp"
 
 #include "core/mem/insn.hpp"
+#include "core/win32/module.hpp"
 #include "core/win32/pe.hpp"
 
 namespace vmp::integrity_bypass {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wexit-time-destructors"
-#pragma clang diagnostic ignored "-Wglobal-constructors"
     namespace {
         struct Sections {
             // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
@@ -81,12 +79,16 @@ namespace vmp::integrity_bypass {
         }
 
         std::atomic<bool> g_active {false};
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+#pragma clang diagnostic ignored "-Wglobal-constructors"
         // Written once in install() before the inline hook is armed.
         // hk_create_thread can only run after the hook is live, and safetyhook's
         // InlineHook::create provides a full memory barrier, so this is safe.
         Sections               g_sections;
         safetyhook::InlineHook g_create_thread_hook;
-        std::atomic<int>       g_blocked_count {0};
+#pragma clang diagnostic pop
+        std::atomic<int> g_blocked_count {0};
 
         // VMP's original param may leak,
         // but letting the integrity thread run would crash the process.
@@ -110,7 +112,6 @@ namespace vmp::integrity_bypass {
                 .stdcall<HANDLE>(attrs, stack_size, start, param, flags, thread_id);
         }
     } // namespace
-#pragma clang diagnostic pop
 
     auto active() -> bool {
         return g_active.load(std::memory_order_acquire);
@@ -125,11 +126,8 @@ namespace vmp::integrity_bypass {
 
         NtCurrentTeb()->ProcessEnvironmentBlock->BeingDebugged = 0;
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wcast-function-type-strict"
-        auto *ct = reinterpret_cast<decltype(CreateThread) *>(
-            GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateThread"));
-#pragma clang diagnostic pop
+        auto *ct = win32::module::proc<decltype(CreateThread)>(GetModuleHandleW(L"kernel32.dll"),
+                                                               "CreateThread");
 
         if (ct == nullptr) {
             return false;

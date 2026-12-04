@@ -16,6 +16,7 @@
 #include "core/mem/write.hpp"
 
 #include "games/ac/rogue/registry.hpp"
+#include "games/ac/rogue/structs.hpp"
 
 namespace hooks {
     namespace {
@@ -29,19 +30,13 @@ namespace hooks {
         // 200. Scaling the weight by the measured frame time restores the rate the
         // curve was tuned for.
 
-        // Camera manager -> CameraFXInterface.
-        constexpr std::uintptr_t k_camera_fx_slot = 0x38;
+        using games::ac::rogue::CameraManager;
+        using games::ac::rogue::TrackBinding;
+        using games::ac::rogue::TrackBindingEntry;
 
-        // Track binding layout at the dispatcher: [rbx+8] is the descriptor, whose
-        // low three flag bits select the blend function; [rbx+264] is an array of
-        // 56-byte entries (count at +274) whose +40 is the property owner.
-        constexpr std::uintptr_t k_binding_descriptor = 0x08;
-        constexpr std::uintptr_t k_binding_entries    = 264;
-        constexpr std::uintptr_t k_binding_count      = 274;
-        constexpr std::uintptr_t k_entry_size         = 56;
-        constexpr std::uintptr_t k_entry_target       = 40;
-        constexpr std::uint32_t  k_mode_mask          = 7;
-        constexpr std::uint32_t  k_mode_additive      = 1;
+        // Blend function in the low three bits of the binding's descriptor.
+        constexpr std::uint32_t k_mode_mask     = 7;
+        constexpr std::uint32_t k_mode_additive = 1;
 
         // Frame interval smoothing. A hitch would otherwise scale one frame's
         // increment by a huge factor; the correction wants the sustained rate.
@@ -54,32 +49,27 @@ namespace hooks {
 #pragma clang diagnostic ignored "-Wglobal-constructors"
         mem::MidHook g_frame_hook;
         mem::MidHook g_weight_hook;
+#pragma clang diagnostic pop
 
         std::uintptr_t             g_camera_manager = 0;
         std::atomic<float>         g_reference_fps {30.0F};
         std::atomic<float>         g_frame_dt {0.0F};
         std::atomic<std::uint64_t> g_prev_ticks {0};
         std::int64_t               g_qpc_frequency = 0;
-#pragma clang diagnostic pop
 
         auto camera_fx() -> std::uintptr_t {
-            const auto manager = mem::read<std::uintptr_t>(g_camera_manager);
-            return manager == 0 ? 0 : mem::read<std::uintptr_t>(manager + k_camera_fx_slot);
+            const auto *manager = mem::read<const CameraManager *>(g_camera_manager);
+            return manager == nullptr ? 0 : manager->camera_fx;
         }
 
-        auto binding_targets(std::uintptr_t binding, std::uintptr_t object) -> bool {
-            const auto entries = mem::read<std::uintptr_t>(binding + k_binding_entries);
-            const auto count   = mem::read<std::uint16_t>(binding + k_binding_count);
-            if (entries == 0) {
+        auto binding_targets(const TrackBinding &binding, std::uintptr_t object) -> bool {
+            if (binding.entries == nullptr) {
                 return false;
             }
-            for (std::uint16_t i = 0; i < count; ++i) {
-                if (mem::read<std::uintptr_t>(entries + (i * k_entry_size) + k_entry_target) ==
-                    object) {
-                    return true;
-                }
-            }
-            return false;
+            const auto entries = mem::span_at<const TrackBindingEntry>(
+                reinterpret_cast<std::uintptr_t>(binding.entries),
+                binding.count);
+            return std::ranges::contains(entries, object, &TrackBindingEntry::target);
         }
 
         // Runs once per rendered frame on the render thread, at the top of the
@@ -110,13 +100,13 @@ namespace hooks {
         struct ScaleTrackWeight {
             [[maybe_unused]] static constexpr std::string_view name = "CameraLean";
             [[maybe_unused]] static void                       operator()(mem::Registers &regs) {
-                const auto descriptor = mem::read<std::uintptr_t>(regs.rbx + k_binding_descriptor);
-                if (descriptor == 0 ||
-                    (mem::read<std::uint32_t>(descriptor) & k_mode_mask) != k_mode_additive) {
+                const auto &binding = *reinterpret_cast<const TrackBinding *>(regs.rbx);
+                if (binding.descriptor == nullptr ||
+                    (*binding.descriptor & k_mode_mask) != k_mode_additive) {
                     return;
                 }
                 const auto fx = camera_fx();
-                if (fx == 0 || !binding_targets(regs.rbx, fx)) {
+                if (fx == 0 || !binding_targets(binding, fx)) {
                     return;
                 }
                 const auto fps = g_reference_fps.load(std::memory_order_relaxed);

@@ -1,8 +1,6 @@
 #include "games/tr/2013/hooks/voice_language.hpp"
 
-#include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 #include <filesystem>
 #include <string_view>
@@ -14,9 +12,11 @@
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/write.hpp"
 #include "core/win32/module.hpp"
 
 #include "games/tr/2013/registry.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace hooks {
     namespace {
@@ -32,14 +32,6 @@ namespace hooks {
 
         // Returns the settings object (nx::NxSettingsImpl).
         using GetSettings = void *(*)();
-        // Settings vtable +0x40: __thiscall set_int(name, category, value),
-        // which writes HKCU\Software\Crystal Dynamics\Tomb Raider\<category>
-        // and updates the cached value. Category 0 is the root key. __fastcall
-        // with an unused edx matches it: this in ecx, callee pops the rest.
-        using SetInt =
-            bool(__fastcall *)(void *self, void *edx, const char *name, int category, int value);
-        // Vtable byte offset 0x40 in this x86 game.
-        constexpr std::size_t k_set_int_slot = 16;
 
         GetSettings g_get_settings = nullptr;
 
@@ -78,18 +70,14 @@ namespace hooks {
                 if (settings == nullptr) {
                     return;
                 }
-                auto *vtable = *static_cast<SetInt **>(settings);
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
-                // Indexes the game's vtable.
-                // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-                if (!vtable[k_set_int_slot](settings, nullptr, "VOLanguage", 0, language)) {
+                const auto *vtable =
+                    static_cast<const games::tr::tr2013::NxSettingsImpl *>(settings)->vtable;
+                if (!vtable->set_int(settings, nullptr, "VOLanguage", 0, language)) {
                     logger::get()->warn(
                         "TR2013 VoiceLanguageHook: failed to save voice language {}",
                         language);
                     return;
                 }
-#pragma clang diagnostic pop
                 logger::get()->info("TR2013 VoiceLanguageHook: saved voice language {}", language);
             }
         };
@@ -180,14 +168,8 @@ namespace hooks {
             g_game_dir = win32::module::path(nullptr).parent_path();
             if (addrs.vo_japanese_dir_flag) {
                 // The pattern lands on the flag's absolute address in a cmp.
-                std::uintptr_t flag = 0;
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-libc-call"
-                std::memcpy(&flag,
-                            reinterpret_cast<const void *>(addrs.vo_japanese_dir_flag.value()),
-                            sizeof(flag));
-#pragma clang diagnostic pop
-                g_japanese_dir = reinterpret_cast<const std::uint8_t *>(flag);
+                const auto flag = mem::read<std::uintptr_t>(addrs.vo_japanese_dir_flag.value());
+                g_japanese_dir  = reinterpret_cast<const std::uint8_t *>(flag);
             }
             auto list_addr   = addrs.vo_menu_list_check.value();
             auto list_result = mem::hook::make<HideStubLanguages>(list_addr);
