@@ -5,59 +5,123 @@
 
 #include <array>
 
+#include <windef.h>
+#include <d3d11.h>
 #include <dxgi.h>
 
-namespace games::ac::rogue {
-    /// Display configuration the viewport fit and the multi-monitor check read their size from.
-    struct DisplaySettings {
-        std::uintptr_t           vtable;             ///< +0x00
-        std::uint32_t            origin_x;           ///< +0x08
-        std::uint32_t            origin_y;           ///< +0x0C
-        float                    width;              ///< +0x10
-        float                    height;             ///< +0x14
-        std::uint8_t             multi_monitor_flag; ///< +0x18
-        std::array<std::byte, 3> pad_19;             ///< +0x19
-        std::uint32_t            single_width;       ///< +0x1C
-    };
-    static_assert(0x00 == offsetof(DisplaySettings, vtable));
-    static_assert(0x08 == offsetof(DisplaySettings, origin_x));
-    static_assert(0x10 == offsetof(DisplaySettings, width));
-    static_assert(0x14 == offsetof(DisplaySettings, height));
-    static_assert(0x18 == offsetof(DisplaySettings, multi_monitor_flag));
-    static_assert(0x1C == offsetof(DisplaySettings, single_width));
-    static_assert(0x20 == sizeof(DisplaySettings));
+#include "games/ac/rogue/language.hpp"
 
-    /// Camera block whose `fov` the FOV store writes.
-    struct CameraSettings {
-        std::array<float, 16> transform; ///< +0x00, 4x4 matrix
-        float                 fov;       ///< +0x40
+namespace games::ac::rogue {
+    /// Reflected string table owner (`LocalizationManager`, vtable 0x1423646D0), kept in the
+    /// global `LOC_INIT` stores `this` to. Left opaque: only passed back to the game.
+    struct LocalizationManager;
+
+    /// Engine growable array header that follows the data pointer: capacity and flags, then the
+    /// count. The game reads the whole header as a dword and masks the capacity with 0x3FFF (the
+    /// mode list at `sub_1406F0880` and the view list at `sub_1405C23B0`). The generic array
+    /// destructors (for example `sub_140006360`) test both flags. The 0x1C-stride reserve the mode
+    /// list uses (`sub_1417AB020`) clears both after it reallocates.
+    struct ArrayHeader {
+        std::uint16_t capacity : 14; ///< +0x00, bits 0-13
+        /// +0x00, bit 14. The destructors run the element destructors only when this is clear.
+        std::uint16_t no_destruct : 1;
+        /// +0x00, bit 15. The destructors and the reserve free the buffer only when this is
+        /// clear.
+        std::uint16_t no_free : 1;
+        std::uint16_t count; ///< +0x02
     };
-    static_assert(0x40 == offsetof(CameraSettings, fov));
-    static_assert(0x44 == sizeof(CameraSettings));
+    static_assert(0x02 == offsetof(ArrayHeader, count));
+    static_assert(0x04 == sizeof(ArrayHeader));
+
+    struct View;
+    struct Renderer;
+
+    /// Display and window object, 0xB30 bytes (allocated in `sub_1406F4780`, ctor
+    /// `sub_1406F4140` over the base `sub_1405C2290`). Not reflected, so the engine has no name
+    /// for it. The viewport fit and the multi-monitor check read their size from it. Not fully
+    /// mapped.
+    struct DisplayManager {
+        const void                 *vtable;             ///< +0x000
+        std::uint32_t               origin_x;           ///< +0x008
+        std::uint32_t               origin_y;           ///< +0x00C
+        float                       width;              ///< +0x010
+        float                       height;             ///< +0x014
+        std::uint8_t                multi_monitor_flag; ///< +0x018
+        std::array<std::byte, 0x03> _pad019;
+        /// +0x01C. Width of one monitor; 800 from the base ctor, width / 3 when the monitor query
+        /// fails.
+        std::uint32_t               single_width;
+        View                      **views;        ///< +0x020, added through vtable slot 1
+        ArrayHeader                 views_header; ///< +0x028
+        std::array<std::byte, 0x1C> _pad02c;
+        /// +0x048. Counts added views whose +0xB0 byte is set.
+        std::uint32_t                flagged_view_count;
+        std::array<std::byte, 0x9B4> _pad04c;
+        HWND                         hwnd;     ///< +0xA00, the window, an `HWND`
+        Renderer                    *renderer; ///< +0xA08
+        std::array<std::byte, 0x120> _padA10;
+    };
+    static_assert(0x000 == offsetof(DisplayManager, vtable));
+    static_assert(0x008 == offsetof(DisplayManager, origin_x));
+    static_assert(0x00C == offsetof(DisplayManager, origin_y));
+    static_assert(0x010 == offsetof(DisplayManager, width));
+    static_assert(0x014 == offsetof(DisplayManager, height));
+    static_assert(0x018 == offsetof(DisplayManager, multi_monitor_flag));
+    static_assert(0x01C == offsetof(DisplayManager, single_width));
+    static_assert(0x020 == offsetof(DisplayManager, views));
+    static_assert(0x028 == offsetof(DisplayManager, views_header));
+    static_assert(0x048 == offsetof(DisplayManager, flagged_view_count));
+    static_assert(0xA00 == offsetof(DisplayManager, hwnd));
+    static_assert(0xA08 == offsetof(DisplayManager, renderer));
+    static_assert(0xB30 == sizeof(DisplayManager));
+
+    /// A rendered view, reflected as `View` (record 0x142DED5E0, ctor `sub_1405C6490`), 0x2CC0
+    /// bytes and no vtable. The FOV store writes its `fov`; `ComputeViewportFitting`
+    /// (`sub_1405A23D0`) reads `fit_mode` and writes `viewport`. Not fully mapped.
+    struct View {
+        std::array<float, 16>       transform; ///< +0x000, 4x4 matrix, identity from the ctor
+        float                       fov;       ///< +0x040, 0.8 from the ctor
+        std::array<std::byte, 0x14> _pad044;
+        /// +0x058. 1 and 3 fit 4:3, 2 fits 16:9 (the ctor default), 4 skips the fit.
+        std::int32_t                fit_mode;
+        std::array<std::byte, 0x24> _pad05c;
+        /// +0x080. Normalized viewport {x, y, width, height} the fit writes.
+        std::array<float, 4>          viewport;
+        std::array<std::byte, 0x108>  _pad090;
+        DisplayManager               *display; ///< +0x198, set when the view is added
+        std::array<std::byte, 0x2B20> _pad1a0;
+    };
+    static_assert(0x000 == offsetof(View, transform));
+    static_assert(0x040 == offsetof(View, fov));
+    static_assert(0x058 == offsetof(View, fit_mode));
+    static_assert(0x080 == offsetof(View, viewport));
+    static_assert(0x198 == offsetof(View, display));
+    static_assert(0x2CC0 == sizeof(View));
 
     /// Two floats, as the 16:9 coordinate fit reads and writes them.
     struct Vec2f {
         float x; ///< +0x00
         float y; ///< +0x04
     };
-    static_assert(sizeof(Vec2f) == 8);
+    static_assert(0x00 == offsetof(Vec2f, x));
+    static_assert(0x04 == offsetof(Vec2f, y));
+    static_assert(0x08 == sizeof(Vec2f));
 
-    /// Language availability bitfields, single instance at 0x142D076F0. Written by
-    /// `InitLanguageFromFile` (`sub_140018570`).
-    struct LanguageBitfields {
-        std::array<std::uintptr_t, 3> internal_ptrs;   ///< +0x00
-        std::uint32_t                 ui_available;    ///< +0x18, one bit per language
-        std::uint32_t                 ui_default;      ///< +0x1C, fallback language index
-        std::uint32_t                 audio_available; ///< +0x20, one bit per language
-        std::uint32_t                 audio_default;   ///< +0x24, fallback language index
+    /// Languages available in one category and the one to fall back to: the UI global at
+    /// 0x142D07708 and the audio global right after it at 0x142D07710, both written by
+    /// `InitLanguageFromFile` (`sub_140018570`). The game loads each as one 8-byte value.
+    struct LanguageAvailability {
+        LanguageMask available; ///< +0x00
+        /// +0x04. `Language` index used when the requested language is not in `available`.
+        std::uint32_t fallback;
     };
-    static_assert(0x18 == offsetof(LanguageBitfields, ui_available));
-    static_assert(0x1C == offsetof(LanguageBitfields, ui_default));
-    static_assert(0x20 == offsetof(LanguageBitfields, audio_available));
-    static_assert(0x24 == offsetof(LanguageBitfields, audio_default));
-    static_assert(0x28 == sizeof(LanguageBitfields));
+    static_assert(0x00 == offsetof(LanguageAvailability, available));
+    static_assert(0x04 == offsetof(LanguageAvailability, fallback));
+    static_assert(0x08 == sizeof(LanguageAvailability));
+    static_assert(sizeof(LanguageMask) == sizeof(std::uint32_t), "the game stores masks as dwords");
 
-    /// Frame pacing state read and updated by `UpdateFrameTiming` (0x140821130).
+    /// Frame pacing state read and updated by `UpdateFrameTiming` (0x140821130), allocated with
+    /// 0xA0 bytes and built by `sub_140811430`. Not reflected.
     struct FrameTiming {
         std::uint32_t         stability_counter; ///< +0x00
         std::int32_t          current_step;      ///< +0x04
@@ -86,9 +150,12 @@ namespace games::ac::rogue {
     static_assert(0x98 == offsetof(FrameTiming, ring_index));
     static_assert(0xA0 == sizeof(FrameTiming));
 
-    /// Engine game state. Global `g_pGameState` at 0x14329ED60; constructor
-    /// `sub_1402AE1C0`, destructor `sub_1402A5660`.
-    struct GameState {
+    /// Engine game state, reflected as `WhiteRoomManager` (record 0x142D73B50, vtable
+    /// 0x142396180). Global `g_pGameState` at 0x14329ED60; constructor `sub_1402AE1C0`, destructor
+    /// `sub_1402A5660`. The `context_ptr_*`, `scene_context`, `world_context`, `session_*`,
+    /// `save_ref` and `checkpoint_ref` fields are refcounted engine handles that start at a shared
+    /// null handle, not raw pointers.
+    struct WhiteRoomManager {
         std::uintptr_t              vtable;          ///< +0x000
         std::array<std::byte, 0x08> pad_008;         ///< +0x008
         std::array<std::byte, 0x10> buffer_1;        ///< +0x010
@@ -97,7 +164,7 @@ namespace games::ac::rogue {
         std::uintptr_t              context_ptr_2;   ///< +0x038
         std::uintptr_t              context_ptr_3;   ///< +0x040
         std::uintptr_t              context_ptr_4;   ///< +0x048
-        std::array<std::byte, 0xF0> list_nodes;      ///< +0x050, 6x IntrusiveListNode (40B each)
+        std::array<std::byte, 0xF0> list_nodes;      ///< +0x050, six self-linked 0x28-byte nodes
         std::array<std::byte, 0x08> link_data;       ///< +0x140
         std::uintptr_t              node_vtable;     ///< +0x148
         std::uintptr_t              self_ptr;        ///< +0x150
@@ -107,7 +174,7 @@ namespace games::ac::rogue {
         std::array<std::byte, 0x10> iface_data_1;    ///< +0x188
         std::uintptr_t              iface_vtable_2;  ///< +0x198
         std::array<std::byte, 0x10> iface_data_2;    ///< +0x1A0
-        std::array<std::byte, 0xB0> event_system;    ///< +0x1B0
+        std::array<std::byte, 0xB0> event_system;    ///< +0x1B0, embedded reflected `Statechart`
         std::uintptr_t              scene_context;   ///< +0x260
         std::array<std::byte, 0x20> pad_268;         ///< +0x268
         std::uint8_t                is_ready;        ///< +0x288
@@ -118,7 +185,7 @@ namespace games::ac::rogue {
         std::uintptr_t              world_context;   ///< +0x290
         std::uintptr_t              session_ref;     ///< +0x298
         std::uintptr_t              session_handler; ///< +0x2A0
-        std::int32_t                state_index;     ///< +0x2A8
+        std::int32_t                state_index;     ///< +0x2A8, -1 for none
         std::array<std::byte, 0x04> pad_2ac;         ///< +0x2AC
         std::uintptr_t              pending_session; ///< +0x2B0
         std::uint8_t                transition_flag; ///< +0x2B8
@@ -132,92 +199,131 @@ namespace games::ac::rogue {
         std::uintptr_t              save_ref;        ///< +0x2D0
         std::uintptr_t              checkpoint_ref;  ///< +0x2D8
     };
-    static_assert(0x000 == offsetof(GameState, vtable));
-    static_assert(0x010 == offsetof(GameState, buffer_1));
-    static_assert(0x020 == offsetof(GameState, buffer_2));
-    static_assert(0x030 == offsetof(GameState, context_ptr_1));
-    static_assert(0x050 == offsetof(GameState, list_nodes));
-    static_assert(0x148 == offsetof(GameState, node_vtable));
-    static_assert(0x150 == offsetof(GameState, self_ptr));
-    static_assert(0x158 == offsetof(GameState, callback_ptr));
-    static_assert(0x160 == offsetof(GameState, scheduler));
-    static_assert(0x180 == offsetof(GameState, iface_vtable_1));
-    static_assert(0x198 == offsetof(GameState, iface_vtable_2));
-    static_assert(0x260 == offsetof(GameState, scene_context));
-    static_assert(0x288 == offsetof(GameState, is_ready));
-    static_assert(0x289 == offsetof(GameState, is_initialized));
-    static_assert(0x28B == offsetof(GameState, update_flag));
-    static_assert(0x290 == offsetof(GameState, world_context));
-    static_assert(0x298 == offsetof(GameState, session_ref));
-    static_assert(0x2A0 == offsetof(GameState, session_handler));
-    static_assert(0x2A8 == offsetof(GameState, state_index));
-    static_assert(0x2B0 == offsetof(GameState, pending_session));
-    static_assert(0x2B8 == offsetof(GameState, transition_flag));
-    static_assert(0x2BC == offsetof(GameState, load_state));
-    static_assert(0x2C0 == offsetof(GameState, pause_flag));
-    static_assert(0x2C4 == offsetof(GameState, pause_mode));
-    static_assert(0x2C8 == offsetof(GameState, cleanup_flag));
-    static_assert(0x2D0 == offsetof(GameState, save_ref));
-    static_assert(0x2D8 == offsetof(GameState, checkpoint_ref));
-    static_assert(0x2E0 == sizeof(GameState));
+    static_assert(0x000 == offsetof(WhiteRoomManager, vtable));
+    static_assert(0x010 == offsetof(WhiteRoomManager, buffer_1));
+    static_assert(0x020 == offsetof(WhiteRoomManager, buffer_2));
+    static_assert(0x030 == offsetof(WhiteRoomManager, context_ptr_1));
+    static_assert(0x038 == offsetof(WhiteRoomManager, context_ptr_2));
+    static_assert(0x040 == offsetof(WhiteRoomManager, context_ptr_3));
+    static_assert(0x048 == offsetof(WhiteRoomManager, context_ptr_4));
+    static_assert(0x050 == offsetof(WhiteRoomManager, list_nodes));
+    static_assert(0x140 == offsetof(WhiteRoomManager, link_data));
+    static_assert(0x148 == offsetof(WhiteRoomManager, node_vtable));
+    static_assert(0x150 == offsetof(WhiteRoomManager, self_ptr));
+    static_assert(0x158 == offsetof(WhiteRoomManager, callback_ptr));
+    static_assert(0x160 == offsetof(WhiteRoomManager, scheduler));
+    static_assert(0x180 == offsetof(WhiteRoomManager, iface_vtable_1));
+    static_assert(0x188 == offsetof(WhiteRoomManager, iface_data_1));
+    static_assert(0x198 == offsetof(WhiteRoomManager, iface_vtable_2));
+    static_assert(0x1A0 == offsetof(WhiteRoomManager, iface_data_2));
+    static_assert(0x1B0 == offsetof(WhiteRoomManager, event_system));
+    static_assert(0x260 == offsetof(WhiteRoomManager, scene_context));
+    static_assert(0x288 == offsetof(WhiteRoomManager, is_ready));
+    static_assert(0x289 == offsetof(WhiteRoomManager, is_initialized));
+    static_assert(0x28B == offsetof(WhiteRoomManager, update_flag));
+    static_assert(0x290 == offsetof(WhiteRoomManager, world_context));
+    static_assert(0x298 == offsetof(WhiteRoomManager, session_ref));
+    static_assert(0x2A0 == offsetof(WhiteRoomManager, session_handler));
+    static_assert(0x2A8 == offsetof(WhiteRoomManager, state_index));
+    static_assert(0x2B0 == offsetof(WhiteRoomManager, pending_session));
+    static_assert(0x2B8 == offsetof(WhiteRoomManager, transition_flag));
+    static_assert(0x2BC == offsetof(WhiteRoomManager, load_state));
+    static_assert(0x2C0 == offsetof(WhiteRoomManager, pause_flag));
+    static_assert(0x2C4 == offsetof(WhiteRoomManager, pause_mode));
+    static_assert(0x2C8 == offsetof(WhiteRoomManager, cleanup_flag));
+    static_assert(0x2D0 == offsetof(WhiteRoomManager, save_ref));
+    static_assert(0x2D8 == offsetof(WhiteRoomManager, checkpoint_ref));
+    static_assert(0x2E0 == sizeof(WhiteRoomManager));
 
-    /// Swapchain owner built by `sub_1406F3DD0`; holds the output and the display mode list that
-    /// `sub_1406F0880` fills and `sub_1406D8C20` indexes. Not fully mapped. The mode list is the
-    /// engine's growable array: pointer, capacity in the low 14 bits, count.
+    /// Swapchain owner, 0x1B8 bytes, allocated and built (`sub_1406F3DD0`) by the
+    /// `DisplayManager` ctor. Holds the output and the display mode list that `sub_1406F0880`
+    /// fills and `sub_1406D8C20` indexes. Not reflected. Not fully mapped.
     struct Renderer {
-        std::array<std::byte, 0x18>  _pad000;
-        IDXGIOutput                 *output; ///< +0x018, first output, set by the ctor
-        std::array<std::byte, 0x130> _pad020;
-        DXGI_FORMAT                  format; ///< +0x150, passed to GetDisplayModeList
-        std::array<std::byte, 0x54>  _pad154;
-        DXGI_MODE_DESC              *modes; ///< +0x1A8
-        /// +0x1B0. Only the low 14 bits are the capacity; the game reads this as a dword with
-        /// the count above it and masks with 0x3FFF. Bits 14 and 15 are flags: the array reserve
-        /// (`sub_1417AB020`) frees the old buffer only when bit 15 is clear. Bit 14 is
-        /// unidentified.
-        std::uint16_t mode_capacity;
-        std::uint16_t mode_count; ///< +0x1B2
+        std::array<std::byte, 0x10>  _pad000;
+        IDXGISwapChain              *swap_chain; ///< +0x010
+        IDXGIOutput                 *output;     ///< +0x018, first output, set by the ctor
+        IDXGIFactory1               *factory;    ///< +0x020, from the adapter's GetParent
+        std::array<std::byte, 0x08>  _pad028;
+        ID3D11Texture2D             *back_buffer; ///< +0x030, from GetBuffer(0)
+        std::array<std::byte, 0x108> _pad038;
+        /// +0x140. Passed to CreateSwapChain; the mode list is enumerated for its
+        /// `BufferDesc.Format` (+0x150).
+        DXGI_SWAP_CHAIN_DESC        swap_chain_desc;
+        std::array<std::byte, 0x10> _pad188;
+        std::uint8_t                fullscreen; ///< +0x198, passed to SetFullscreenState
+        std::array<std::byte, 0x0F> _pad199;
+        DXGI_MODE_DESC             *modes;        ///< +0x1A8
+        ArrayHeader                 modes_header; ///< +0x1B0
+        std::array<std::byte, 0x04> _pad1b4;
     };
+    static_assert(0x010 == offsetof(Renderer, swap_chain));
     static_assert(0x018 == offsetof(Renderer, output));
-    static_assert(0x150 == offsetof(Renderer, format));
+    static_assert(0x020 == offsetof(Renderer, factory));
+    static_assert(0x030 == offsetof(Renderer, back_buffer));
+    static_assert(0x140 == offsetof(Renderer, swap_chain_desc));
+    static_assert(0x150 == offsetof(Renderer, swap_chain_desc) +
+                               offsetof(DXGI_SWAP_CHAIN_DESC, BufferDesc) +
+                               offsetof(DXGI_MODE_DESC, Format));
+    static_assert(0x198 == offsetof(Renderer, fullscreen));
     static_assert(0x1A8 == offsetof(Renderer, modes));
-    static_assert(0x1B0 == offsetof(Renderer, mode_capacity));
-    static_assert(0x1B2 == offsetof(Renderer, mode_count));
-
-    /// Display manager whose `renderer` `sub_1406F4140` creates; the mode getter
-    /// `sub_1406D8C20` reaches the mode list through it. Not fully mapped.
-    struct DisplayManager {
-        std::array<std::byte, 0xA08> _pad000;
-        Renderer                    *renderer; ///< +0xA08
-    };
-    static_assert(0xA08 == offsetof(DisplayManager, renderer));
+    static_assert(0x1B0 == offsetof(Renderer, modes_header));
+    static_assert(0x1B8 == sizeof(Renderer));
 
     /// Entry of a sequence track binding's target array (`sub_140390A00`).
     struct TrackBindingEntry {
         std::array<std::byte, 0x28> _pad00;
-        std::uintptr_t              target; ///< +0x28, object whose property the track drives
+        /// +0x28. Object whose property the track drives, of any reflected type.
+        const void                 *target;
         std::array<std::byte, 0x08> _pad30;
     };
     static_assert(0x28 == offsetof(TrackBindingEntry, target));
     static_assert(0x38 == sizeof(TrackBindingEntry));
 
-    /// Sequence track binding at the weight dispatcher (`sub_140390A00`, rbx). Not fully mapped.
+    /// Sequence track binding at the weight dispatcher (`sub_140390A00`, rbx), 0x120 bytes: its
+    /// caller (`sub_140151FE0`) walks an array of them with that stride. Not fully mapped.
     struct TrackBinding {
         std::array<std::byte, 0x08> _pad000;
         const std::uint32_t        *descriptor; ///< +0x008, low three bits select the blend
         std::array<std::byte, 0xF8> _pad010;
         const TrackBindingEntry    *entries; ///< +0x108
-        std::array<std::byte, 0x02> _pad110;
-        std::uint16_t               count; ///< +0x112
+        /// +0x110. Only `count` is seen read (as a word at +0x112); the capacity half is assumed
+        /// from the engine's array layout.
+        ArrayHeader                 entries_header;
+        std::array<std::byte, 0x0C> _pad114;
     };
     static_assert(0x008 == offsetof(TrackBinding, descriptor));
     static_assert(0x108 == offsetof(TrackBinding, entries));
-    static_assert(0x112 == offsetof(TrackBinding, count));
+    static_assert(0x110 == offsetof(TrackBinding, entries_header));
+    static_assert(0x120 == sizeof(TrackBinding));
 
-    /// Camera manager behind the global `camera_manager_load` reads. Not fully mapped.
-    struct CameraManager {
-        std::array<std::byte, 0x38> _pad00;
-        std::uintptr_t              camera_fx; ///< +0x38, CameraFXInterface
+    /// Camera effect state, reflected as `CameraFXInterface` (record 0x142D8F1D0, vtable
+    /// 0x1423A3D70, ctor `sub_140346910`), 0x58 bytes. The camera FX apply (`sub_14033FC40`) adds
+    /// `position_offset` to the camera position when `enabled` is set. Its reflected properties
+    /// are floats from +0x10 to +0x4C and bytes at +0x50 to +0x52. Not fully mapped.
+    struct CameraFXInterface {
+        const void                 *vtable; ///< +0x00
+        std::array<std::byte, 0x08> _pad08;
+        std::array<float, 3>        position_offset; ///< +0x10
+        std::array<std::byte, 0x34> _pad1c;
+        std::uint8_t                enabled; ///< +0x50, 0 skips the whole FX apply
+        std::array<std::byte, 0x07> _pad51;
     };
-    static_assert(0x38 == offsetof(CameraManager, camera_fx));
+    static_assert(0x00 == offsetof(CameraFXInterface, vtable));
+    static_assert(0x10 == offsetof(CameraFXInterface, position_offset));
+    static_assert(0x50 == offsetof(CameraFXInterface, enabled));
+    static_assert(0x58 == sizeof(CameraFXInterface));
+
+    /// Camera proxy, reflected as `CameraProxy` (record 0x142D910C0, vtable 0x1423A55F0, ctor
+    /// `sub_140361760`), 0x88 bytes, embedded in its owner; the ctor publishes it to the global
+    /// that `camera_proxy_load` reads. Not fully mapped.
+    struct CameraProxy {
+        const void                 *vtable; ///< +0x00
+        std::array<std::byte, 0x30> _pad08;
+        /// +0x38. Created by the ctor through the reflection factory.
+        CameraFXInterface          *camera_fx;
+        std::array<std::byte, 0x48> _pad40;
+    };
+    static_assert(0x00 == offsetof(CameraProxy, vtable));
+    static_assert(0x38 == offsetof(CameraProxy, camera_fx));
+    static_assert(0x88 == sizeof(CameraProxy));
 } // namespace games::ac::rogue

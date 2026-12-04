@@ -43,7 +43,7 @@ namespace hooks {
                     return;
                 }
 
-                const auto count = renderer->mode_count;
+                const auto count = renderer->modes_header.count;
                 const auto index = static_cast<std::uint32_t>(regs.rdx);
                 if (index < count) {
                     return;

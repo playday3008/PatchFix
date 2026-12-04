@@ -33,7 +33,7 @@ namespace hooks {
         using soft_deps = dep_list<>;
 
         static constexpr auto required_patterns = std::array<PatternField, 3> {
-            &Addrs::camera_manager_load,
+            &Addrs::camera_proxy_load,
             &Addrs::track_weight_site,
             &Addrs::camera_interpolate,
         };

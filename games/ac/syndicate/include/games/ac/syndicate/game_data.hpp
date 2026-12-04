@@ -28,9 +28,9 @@ namespace games {
             /// reader. Used only to find `lang_bf_write` at +0x121 when that signature misses.
             std::optional<std::uintptr_t> lang_setup;
             /// Three RIP-relative stores in `InitLanguageFromFile`: `edi` to the menu
-            /// bitfield, `ebx` to the audio bitfield and `eax` to the dword after the menu
-            /// bitfield. The subtitle store from `esi` follows at +0x16. `LanguageUnlock` hooks
-            /// here to force all three bitfields.
+            /// `LanguageAvailability::available`, `ebx` to the audio one and `eax` to the menu
+            /// `current`. The subtitle `available` store from `esi` follows at +0x16.
+            /// `LanguageUnlock` hooks here to force all three masks.
             std::optional<std::uintptr_t> lang_bf_write;
             /// Entry of `ModeList_InsertSorted`, which gets the `ModeEntry` in
             /// `rdx`. `ResolutionFix` returns to the caller, skipping the insert, for modes whose
@@ -43,8 +43,8 @@ namespace games {
             /// Entry of `Display_EnumerateAllModes`, which `PlatformSpecsFix` stubs with `ret`.
             std::optional<std::uintptr_t> specs_enumerate_modes;
             /// Entry of `get_active_device_type` (`sub_142331CA0`), which returns the active
-            /// `DeviceSlot::device_type`; for any device other than the keyboard, `PromptOverride`
-            /// returns the configured `PromptType` instead.
+            /// `DeviceSlot::type`; for any device other than the keyboard, `PromptOverride`
+            /// returns the configured `PromptType` device type instead.
             std::optional<std::uintptr_t> get_active_device_type;
             /// The `jnz` after `cmp byte ptr [rcx+0x104], 0` that skips the camera lerp when the
             /// game's own flag is set; `CameraSmoothing` turns it into `jmp` while

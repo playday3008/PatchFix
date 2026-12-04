@@ -64,7 +64,7 @@ namespace hooks {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const auto *display =
-                    reinterpret_cast<const games::ac::rogue::DisplaySettings *>(regs.rbx);
+                    reinterpret_cast<const games::ac::rogue::DisplayManager *>(regs.rbx);
                 g_cached_width.store(display->width, std::memory_order_relaxed);
                 g_cached_height.store(display->height, std::memory_order_relaxed);
 

@@ -16,7 +16,7 @@
 #include "games/ac/rogue/game_data.hpp"
 
 namespace games::ac::rogue {
-    struct GameState;
+    struct WhiteRoomManager;
     struct GameStateHook {};
 } // namespace games::ac::rogue
 
@@ -24,9 +24,9 @@ namespace hooks {
     /// True between the game's unpause and its next pause, as seen by the `GameStateHook`
     /// sites; false until the first unpause.
     auto is_in_game() -> std::atomic<bool> &;
-    /// The live `GameState`, read from `g_pGameState` at install or adopted from the first pause or
-    /// unpause hook to fire; null until then.
-    auto game_state_ptr() -> std::atomic<games::ac::rogue::GameState *> &;
+    /// The live `WhiteRoomManager` (game state), read from `g_pGameState` at install or adopted
+    /// from the first pause or unpause hook to fire; null until then.
+    auto game_state_ptr() -> std::atomic<games::ac::rogue::WhiteRoomManager *> &;
 
     template<>
     struct HookTraits<games::ac::rogue::GameStateHook> {

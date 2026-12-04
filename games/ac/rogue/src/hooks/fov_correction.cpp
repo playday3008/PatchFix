@@ -49,8 +49,7 @@ namespace hooks {
 
             /// Replays the erased `movss dword ptr [rbx+0x40], xmm6`.
             [[maybe_unused]] static void replay(mem::Registers &regs) {
-                reinterpret_cast<games::ac::rogue::CameraSettings *>(regs.rbx)->fov =
-                    regs.xmm6.f32[0];
+                reinterpret_cast<games::ac::rogue::View *>(regs.rbx)->fov = regs.xmm6.f32[0];
             }
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
@@ -59,7 +58,7 @@ namespace hooks {
                     return;
                 }
 
-                auto *camera = reinterpret_cast<games::ac::rogue::CameraSettings *>(regs.rbx);
+                auto *camera = reinterpret_cast<games::ac::rogue::View *>(regs.rbx);
 
                 float fov = regs.xmm6.f32[0];
 

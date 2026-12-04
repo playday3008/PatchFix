@@ -20,8 +20,8 @@ namespace hooks {
         return instance;
     }
 
-    auto game_state_ptr() -> std::atomic<games::ac::rogue::GameState *> & {
-        static std::atomic<games::ac::rogue::GameState *> instance {nullptr};
+    auto game_state_ptr() -> std::atomic<games::ac::rogue::WhiteRoomManager *> & {
+        static std::atomic<games::ac::rogue::WhiteRoomManager *> instance {nullptr};
         return instance;
     }
 
@@ -49,7 +49,7 @@ namespace hooks {
                 return;
             }
 
-            auto *state       = reinterpret_cast<games::ac::rogue::GameState *>(base);
+            auto *state       = reinterpret_cast<games::ac::rogue::WhiteRoomManager *>(base);
             state->pause_flag = value;
 
             // The engine hands us a live instance here, so adopt it as the cached
@@ -73,7 +73,7 @@ namespace hooks {
 
             /// Replays the erased `mov byte [rcx+2C0h], 0`.
             [[maybe_unused]] static void replay(mem::Registers &regs) {
-                reinterpret_cast<games::ac::rogue::GameState *>(regs.rcx)->pause_flag = 0;
+                reinterpret_cast<games::ac::rogue::WhiteRoomManager *>(regs.rcx)->pause_flag = 0;
             }
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
@@ -87,7 +87,7 @@ namespace hooks {
 
             /// Replays the erased `mov byte [r8+2C0h], 1`.
             [[maybe_unused]] static void replay(mem::Registers &regs) {
-                reinterpret_cast<games::ac::rogue::GameState *>(regs.r8)->pause_flag = 1;
+                reinterpret_cast<games::ac::rogue::WhiteRoomManager *>(regs.r8)->pause_flag = 1;
             }
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
@@ -101,7 +101,7 @@ namespace hooks {
 
             /// Replays the erased `mov byte [rdi+2C0h], 1`.
             [[maybe_unused]] static void replay(mem::Registers &regs) {
-                reinterpret_cast<games::ac::rogue::GameState *>(regs.rdi)->pause_flag = 1;
+                reinterpret_cast<games::ac::rogue::WhiteRoomManager *>(regs.rdi)->pause_flag = 1;
             }
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
@@ -123,7 +123,7 @@ namespace hooks {
                              gs_ptr);
 
         if (gs_ptr != 0) {
-            auto *state = reinterpret_cast<games::ac::rogue::GameState *>(gs_ptr);
+            auto *state = reinterpret_cast<games::ac::rogue::WhiteRoomManager *>(gs_ptr);
             game_state_ptr().store(state, std::memory_order_relaxed);
             logger::get()->trace("GameStateHook: cached GameState* (is_ready={}, pause_mode={}, "
                                  "state_index={})",

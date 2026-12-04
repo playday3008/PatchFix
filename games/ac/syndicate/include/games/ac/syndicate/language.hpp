@@ -39,13 +39,13 @@ namespace games::ac::syndicate {
     static_assert(util::bitfield::counted_enum<Language>);
 
     /// One bit per `Language`, the layout of the game's language availability bitfields.
-    using bf = util::bitfield::mask_t<Language>;
+    using LanguageMask = util::bitfield::mask_t<Language>;
 
     // clang-format off
 
     /// Menu languages that ship in any retail SKU, per PCGamingWiki: every `Language` except
     /// `None`, `Portuguese` and `LocTest`.
-    inline constexpr bf k_all_menu =
+    inline constexpr LanguageMask k_all_menu =
         util::bitfield::bit(Language::English)     |
         util::bitfield::bit(Language::French)      |
         util::bitfield::bit(Language::Spanish)     |
@@ -70,11 +70,11 @@ namespace games::ac::syndicate {
     static_assert(k_all_menu == 0x007BFFFEU);
 
     /// Subtitle languages shipped in any SKU; the same set as `k_all_menu`.
-    inline constexpr bf k_all_subtitle = k_all_menu;
+    inline constexpr LanguageMask k_all_subtitle = k_all_menu;
     static_assert(k_all_subtitle == 0x007BFFFEU);
 
     /// Audio languages shipped in any SKU.
-    inline constexpr bf k_all_audio =
+    inline constexpr LanguageMask k_all_audio =
         util::bitfield::bit(Language::English)     |
         util::bitfield::bit(Language::French)      |
         util::bitfield::bit(Language::Spanish)     |

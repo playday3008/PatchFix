@@ -23,8 +23,6 @@ namespace hooks {
 
         using games::ac::rogue::Renderer;
 
-        constexpr std::uint32_t k_capacity_mask = 0x3FFF;
-
         // The engine drops anything smaller than this before the list is built.
         constexpr std::uint32_t k_min_width  = 800;
         constexpr std::uint32_t k_min_height = 600;
@@ -55,14 +53,14 @@ namespace hooks {
         // the saved mode no longer resolves to an index. Fill the list with every
         // mode the output reports instead, in the order the lookup expects.
         void rebuild(Renderer &renderer) {
-            renderer.mode_count = 0;
+            renderer.modes_header.count = 0;
 
             auto *output = renderer.output;
             if (output == nullptr) {
                 return;
             }
 
-            const auto format = renderer.format;
+            const auto format = renderer.swap_chain_desc.BufferDesc.Format;
 
             UINT available = 0;
             if (FAILED(output->GetDisplayModeList(format,
@@ -105,7 +103,7 @@ namespace hooks {
                 return refresh_hz(a) < refresh_hz(b);
             });
 
-            const auto capacity = renderer.mode_capacity & k_capacity_mask;
+            const auto capacity = renderer.modes_header.capacity;
             if (modes.size() > capacity) {
                 g_reserve(static_cast<void *>(&renderer.modes),
                           static_cast<std::uint32_t>(modes.size()),
@@ -122,7 +120,7 @@ namespace hooks {
                 mem::span_at<DXGI_MODE_DESC>(reinterpret_cast<std::uintptr_t>(renderer.modes),
                                              modes.size())
                     .begin());
-            renderer.mode_count = static_cast<std::uint16_t>(modes.size());
+            renderer.modes_header.count = static_cast<std::uint16_t>(modes.size());
 
             logger::get()->info("FullModeList: published {} modes ({}x{} @{}Hz first, {}x{} @{}Hz "
                                 "last)",
