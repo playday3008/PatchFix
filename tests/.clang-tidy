@@ -1,8 +1,18 @@
 InheritParentConfig: true
+# Unchecked container access: tests index fixed-size arrays they just built, and mINI's operator[]
+# is how they build an INI; it inserts, which at() cannot.
+# EnumCastOutOfRange: Catch2's assertion macros OR ResultDisposition flags into values that are
+# not enumerators, and test_parsers deliberately casts integers outside a sparse enum.
 Checks: >
   -misc-use-anonymous-namespace,
   -misc-non-private-member-variables-in-classes,
   -cppcoreguidelines-pro-type-reinterpret-cast,
   -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
   -concurrency-mt-unsafe,
   -bugprone-exception-escape,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+CheckOptions:
+  # Catch2's assertion macros each add branches and a try block, so a test case with many
+  # assertions crosses the threshold on assertions alone.
+  readability-function-cognitive-complexity.IgnoreMacros: 'true'

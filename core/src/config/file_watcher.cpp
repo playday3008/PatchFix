@@ -19,6 +19,7 @@
 
 #include "core/logger.hpp"
 
+#include "core/config/notify_records.hpp"
 #include "core/win32/unique_handle.hpp"
 #include "core/win32/utf8.hpp"
 
@@ -104,7 +105,7 @@ namespace config {
                 continue;
             }
 
-            if (records_name_our_file(std::span(buffer).first(bytes_returned))) {
+            if (detail::records_name_file(std::span(buffer).first(bytes_returned), m_file_name)) {
                 // Coalesce the burst of writes an editor makes when saving. Waiting on
                 // the stop event rather than sleeping keeps shutdown prompt and stops
                 // us from running the callback on the way out.
@@ -120,21 +121,23 @@ namespace config {
         }
     }
 
-    auto FileWatcher::records_name_our_file(std::span<const std::byte> records) const -> bool {
-        // Offsets come from the kernel, but the buffer is a fixed-size local, so every
-        // record is bounds-checked against what ReadDirectoryChangesW actually wrote.
-        std::size_t offset = 0;
-        while (offset + sizeof(FILE_NOTIFY_INFORMATION) <= records.size()) {
-            const auto &record = records.subspan(offset).front();
+    auto detail::records_name_file(std::span<const std::byte>   records,
+                                   const std::filesystem::path &file_name) -> bool {
+        // Offsets come from the kernel, but every record is still bounds-checked against
+        // `records`, the bytes ReadDirectoryChangesW actually wrote. The checks compare against
+        // the bytes left rather than add to `offset`, which a 32-bit size_t would wrap.
+        const std::wstring_view wanted = file_name.native();
+        std::size_t             offset = 0;
+        while (records.size() - offset >= sizeof(FILE_NOTIFY_INFORMATION)) {
+            const auto  rest   = records.subspan(offset);
+            const auto &record = rest.front();
 #ifdef START_LIFETIME_AS_AVAILABLE
             const auto *info = std::start_lifetime_as<const FILE_NOTIFY_INFORMATION>(&record);
 #else
             const auto *info = reinterpret_cast<const FILE_NOTIFY_INFORMATION *>(&record);
 #endif
 
-            const std::size_t name_end =
-                offsetof(FILE_NOTIFY_INFORMATION, FileName) + info->FileNameLength;
-            if (offset + name_end > records.size()) {
+            if (info->FileNameLength > rest.size() - offsetof(FILE_NOTIFY_INFORMATION, FileName)) {
                 logger::get()->warn("FileWatcher: truncated change record, ignoring");
                 return false;
             }
@@ -142,7 +145,11 @@ namespace config {
             try {
                 const std::wstring_view name(static_cast<LPCWCH>(info->FileName),
                                              info->FileNameLength / sizeof(WCHAR));
-                if (std::filesystem::path(name) == m_file_name) {
+                if (CompareStringOrdinal(name.data(),
+                                         static_cast<int>(name.size()),
+                                         wanted.data(),
+                                         static_cast<int>(wanted.size()),
+                                         TRUE) == CSTR_EQUAL) {
                     logger::get()->trace("FileWatcher: change detected for {}",
                                          win32::utf8::from_wide(name.data(),
                                                                 static_cast<int>(name.size())));
@@ -153,7 +160,7 @@ namespace config {
                 return false;
             }
 
-            if (info->NextEntryOffset == 0) {
+            if (info->NextEntryOffset == 0 || info->NextEntryOffset >= rest.size()) {
                 return false;
             }
             offset += info->NextEntryOffset;

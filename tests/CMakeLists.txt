@@ -13,10 +13,16 @@ add_executable(PatchFix.Tests
     test_unhandled_filter.cpp
     test_seh_guard.cpp
     test_mem_read.cpp
+    test_notify_records.cpp
+    test_registry_install.cpp
+    test_wide_paths.cpp
+    "${CMAKE_SOURCE_DIR}/core/src/config/file_watcher.cpp"
+    "${CMAKE_SOURCE_DIR}/core/src/diagnostics/crash_journal.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/crash_report.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/hook_context.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/minidump.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/patch_registry.cpp"
+    "${CMAKE_SOURCE_DIR}/core/src/diagnostics/seh_guard.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/stack_walker.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/unhandled_filter.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/logger.cpp"

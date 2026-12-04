@@ -1,12 +1,9 @@
 #pragma once
 
-#include <cstddef>
-
 #include <atomic>
 #include <filesystem>
 #include <functional>
 #include <memory>
-#include <span>
 #include <stop_token>
 #include <thread>
 
@@ -44,15 +41,10 @@ namespace config {
 
       private:
         /// Body of `m_thread`: waits for last-write notifications in `m_dir_path` and calls
-        /// `m_on_change` after the debounce when `records_name_our_file()` matches. Returns on a
-        /// stop request, or with a warning when opening the directory, `ReadDirectoryChangesW` or
-        /// the wait fails.
+        /// `m_on_change` after the debounce when `detail::records_name_file()` matches
+        /// `m_file_name`. Returns on a stop request, or with a warning when opening the directory,
+        /// `ReadDirectoryChangesW` or the wait fails.
         void watch_loop(const std::stop_token &token);
-
-        /// Whether any `FILE_NOTIFY_INFORMATION` record in `records` names `m_file_name`. Every
-        /// record is bounds-checked against `records`, and a truncated record or an exception while
-        /// comparing or logging the name yields `false`.
-        [[nodiscard]] auto records_name_our_file(std::span<const std::byte> records) const -> bool;
 
         /// Directory handed to `ReadDirectoryChangesW`, `.` when the file path has no parent.
         std::filesystem::path m_dir_path;

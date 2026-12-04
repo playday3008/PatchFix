@@ -107,7 +107,7 @@ jobs:
           # branches need checking on both.
           for dir in build/x64 build/x86; do
             jq -r '.[].file' "$dir/compile_commands.json" \
-              | grep -E "^$PWD/(core/src|games)/.*\\.cpp$" | grep -v '/tests/' | sort -u \
+              | grep -E "^$PWD/(core/src|games|tests)/.*\\.cpp$" | sort -u \
               | xargs -P "$(nproc)" -n 1 clang-tidy -p "$dir" --warnings-as-errors='*'
           done
 
