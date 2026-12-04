@@ -79,13 +79,13 @@ logger::logger(const std::filesystem::path &path, std::size_t maxSize, std::size
         // hasn't released the file handle yet (no FILE_SHARE_DELETE).
         // Truncate via Win32 (succeeds because the old handle allows
         // FILE_SHARE_WRITE), then open without rotation.
-        HANDLE h = CreateFileW(p.c_str(),
-                               GENERIC_WRITE,
-                               FILE_SHARE_READ | FILE_SHARE_WRITE,
-                               nullptr,
-                               TRUNCATE_EXISTING,
-                               FILE_ATTRIBUTE_NORMAL,
-                               nullptr);
+        auto *const h = CreateFileW(p.c_str(),
+                                    GENERIC_WRITE,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                    nullptr,
+                                    TRUNCATE_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL,
+                                    nullptr);
         if (h != INVALID_HANDLE_VALUE) {
             CloseHandle(h);
         }

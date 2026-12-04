@@ -64,13 +64,9 @@ namespace hooks {
         }
 
         auto binding_targets(const TrackBinding &binding, const void *object) -> bool {
-            if (binding.entries == nullptr) {
-                return false;
-            }
-            const auto entries = mem::span_at<const TrackBindingEntry>(
-                reinterpret_cast<std::uintptr_t>(binding.entries),
-                binding.entries_header.count);
-            return std::ranges::contains(entries, object, &TrackBindingEntry::target);
+            return std::ranges::contains(binding.entries.span(),
+                                         object,
+                                         &TrackBindingEntry::target);
         }
 
         // Runs once per rendered frame on the render thread, at the top of the

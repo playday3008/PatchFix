@@ -23,14 +23,15 @@ else()
     endif()
 endif()
 
-# patchfix_add_game(ARCH <x64|x86>)
+# patchfix_add_game(ARCH <x64|x86> [LIBRARIES <target>...])
 #
 # Call from games/<series>/<game>/CMakeLists.txt after that directory's own
 # project(<Series>.<Game> VERSION X.Y.Z). The target is named <series>-<game>
 # and builds <Series>.<Game>.PatchFix.asi from src/, with include/ private to it.
+# LIBRARIES are linked privately, to the game and to its tests.
 # tests/*.cpp, if present, are added to PatchFix.Tests.
 function(patchfix_add_game)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "ARCH" "")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "ARCH" "LIBRARIES")
     if(NOT ARG_ARCH MATCHES "^(x64|x86)$")
         message(FATAL_ERROR "patchfix_add_game: ARCH must be x64 or x86, got '${ARG_ARCH}'")
     endif()
@@ -62,7 +63,7 @@ function(patchfix_add_game)
 
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
     add_library(${target} SHARED ${sources} "${version_rc}")
-    target_link_libraries(${target} PRIVATE PatchFix.Core)
+    target_link_libraries(${target} PRIVATE PatchFix.Core ${ARG_LIBRARIES})
     target_precompile_headers(${target} REUSE_FROM PatchFix.Core)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
     set_target_properties(${target} PROPERTIES
@@ -80,5 +81,6 @@ function(patchfix_add_game)
     if(TARGET PatchFix.Tests AND test_sources)
         target_sources(PatchFix.Tests PRIVATE ${test_sources})
         target_include_directories(PatchFix.Tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_link_libraries(PatchFix.Tests PRIVATE ${ARG_LIBRARIES})
     endif()
 endfunction()

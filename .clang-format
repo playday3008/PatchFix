@@ -105,9 +105,14 @@ IncludeCategories:
   # Core project headers
   - Regex: '^"core/'
     Priority: 60
-  # Game project headers
-  - Regex: '^"games/'
+  # Game project headers: the shared framework (games/<file>), then a series' shared headers
+  # (games/<series>/<file>), then the game's own
+  - Regex: '^"games/[^/]+"'
     Priority: 70
+  - Regex: '^"games/[^/]+/[^/]+"'
+    Priority: 71
+  - Regex: '^"games/'
+    Priority: 72
   # Other project headers
   - Regex: '^"'
     Priority: 80

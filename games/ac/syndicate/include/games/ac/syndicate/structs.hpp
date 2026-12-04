@@ -9,23 +9,26 @@
 #include <guiddef.h>
 #include <dinput.h>
 
+#include "games/ac/array.hpp"
+
 #include "games/ac/syndicate/language.hpp"
 
 namespace games::ac::syndicate {
-    /// Engine growable array header that follows the data pointer: capacity and flags, then the
-    /// count. The game reads the whole header as a dword and masks the capacity with 0x3FFF.
-    /// The generic array destructors (for example `sub_140010770`) test both flags.
-    struct ArrayHeader {
-        std::uint16_t capacity : 14; ///< +0x00, bits 0-13
-        /// +0x00, bit 14. The destructors run the element destructors only when this is clear.
-        std::uint16_t no_destruct : 1;
-        /// +0x00, bit 15. The destructors and the buffer swap the reserve uses (`sub_1422BD330`)
-        /// free the buffer only when this is clear.
-        std::uint16_t no_free : 1;
-        std::uint16_t count; ///< +0x02
-    };
-    static_assert(0x02 == offsetof(ArrayHeader, count));
-    static_assert(0x04 == sizeof(ArrayHeader));
+    /// The engine's `SmallArray` as Syndicate lays it out: 12 bytes, 4-byte aligned.
+    template<typename T>
+    using SmallArray = games::ac::SmallArray<T, 4>;
+    static_assert(0x00 == offsetof(SmallArray<std::nullptr_t>, data));
+    static_assert(0x0A == offsetof(SmallArray<std::nullptr_t>, count));
+    static_assert(0x04 == alignof(SmallArray<std::nullptr_t>));
+    static_assert(0x0C == sizeof(SmallArray<std::nullptr_t>));
+
+    /// The engine's `BigArray` as Syndicate lays it out: 16 bytes, 8-byte aligned.
+    template<typename T>
+    using BigArray = games::ac::BigArray<T, 8>;
+    static_assert(0x00 == offsetof(BigArray<std::nullptr_t>, data));
+    static_assert(0x08 == offsetof(BigArray<std::nullptr_t>, count));
+    static_assert(0x08 == alignof(BigArray<std::nullptr_t>));
+    static_assert(0x10 == sizeof(BigArray<std::nullptr_t>));
 
     /// Display mode entry passed to `ModeList_InsertSorted` (0x141C72310). Both producers, the
     /// DXGI path (`Display_ProcessDXGIOutput`) and the D3D9 path (`sub_141C6DCA0`), build it on the
@@ -50,10 +53,8 @@ namespace games::ac::syndicate {
     /// `sub_14231D040`). Left opaque: nothing here reads its fields.
     struct Pad;
 
-#pragma pack(push, 1)
     /// Per-device entry in `DeviceManager::slots` (568 bytes each), populated by
-    /// `register_device_slot` (`sub_1423219B0`). Packed, since `bindings` at +0x22C is not 8-byte
-    /// aligned.
+    /// `register_device_slot` (`sub_1423219B0`).
     struct DeviceSlot {
         /// Kind of input device, passed to `register_device_slot`. The DirectInput kinds come
         /// from the device's classification at its +0x790 (`sub_14232B370`): 1 to 5 is a known
@@ -71,6 +72,9 @@ namespace games::ac::syndicate {
             _count,
         };
 
+        /// Action-map binding, 0x5358 bytes; no reflection record, so unnamed in the engine.
+        struct Binding;
+
         Pad                     *device;     ///< +0x000
         Type                     type;       ///< +0x008
         std::array<wchar_t, 260> name;       ///< +0x00C, device display name
@@ -78,12 +82,10 @@ namespace games::ac::syndicate {
         std::uint16_t            product_id; ///< +0x216
         /// +0x218. XInput controller index 0 to 3 for `Type::XInput`, -1 otherwise. The
         /// initial active-device pick (`sub_142343D40`) passes it to an XInput query per slot.
-        std::int32_t xinput_user_index;
-        GUID         guid;            ///< +0x21C, DirectInput device GUID
-        void        *bindings;        ///< +0x22C, action-map bindings, 0x5358 each
-        ArrayHeader  bindings_header; ///< +0x234
+        std::int32_t        xinput_user_index;
+        GUID                guid;     ///< +0x21C, DirectInput device GUID
+        SmallArray<Binding> bindings; ///< +0x22C
     };
-#pragma pack(pop)
     static_assert(0x000 == offsetof(DeviceSlot, device));
     static_assert(0x008 == offsetof(DeviceSlot, type));
     static_assert(0x00C == offsetof(DeviceSlot, name));
@@ -92,23 +94,20 @@ namespace games::ac::syndicate {
     static_assert(0x218 == offsetof(DeviceSlot, xinput_user_index));
     static_assert(0x21C == offsetof(DeviceSlot, guid));
     static_assert(0x22C == offsetof(DeviceSlot, bindings));
-    static_assert(0x234 == offsetof(DeviceSlot, bindings_header));
     static_assert(0x238 == sizeof(DeviceSlot));
 
-#pragma pack(push, 1)
     /// Input device manager, 0x7D0 bytes (allocated in `sub_142333EE0`, ctor `sub_14231D520`,
     /// vtable 0x144146B20). It derives from the reflected `Pad` (0x790 bytes) without a
     /// reflection record of its own, so the engine has no name for it. Its slots are appended by
     /// `register_device_slot` (`sub_1423219B0`): keyboard slots first, then XInput, then
-    /// DirectInput. Packed, since `slots` at +0x79C is not 8-byte aligned. Not fully mapped.
+    /// DirectInput. Not fully mapped.
     struct DeviceManager {
         // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
         std::array<std::byte, 0x790> _pad000;
         /// +0x790. The keyboard and mouse device, the ctor argument; also slot 0's device.
-        Pad              *keyboard_mouse_device;
-        std::uint32_t     active_device_index; ///< +0x798, index into `slots`
-        const DeviceSlot *slots;               ///< +0x79C
-        ArrayHeader       slots_header;        ///< +0x7A4
+        Pad                         *keyboard_mouse_device;
+        std::uint32_t                active_device_index; ///< +0x798, index into `slots`
+        SmallArray<const DeviceSlot> slots;               ///< +0x79C
         /// +0x7A8. Number of keyboard slots, so also the first XInput slot index.
         std::uint32_t               xinput_begin;
         std::uint32_t               xinput_end;   ///< +0x7AC, one past the last XInput slot
@@ -120,21 +119,16 @@ namespace games::ac::syndicate {
         /// own getter (`sub_142331CA0`) skips this check; its bounds-checked siblings
         /// (`sub_14232EE20`) compare against the count the same way.
         [[nodiscard]] auto active_slot() const -> const DeviceSlot * {
-            if (active_device_index >= slots_header.count) {
+            const auto all = slots.span();
+            if (active_device_index >= all.size()) {
                 return nullptr;
             }
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
-            const std::span all(slots, slots_header.count);
-#pragma clang diagnostic pop
             return &all.subspan(active_device_index).front();
         }
     };
-#pragma pack(pop)
     static_assert(0x790 == offsetof(DeviceManager, keyboard_mouse_device));
     static_assert(0x798 == offsetof(DeviceManager, active_device_index));
     static_assert(0x79C == offsetof(DeviceManager, slots));
-    static_assert(0x7A4 == offsetof(DeviceManager, slots_header));
     static_assert(0x7A8 == offsetof(DeviceManager, xinput_begin));
     static_assert(0x7AC == offsetof(DeviceManager, xinput_end));
     static_assert(0x7B0 == offsetof(DeviceManager, dinput_count));
