@@ -105,14 +105,16 @@ namespace hooks {
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<>;
 
-        static constexpr auto required_patterns = std::array<PatternField, 3> {
-            &Addrs::get_game_id,
-            &Addrs::lang_bf_write,
-            &Addrs::lang_setup,
+        static constexpr auto required_patterns = std::array<PatternField, 4> {
+            &Addrs::get_ui_language_call,
+            &Addrs::menu_languages,
+            &Addrs::audio_languages,
+            &Addrs::language_index,
         };
-        static constexpr auto optional_patterns = std::array<PatternField, 2> {
-            &Addrs::get_language,
-            &Addrs::loc_init,
+        static constexpr auto optional_patterns = std::array<PatternField, 3> {
+            &Addrs::loc_manager,
+            &Addrs::loc_reload_call,
+            &Addrs::save_language_call,
         };
 
         struct Config : config_base<Config> {

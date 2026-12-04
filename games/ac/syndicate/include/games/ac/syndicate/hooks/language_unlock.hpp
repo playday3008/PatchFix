@@ -30,12 +30,12 @@ namespace hooks {
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<>;
 
-        static constexpr auto required_patterns = std::array<PatternField, 1> {
-            &Addrs::lang_setup,
+        static constexpr auto required_patterns = std::array<PatternField, 3> {
+            &Addrs::menu_languages,
+            &Addrs::audio_languages,
+            &Addrs::subtitle_languages,
         };
-        static constexpr auto optional_patterns = std::array<PatternField, 1> {
-            &Addrs::lang_bf_write,
-        };
+        static constexpr auto optional_patterns = std::array<PatternField, 0> {};
 
         struct Config : config_base<Config> {
             ini_field<bool> unlock_all {"Language", "UnlockAll", false};

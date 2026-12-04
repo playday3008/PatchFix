@@ -24,14 +24,16 @@ namespace games {
 
         /// Hook sites resolved from `scan_entries` at startup.
         struct ResolvedAddresses {
-            /// Entry of `InitLanguageFromFile` (`sub_141882C70`), the `localization.lang`
-            /// reader. Used only to find `lang_bf_write` at +0x121 when that signature misses.
-            std::optional<std::uintptr_t> lang_setup;
-            /// Three RIP-relative stores in `InitLanguageFromFile`: `edi` to the menu
-            /// `LanguageAvailability::available`, `ebx` to the audio one and `eax` to the menu
-            /// `current`. The subtitle `available` store from `esi` follows at +0x16.
-            /// `LanguageUnlock` hooks here to force all three masks.
-            std::optional<std::uintptr_t> lang_bf_write;
+            /// The displacement of the `mov [rip+disp32], edi` in `InitLanguageFromFile`
+            /// (`sub_141882C70`) that stores the menu `LanguageAvailability::available`; only read
+            /// for that global.
+            std::optional<std::uintptr_t> menu_languages;
+            /// The displacement of the `mov [rip+disp32], ebx` that stores the audio one; only read
+            /// for that global.
+            std::optional<std::uintptr_t> audio_languages;
+            /// The displacement of the `mov [rip+disp32], esi` that stores the subtitle one; only
+            /// read for that global.
+            std::optional<std::uintptr_t> subtitle_languages;
             /// Entry of `ModeList_InsertSorted`, which gets the `ModeEntry` in
             /// `rdx`. `ResolutionFix` returns to the caller, skipping the insert, for modes whose
             /// reduced aspect ratio is not on its list of standard ones.
@@ -63,10 +65,16 @@ namespace games {
             std::optional<std::uintptr_t> aspect_recompute;
         };
 
+        /// The file path's stores of the menu, audio and subtitle masks, with the menu `current`
+        /// and a `movzx` between them.
+        static constexpr std::string_view k_language_file_stores_sig =
+            "89 3D ? ? ? ? 89 1D ? ? ? ? 89 05 ? ? ? ? ? ? ? ? 89 35";
+
         // clang-format off
         static constexpr auto scan_entries = std::to_array<ScanEntry<ResolvedAddresses>>({
-            {.name="LANG_SETUP",             .field=&ResolvedAddresses::lang_setup,             .offset=0x00, .bytes="40 55 53 48 8B EC 48 83 EC 48 45 33 C9 48 89 74 24 40 48 8D 15"},
-            {.name="LANG_BF_WRITE",          .field=&ResolvedAddresses::lang_bf_write,          .offset=0x00, .bytes="89 3D ? ? ? ? 89 1D ? ? ? ? 89 05"},
+            {.name="MENU_LANGUAGES",         .field=&ResolvedAddresses::menu_languages,         .offset=0x02, .bytes=k_language_file_stores_sig},
+            {.name="AUDIO_LANGUAGES",        .field=&ResolvedAddresses::audio_languages,        .offset=0x08, .bytes=k_language_file_stores_sig},
+            {.name="SUBTITLE_LANGUAGES",     .field=&ResolvedAddresses::subtitle_languages,     .offset=0x18, .bytes=k_language_file_stores_sig},
             {.name="MODE_INSERT",            .field=&ResolvedAddresses::mode_insert,            .offset=0x00, .bytes="4C 8B DC 49 89 5B ? 57 48 83 EC ? 4C 8B 41 ? 48 8B 41 ? 48 8B DA 48 8B F9 4C 3B C0 0F 82 ? ? ? ? 4D 85 C0 0F 84 ? ? ? ? 48 8B 49 ? 48 3B D1 0F 82 ? ? ? ? 48 8D 04 40"},
             {.name="DS4_TYPE_CLASSIFY",      .field=&ResolvedAddresses::ds4_type_classify,      .offset=0x00, .bytes="B9 C4 05 00 00 66 3B C1 75 ? C7 83 90 07 00 00 0B 00 00 00"},
             {.name="SPECS_ENUM_MODES",       .field=&ResolvedAddresses::specs_enumerate_modes,  .offset=0x00, .bytes="48 8B C4 55 48 8D 68 ? 48 81 EC ? ? ? ? 48 89 58 ? 48 89 70 ? 48 89 78 ? 4C 89 60 ? 45 33 E4"},

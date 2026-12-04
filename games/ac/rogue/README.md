@@ -15,7 +15,7 @@ Assassin's Creed Rogue plugin of [PatchFix](../../../README.md). See the main RE
 - **UI scaling** — configurable horizontal and vertical stretch to fill pillarbox/letterbox areas
 - **Sprint camera lean fix** — the lean is scaled by frame time, so it no longer over-rolls at high frame rates
 - **Language unlock** — all languages available regardless of purchase region
-- **UI language override** — force any language independent of system/registry settings
+- **UI language override** — force any language; it is saved like the game's own setting
 - **Hot-reload** — edit the INI file while the game is running, changes apply immediately
 - **Per-hook toggles** — enable or disable individual fixes at runtime
 
@@ -71,7 +71,7 @@ All settings are in `AC.Rogue.PatchFix.ini`. Changes are picked up automatically
 | Key          | Default | Values | Description |
 |--------------|---------| ------ | ----------- |
 | `UnlockAll`  | `false` (shipped INI sets `true`) | `true`, `false` | Make all languages available regardless of purchase region. Requires language data files to be present. |
-| `UILanguage` | `None`  | `None`, `English`, `French`, `Spanish`, `Polish`, `German`, `ChineseTrad`, `Hungarian`, `Italian`, `Japanese`, `Czech`, `Korean`, `Russian`, `Dutch`, `Danish`, `Norwegian`, `Swedish`, `Portuguese`, `Brazil`, `Finnish`, `Arabic`, `Mexican`, or index `1`-`21` | Override UI language. |
+| `UILanguage` | `None`  | `None`, `English`, `French`, `Spanish`, `Polish`, `German`, `ChineseTrad`, `Hungarian`, `Italian`, `Japanese`, `Czech`, `Korean`, `Russian`, `Dutch`, `Danish`, `Norwegian`, `Swedish`, `Portuguese`, `Brazil`, `Finnish`, `Arabic`, `Mexican`, or index `1`-`21` | Override UI language. It is saved like the game's own setting; with `UnlockAll=true`, `None` keeps the last language set. |
 
 ### \[Hooks\]
 
@@ -111,7 +111,7 @@ uint32_t audio_languages;      // bit N set = language N available for audio
 
 A worldwide Steam copy might have bits set for English, French, Spanish, German, Italian, etc. — but not Russian, Korean, or ChineseTrad. A Russian retail copy will have Russian set but not others.
 
-Not all 22 enum values correspond to actual localization data. Eight languages (Hungarian, Czech, Danish, Norwegian, Swedish, Portuguese, Finnish, LocTest) are defined in the engine but never shipped with any retail SKU. The patch hooks the language setup routine and overwrites the bitfields with the union of all languages that actually exist across any SKU: `0x00343B7E` for menu/subtitles (14 languages) and `0x0004112E` for audio (7 languages — English, French, Spanish, German, Italian, Russian, Brazilian Portuguese). An optional `UILanguage` setting forces a specific default by writing directly to the game's global language index.
+Not all 22 enum values correspond to actual localization data. Eight languages (Hungarian, Czech, Danish, Norwegian, Swedish, Portuguese, Finnish, LocTest) are defined in the engine but never shipped with any retail SKU. The game loads the bitfields at startup, before the patch installs; the patch then adds the union of all languages that actually exist across any SKU: `0x00343B7E` for menu/subtitles (14 languages) and `0x0004112E` for audio (7 languages: English, French, Spanish, German, Italian, Russian, Brazilian Portuguese). The option menus read the bitfields live, so the extra languages show up and a saved choice among them persists. An optional `UILanguage` setting picks the UI language, which the game has no menu for: the patch adds it to the menu bitfield, sets the UI and install language globals, reloads the UI strings, and saves it the way the options screen does. Changed at runtime, text already on screen switches on the next load. With `None`, the patch restores the saved language if the game rejected it at startup for missing from the stock bitfield.
 
 ### Game ID Detection
 
@@ -130,7 +130,7 @@ uint16_t get_game_id(void) {
 
 Ubisoft's backend uses this ID to validate DLC entitlements. If the patch unlocked all language bits without fixing the game ID, a worldwide copy would see Russian in its bitfield, report as the RU SKU, and the backend would reject the user's DLC keys.
 
-The patch solves this by snapshotting the original bitfields before overwriting them, running the region detection on the unmodified values to determine the true SKU, and replacing `GetGameId` with a stub that always returns the pre-computed correct ID.
+The patch widens the bitfields only once the game has already called `GetGameId` and stored the result, so the region it reports comes from the unmodified values.
 
 ### Viewport and FOV
 

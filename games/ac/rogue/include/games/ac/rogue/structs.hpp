@@ -31,8 +31,17 @@ namespace games::ac::rogue {
     static_assert(0x10 == sizeof(BigArray<std::nullptr_t>));
 
     /// Reflected string table owner (`LocalizationManager`, vtable 0x1423646D0), kept in the
-    /// global `LOC_INIT` stores `this` to. Left opaque: only passed back to the game.
+    /// global `LOC_MANAGER` points at. Left opaque: only passed back to the game.
     struct LocalizationManager;
+
+    /// String table slot `LocalizationManager::Init` loads and the reload call takes.
+    // The reload call takes it as a dword argument.
+    // NOLINTNEXTLINE(performance-enum-size)
+    enum class LocSlot : std::uint32_t {
+        ui           = 0, ///< Loaded with `GetLanguage`.
+        subtitles    = 1, ///< Loaded with `GetSubtitlesLanguage`.
+        ui_secondary = 2, ///< Loaded with `GetLanguage` as well.
+    };
 
     struct View;
     struct Renderer;
