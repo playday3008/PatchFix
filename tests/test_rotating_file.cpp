@@ -1,6 +1,5 @@
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <string>
 
 #include <Windows.h>
@@ -12,13 +11,7 @@
 #include "temp_dir.hpp"
 
 using logging::RotatingFile;
-
-namespace {
-    auto read_file(const std::filesystem::path &path) -> std::string {
-        std::ifstream in(path, std::ios::binary);
-        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    }
-} // namespace
+using test::read_file;
 
 TEST_CASE("Rotated files are named like spdlog names them", "[logging]") {
     const std::filesystem::path log {L"dir/PatchFix.log"};

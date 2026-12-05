@@ -2,7 +2,6 @@
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -25,11 +24,6 @@ using Catch::Matchers::ContainsSubstring;
 // locale and miss the directory.
 namespace {
     constexpr auto k_dir_prefix = L"PatchFix Тест テスト";
-
-    auto read_all(const std::filesystem::path &file) -> std::string {
-        std::ifstream in(file, std::ios::binary);
-        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-    }
 } // namespace
 
 // logger::init is a process-wide singleton, but shutdown() resets it, so init can be tested
@@ -43,8 +37,9 @@ TEST_CASE("logger writes and rotates its file in a non-ASCII directory", "[logge
     logger::get("test")->info("wide path marker");
     logger::shutdown();
 
-    CHECK_THAT(read_all(file), ContainsSubstring("wide path marker"));
-    CHECK_THAT(read_all(dir.path() / L"PatchFix.1.log"), ContainsSubstring("previous session"));
+    CHECK_THAT(test::read_file(file), ContainsSubstring("wide path marker"));
+    CHECK_THAT(test::read_file(dir.path() / L"PatchFix.1.log"),
+               ContainsSubstring("previous session"));
 }
 
 TEST_CASE("crash journal writes and reads back its file in a non-ASCII directory",

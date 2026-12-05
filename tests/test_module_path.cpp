@@ -17,6 +17,8 @@
 #include "core/win32/module.hpp"
 #include "core/win32/utf8.hpp"
 
+#include "temp_dir.hpp"
+
 namespace {
     // Removes the directory when destroyed, including after a failed setup.
     struct DirGuard {
@@ -126,9 +128,8 @@ TEST_CASE("module::base_name gives the file name of the executable", "[win32][pa
 }
 
 TEST_CASE("module::base_name converts a non-ASCII file name to UTF-8", "[win32][path]") {
-    const auto       dir = std::filesystem::temp_directory_path() /
-                           (L"PatchFix base name " + std::to_wstring(GetCurrentProcessId()));
-    const ModuleCopy copy(dir, L"Тест テスト.exe");
+    const test::TempDir tmp(L"PatchFix base name");
+    const ModuleCopy    copy(tmp.path(), L"Тест テスト.exe");
     REQUIRE(copy.module != nullptr);
 
     std::array<char, 128> buf {};
@@ -144,11 +145,10 @@ TEST_CASE("module::base_name is empty when the name does not fit the buffer", "[
 
 TEST_CASE("resolve_modules names the module, or leaves a name that does not fit empty",
           "[win32][path]") {
-    const auto       dir       = std::filesystem::temp_directory_path() /
-                                 (L"PatchFix frame name " + std::to_wstring(GetCurrentProcessId()));
+    const test::TempDir tmp(L"PatchFix frame name");
     const auto       long_name = std::wstring(diagnostics::k_max_module_name_len, L'm') + L".exe";
-    const ModuleCopy fits(dir / L"fits");
-    const ModuleCopy too_long(dir / L"long", long_name.c_str());
+    const ModuleCopy fits(tmp.path() / L"fits");
+    const ModuleCopy too_long(tmp.path() / L"long", long_name.c_str());
     REQUIRE(fits.module != nullptr);
     REQUIRE(too_long.module != nullptr);
 
