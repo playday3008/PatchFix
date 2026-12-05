@@ -3,10 +3,13 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <memory>
 #include <span>
 #include <type_traits>
 #include <version>
+
+#ifdef __cpp_lib_start_lifetime_as
+#    include <memory>
+#endif
 
 namespace mem {
 #pragma clang diagnostic push
