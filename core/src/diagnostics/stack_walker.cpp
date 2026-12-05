@@ -3,12 +3,13 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <algorithm>
 #include <array>
 #include <atomic>
+#include <concepts>
 #include <mutex>
+#include <ranges>
 #include <span>
-#include <string>
+#include <string_view>
 
 #include <Windows.h>
 #include <DbgHelp.h>
@@ -18,6 +19,9 @@
 
 namespace diagnostics {
     namespace {
+        // Size of the symbol name buffer, terminator included.
+        constexpr std::size_t k_max_sym_len = 256;
+
         std::mutex g_dbghelp_mutex;
 
         // Every dbghelp export used here, as X(name). Each becomes a `p<name>`
@@ -98,12 +102,47 @@ namespace diagnostics {
             }
         }
 
+        // Runs fn() under SEH and returns whether it completed. Kept free of objects with
+        // destructors, and fn must be too: __except does not unwind them. dbghelp allocates, so on
+        // a corrupt heap it can fault and leave its state half-updated; a fault turns dbghelp off
+        // for the rest of the session. Caller holds g_dbghelp_mutex.
+        template<std::invocable Fn>
+        auto call_guarded(const Fn &fn) -> bool {
+            bool completed = true;
+            __try {
+                fn();
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                g_dbghelp.store(nullptr, std::memory_order_release);
+                completed = false;
+            }
+            return completed;
+        }
+
+        // Runs fn(api) holding dbghelp, its module list refreshed. api is null when init_dbghelp()
+        // did not succeed, an earlier call faulted, or another thread holds dbghelp. DbgHelp
+        // requires caller-side serialization, and this is reachable from the fault filter of a
+        // hook callback on whatever game thread faulted. try_lock rather than lock: a thread
+        // already in DbgHelp may be the one that is stuck, and a crash report without symbols
+        // beats a crash reporter that hangs. A function holding the lock cannot contain a __try,
+        // so fn makes each dbghelp call through call_guarded and stops after one faults.
+        template<std::invocable<const DbgHelp *> Fn>
+        void with_dbghelp(const Fn &fn) {
+            const std::unique_lock<std::mutex> lock(g_dbghelp_mutex, std::try_to_lock);
+            // Loaded under the lock, so the thread after a faulting holder sees the poison.
+            const auto *api = lock.owns_lock() ? dbghelp() : nullptr;
+            if (api != nullptr && !call_guarded([api] -> void { refresh_modules(*api); })) {
+                api = nullptr;
+            }
+            fn(api);
+        }
+
         // Appends a frame. False once the buffer is full, so callers stop there.
-        auto record(std::span<StackFrame> buf, std::size_t &count, std::uintptr_t address) -> bool {
+        auto record(std::span<std::uintptr_t> buf, std::size_t &count, std::uintptr_t address)
+            -> bool {
             if (count == buf.size()) {
                 return false;
             }
-            buf.subspan(count, 1).front().address = address;
+            buf.subspan(count, 1).front() = address;
             ++count;
             return count != buf.size();
         }
@@ -114,6 +153,30 @@ namespace diagnostics {
             std::array<char, k_max_sym_len> name_tail;
         };
         static_assert(offsetof(SymbolBuffer, name_tail) == sizeof(SYMBOL_INFO));
+
+        // Fills the symbol fields of `frame`, the name pointing into `buf`. False when dbghelp
+        // faulted. Caller holds g_dbghelp_mutex.
+        auto find_symbol(const DbgHelp &api, SymbolBuffer &buf, StackFrame &frame, bool is_return)
+            -> bool {
+            // A return address can be the next function's first byte; look up the call.
+            const std::uintptr_t lookup       = is_return && frame.address != 0 ? frame.address - 1
+                                                                                : frame.address;
+            DWORD64              displacement = 0;
+            BOOL                 found        = FALSE;
+            if (!call_guarded([&] -> void {
+                    found = api.pSymFromAddr(api.session, lookup, &displacement, &buf.info);
+                })) {
+                return false;
+            }
+            if (found != FALSE) {
+                // SYMBOL_INFO::Name is declared CHAR[1] but is a flexible array member; the real
+                // storage runs on into buf.name_tail. Decay it explicitly.
+                frame.symbol = static_cast<const char *>(buf.info.Name);
+                frame.symbol_offset =
+                    static_cast<std::uintptr_t>(displacement) + (frame.address - lookup);
+            }
+            return true;
+        }
     } // namespace
 
     void init_dbghelp() {
@@ -143,7 +206,7 @@ namespace diagnostics {
             return true;
         }
 
-        void walk(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
+        void walk(CONTEXT &ctx, std::span<std::uintptr_t> buf, std::size_t &count) {
             // x86 has no unwind tables. StackWalk64 follows the EBP chain and uses
             // FPO records where symbols provide them, so a frame-pointer-omitting
             // function without symbols can end the walk early. It reads the stack
@@ -151,36 +214,41 @@ namespace diagnostics {
             if (ctx.Eip == 0 && (!record(buf, count, 0) || !pop_null_call(ctx))) {
                 return;
             }
-            const auto                        *api = dbghelp();
-            const std::unique_lock<std::mutex> lock(g_dbghelp_mutex, std::try_to_lock);
-            if (api == nullptr || api->pStackWalk64 == nullptr || !lock.owns_lock()) {
-                record(buf, count, ctx.Eip);
-                return;
-            }
-            refresh_modules(*api);
-
-            STACKFRAME64 frame {};
-            frame.AddrPC.Offset    = ctx.Eip;
-            frame.AddrPC.Mode      = AddrModeFlat;
-            frame.AddrFrame.Offset = ctx.Ebp;
-            frame.AddrFrame.Mode   = AddrModeFlat;
-            frame.AddrStack.Offset = ctx.Esp;
-            frame.AddrStack.Mode   = AddrModeFlat;
-            while (count != buf.size() && api->pStackWalk64(IMAGE_FILE_MACHINE_I386,
-                                                            api->session,
-                                                            GetCurrentThread(),
-                                                            &frame,
-                                                            &ctx,
-                                                            nullptr,
-                                                            api->pSymFunctionTableAccess64,
-                                                            api->pSymGetModuleBase64,
-                                                            nullptr) != FALSE) {
-                if (frame.AddrPC.Offset == 0) {
-                    break;
+            const auto start = count;
+            const auto eip   = ctx.Eip;
+            with_dbghelp([&](const DbgHelp *api) -> void {
+                if (api == nullptr || api->pStackWalk64 == nullptr) {
+                    return;
                 }
-                if (!record(buf, count, static_cast<std::uintptr_t>(frame.AddrPC.Offset))) {
-                    break;
-                }
+                call_guarded([&] -> void {
+                    STACKFRAME64 frame {};
+                    frame.AddrPC.Offset    = ctx.Eip;
+                    frame.AddrPC.Mode      = AddrModeFlat;
+                    frame.AddrFrame.Offset = ctx.Ebp;
+                    frame.AddrFrame.Mode   = AddrModeFlat;
+                    frame.AddrStack.Offset = ctx.Esp;
+                    frame.AddrStack.Mode   = AddrModeFlat;
+                    while (count != buf.size() && api->pStackWalk64(IMAGE_FILE_MACHINE_I386,
+                                                                    api->session,
+                                                                    GetCurrentThread(),
+                                                                    &frame,
+                                                                    &ctx,
+                                                                    nullptr,
+                                                                    api->pSymFunctionTableAccess64,
+                                                                    api->pSymGetModuleBase64,
+                                                                    nullptr) != FALSE) {
+                        if (frame.AddrPC.Offset == 0) {
+                            break;
+                        }
+                        if (!record(buf, count, static_cast<std::uintptr_t>(frame.AddrPC.Offset))) {
+                            break;
+                        }
+                    }
+                });
+            });
+            // No dbghelp, dbghelp busy, or it failed or faulted before the first frame.
+            if (count == start) {
+                record(buf, count, eip);
             }
         }
     } // namespace
@@ -230,7 +298,7 @@ namespace diagnostics {
 
         // Kept free of objects with destructors: it runs inside __try, which
         // cannot unwind them.
-        void unwind_frames(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
+        void unwind_frames(CONTEXT &ctx, std::span<std::uintptr_t> buf, std::size_t &count) {
             for (bool first = true; count != buf.size(); first = false) {
                 const auto ip = pc(ctx);
                 if (ip == 0 && !first) {
@@ -270,7 +338,7 @@ namespace diagnostics {
             }
         }
 
-        void walk(CONTEXT &ctx, std::span<StackFrame> buf, std::size_t &count) {
+        void walk(CONTEXT &ctx, std::span<std::uintptr_t> buf, std::size_t &count) {
             // A smashed stack makes RtlVirtualUnwind fault; keep the frames found so far.
             __try {
                 unwind_frames(ctx, buf, count);
@@ -282,7 +350,8 @@ namespace diagnostics {
 #    error Unsupported architecture
 #endif
 
-    auto capture_stack(const CONTEXT *ctx, std::span<StackFrame> buf) -> std::span<StackFrame> {
+    auto capture_stack(const CONTEXT *ctx, std::span<std::uintptr_t> buf)
+        -> std::span<std::uintptr_t> {
         if (buf.empty()) {
             return buf;
         }
@@ -293,61 +362,38 @@ namespace diagnostics {
         return buf.first(count);
     }
 
-    void resolve_modules(std::span<StackFrame> frames) {
-        for (auto &frame : frames) {
-            HMODULE hModule = nullptr;
-            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                       GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                   reinterpret_cast<LPCSTR>(frame.address),
-                                   &hModule) == FALSE) {
-                continue;
-            }
+    auto resolve_module(std::uintptr_t address, std::span<char> name) -> StackFrame {
+        StackFrame frame;
+        frame.address   = address;
+        HMODULE hModule = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(address),
+                               &hModule) != FALSE) {
             frame.module_base   = reinterpret_cast<std::uintptr_t>(hModule);
-            frame.module_offset = frame.address - frame.module_base;
-
-            frame.module_name = win32::module::file_name(hModule);
+            frame.module_offset = address - frame.module_base;
+            frame.module        = win32::module::base_name(hModule, name);
         }
+        return frame;
     }
 
-    void resolve_symbols(std::span<StackFrame> frames) {
-        const auto *api = dbghelp();
-        if (api == nullptr || api->pSymFromAddr == nullptr) {
-            return;
-        }
-
-        SymbolBuffer buf {};
-        auto        *symbol  = &buf.info;
-        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
-        symbol->MaxNameLen   = k_max_sym_len - 1;
-
-        // DbgHelp requires caller-side serialization. This is reachable from the
-        // fault filter of a hook callback, which runs on whatever game thread faulted, so
-        // two threads can arrive here at once. try_lock rather than lock: a thread
-        // already in DbgHelp may be the one that is stuck, and a crash report
-        // without symbols beats a crash reporter that hangs.
-        const std::unique_lock<std::mutex> sym_lock(g_dbghelp_mutex, std::try_to_lock);
-        if (!sym_lock.owns_lock()) {
-            return;
-        }
-        refresh_modules(*api);
-
-        for (auto &frame : frames) {
-            DWORD64 displacement = 0;
-            // A return address can be the next function's first byte; look up the call.
-            const std::uintptr_t lookup =
-                frame.address != 0 && &frame != frames.data() ? frame.address - 1 : frame.address;
-            if (api->pSymFromAddr(api->session, lookup, &displacement, symbol) != FALSE) {
-                // SYMBOL_INFO::Name is declared CHAR[1] but is a flexible array member; the
-                // real storage runs on into buf.name_tail. Decay it explicitly.
-                const auto *name     = static_cast<const char *>(symbol->Name);
-                auto        name_len = std::char_traits<char>::length(name);
-                auto        copy_len = std::min(name_len, k_max_sym_len - 1);
-                auto        name_end = std::copy_n(name, copy_len, frame.symbol_name.begin());
-                *name_end            = '\0';
-                frame.symbol_offset =
-                    static_cast<std::uintptr_t>(displacement) + (frame.address - lookup);
-                frame.has_symbol = true;
+    void resolve_frames(std::span<const std::uintptr_t> addresses, FrameSink sink) {
+        with_dbghelp([&](const DbgHelp *api) -> void {
+            if (api != nullptr && api->pSymFromAddr == nullptr) {
+                api = nullptr;
             }
-        }
+            std::array<char, k_max_module_name_len> module_name {};
+            SymbolBuffer                            symbol {};
+            symbol.info.SizeOfStruct = sizeof(SYMBOL_INFO);
+            symbol.info.MaxNameLen   = k_max_sym_len - 1;
+
+            for (const auto [i, address] : std::views::enumerate(addresses)) {
+                auto frame = resolve_module(address, module_name);
+                if (api != nullptr && !find_symbol(*api, symbol, frame, i > 0)) {
+                    api = nullptr;
+                }
+                sink(static_cast<std::size_t>(i), frame);
+            }
+        });
     }
 } // namespace diagnostics

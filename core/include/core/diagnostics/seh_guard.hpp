@@ -51,7 +51,8 @@ namespace diagnostics {
             Functor {}(regs);
         } __except (fault_filter(GetExceptionInformation(), Functor::name)) {
             s_faulted.store(true, std::memory_order_relaxed);
-            logger::get(Functor::name)->critical("Hook callback crashed: permanently disabled");
+            logger::crash().critical("{}: hook callback crashed, permanently disabled",
+                                     Functor::name);
             if constexpr (ReplayingHookCallback<Functor>) {
                 regs = entry;
                 Functor::replay(regs);

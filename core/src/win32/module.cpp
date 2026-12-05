@@ -3,10 +3,13 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <array>
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -15,30 +18,34 @@
 #include "core/win32/utf8.hpp"
 
 namespace win32::module {
-    auto path(HMODULE hModule) -> std::filesystem::path {
-        // Paths can exceed MAX_PATH where long paths are enabled. A result that
-        // fills the buffer may be truncated, so grow until it does not.
-        constexpr DWORD k_max_len = 32768;
-        std::wstring    buf(MAX_PATH, L'\0');
-        while (true) {
-            const DWORD len =
-                GetModuleFileNameW(hModule, buf.data(), static_cast<DWORD>(buf.size()));
-            if (len == 0) {
-                return {};
-            }
-            if (len < buf.size()) {
-                buf.resize(len);
-                return {std::move(buf)};
-            }
-            if (buf.size() >= k_max_len) {
-                return {};
-            }
-            buf.resize(buf.size() * 2);
+    namespace {
+        // The loader keeps module paths in a UNICODE_STRING, whose USHORT byte count caps them at
+        // 32767 units; one more holds the terminator.
+        constexpr std::size_t k_max_path_len = 32768;
+        // Stack budget for the full path base_name() splits. It runs inside crash handlers.
+        constexpr std::size_t k_name_lookup_len = 1024;
+    } // namespace
+
+    auto path(HMODULE hModule, std::span<wchar_t> out) -> std::wstring_view {
+        const DWORD len = GetModuleFileNameW(hModule, out.data(), static_cast<DWORD>(out.size()));
+        // A result that fills the buffer may be cut off.
+        if (len == 0 || len >= out.size()) {
+            return {};
         }
+        return {out.data(), len};
     }
 
-    auto file_name(HMODULE hModule) -> std::string {
-        return utf8::from_path(path(hModule).filename());
+    auto path(HMODULE hModule) -> std::filesystem::path {
+        std::wstring buf(k_max_path_len, L'\0');
+        buf.resize(path(hModule, buf).size());
+        return {std::move(buf)};
+    }
+
+    auto base_name(HMODULE hModule, std::span<char> out) -> std::string_view {
+        std::array<wchar_t, k_name_lookup_len> buf {};
+        const auto                             full = path(hModule, buf);
+        // An empty path yields an empty name: npos + 1 is 0 and from_wide rejects empty input.
+        return utf8::from_wide(full.substr(full.find_last_of(L"\\/") + 1), out);
     }
 
     auto version_info(HMODULE hModule) -> std::optional<VersionInfo> {
@@ -83,8 +90,8 @@ namespace win32::module {
                 return {};
             }
             // value_len counts the terminating null.
-            return utf8::from_wide(static_cast<const wchar_t *>(value),
-                                   static_cast<int>(value_len - 1));
+            return utf8::from_wide(
+                std::wstring_view {static_cast<const wchar_t *>(value), value_len - 1});
         };
 
         return VersionInfo {

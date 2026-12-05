@@ -184,11 +184,16 @@ namespace games {
         logger::get()->info("{} v{} initializing for {}", log_name, version, exe_name);
 
         diagnostics::init_dbghelp();
-        diagnostics::minidump::init();
+        diagnostics::minidump::init(win32::module::path(hModule).replace_extension());
 
         if (diagnostics::unhandled_filter::install([](EXCEPTION_POINTERS *ep) -> void {
+                if (!diagnostics::try_begin_report()) {
+                    diagnostics::log_crash_report_lightweight(ep);
+                    return;
+                }
                 diagnostics::log_crash_report(ep, "unhandled exception");
                 diagnostics::minidump::write(ep);
+                diagnostics::end_report();
             })) {
             logger::get()->trace("Unhandled exception filter installed");
         } else {

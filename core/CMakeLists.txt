@@ -1,5 +1,6 @@
 add_library(PatchFix.Core OBJECT
     src/logger.cpp
+    src/logging/rotating_file.cpp
     src/patterns/signatures.cpp
     src/config/file_watcher.cpp
     src/dllmain.cpp

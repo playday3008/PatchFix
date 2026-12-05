@@ -16,7 +16,7 @@ namespace games {
         __try {
             games::run<games::tr::TR2013>(hModule, stop, games::tr::tr2013::registry());
         } __except (diagnostics::fault_filter(GetExceptionInformation(), "games::init")) {
-            logger::get()->critical("Fatal exception during init: plugin disabled");
+            logger::crash().critical("Fatal exception during init: plugin disabled");
         }
     }
 } // namespace games

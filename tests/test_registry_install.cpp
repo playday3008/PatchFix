@@ -4,8 +4,6 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -158,8 +156,7 @@ namespace {
         // it wrote.
         auto finish() -> std::string {
             logger::shutdown();
-            std::ifstream in(m_file);
-            return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+            return test::read_file(m_file);
         }
 
       private:

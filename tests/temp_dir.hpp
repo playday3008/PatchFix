@@ -1,6 +1,8 @@
 #pragma once
 
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -41,4 +43,10 @@ namespace test {
 
         std::filesystem::path m_path;
     };
+
+    /// The whole file as raw bytes, or empty when it cannot be opened.
+    inline auto read_file(const std::filesystem::path &path) -> std::string {
+        std::ifstream in(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
 } // namespace test

@@ -1,4 +1,5 @@
 #include <cstddef>
+#include <cstdint>
 
 #include <array>
 #include <span>
@@ -15,8 +16,8 @@
 namespace {
     // Walks from a faulting CONTEXT, as the crash handler does. The filter runs
     // before unwinding, so the raising frames are still on the stack.
-    std::span<diagnostics::StackFrame> g_buf;
-    std::size_t                        g_captured = 0;
+    std::span<std::uintptr_t> g_buf;
+    std::size_t               g_captured = 0;
 
     auto filter(EXCEPTION_POINTERS *ep) -> int {
         g_captured = diagnostics::capture_stack(ep->ContextRecord, g_buf).size();
@@ -43,7 +44,7 @@ namespace {
         g_sink = g_sink + 1;
     }
 
-    auto capture_into(std::span<diagnostics::StackFrame> buf) -> std::size_t {
+    auto capture_into(std::span<std::uintptr_t> buf) -> std::size_t {
         g_buf      = buf;
         g_captured = 0;
         level1();
@@ -116,25 +117,25 @@ namespace {
 
 TEST_CASE("capture_stack walks past the faulting frame", "[stack_walker]") {
     diagnostics::init_dbghelp();
-    std::array<diagnostics::StackFrame, diagnostics::k_max_frames> buf {};
-    auto                                                           n = capture_into(buf);
+    std::array<std::uintptr_t, diagnostics::k_max_frames> buf {};
+    auto                                                  n = capture_into(buf);
 
     REQUIRE(n >= 4);
     for (std::size_t i = 0; i < n; ++i) {
-        CHECK(buf.at(i).address != 0);
+        CHECK(buf.at(i) != 0);
     }
 }
 
 TEST_CASE("capture_stack stops at the buffer size", "[stack_walker]") {
     diagnostics::init_dbghelp();
-    std::array<diagnostics::StackFrame, 2> buf {};
+    std::array<std::uintptr_t, 2> buf {};
 
     CHECK(capture_into(buf) == 2);
 }
 
 TEST_CASE("capture_stack walks out of a leaf function", "[stack_walker]") {
     diagnostics::init_dbghelp();
-    std::array<diagnostics::StackFrame, diagnostics::k_max_frames> buf {};
+    std::array<std::uintptr_t, diagnostics::k_max_frames> buf {};
     g_buf      = buf;
     g_captured = 0;
     fault_in_leaf();
@@ -145,20 +146,20 @@ TEST_CASE("capture_stack walks out of a leaf function", "[stack_walker]") {
 
 TEST_CASE("capture_stack walks out of a call through null", "[stack_walker]") {
     diagnostics::init_dbghelp();
-    std::array<diagnostics::StackFrame, diagnostics::k_max_frames> buf {};
+    std::array<std::uintptr_t, diagnostics::k_max_frames> buf {};
     g_buf      = buf;
     g_captured = 0;
     fault_on_null_call();
 
     // The null frame itself, fault_on_null_call, and this test body above it.
     REQUIRE(g_captured >= 3);
-    CHECK(buf.at(0).address == 0);
-    CHECK(buf.at(1).address != 0);
+    CHECK(buf.at(0) == 0);
+    CHECK(buf.at(1) != 0);
 }
 
 TEST_CASE("capture_stack survives a corrupt stack pointer", "[stack_walker]") {
     diagnostics::init_dbghelp();
-    std::array<diagnostics::StackFrame, diagnostics::k_max_frames> buf {};
+    std::array<std::uintptr_t, diagnostics::k_max_frames> buf {};
     g_buf                  = buf;
     g_corrupt_captured     = 0;
     g_corrupt_walk_faulted = false;
