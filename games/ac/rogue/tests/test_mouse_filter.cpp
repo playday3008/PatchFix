@@ -22,8 +22,8 @@ namespace {
 
 TEST_CASE("MouseAxisFilter makes a first-order lag land on the raw delta", "[rogue][mouse]") {
     constexpr float factor = 0.1F;
-    constexpr std::array<float, 10>
-                    raws {0.0F, 12.0F, 40.0F, -7.0F, 0.0F, 0.0F, 3.0F, 3.0F, -25.0F, 0.0F};
+    constexpr auto  raws =
+        std::to_array<float>({0.0F, 12.0F, 40.0F, -7.0F, 0.0F, 0.0F, 3.0F, 3.0F, -25.0F, 0.0F});
     MouseAxisFilter filter;
     Engine          engine;
 

@@ -30,10 +30,10 @@ namespace hooks {
         // Each build matches only its own half: the Steam build the Steam Cloud
         // read, non-Steam builds the local-save read.
         static constexpr auto required_patterns = std::array<PatternField, 0> {};
-        static constexpr auto optional_patterns = std::array<PatternField, 2> {
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
             &Addrs::cloud_inflate_result,
             &Addrs::save_inflate_result,
-        };
+        });
 
         using Config = empty_config;
 

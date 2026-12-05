@@ -67,9 +67,9 @@ namespace hooks {
         using hard_deps = dep_list<games::ac::rogue::ViewportFittingHook>;
         using soft_deps = dep_list<>;
 
-        static constexpr auto required_patterns = std::array<PatternField, 1> {
+        static constexpr auto required_patterns = std::to_array<PatternField>({
             &Addrs::fov_store,
-        };
+        });
         static constexpr auto optional_patterns = std::array<PatternField, 0> {};
 
         struct Config : config_base<Config> {
