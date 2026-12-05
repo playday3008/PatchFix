@@ -137,8 +137,9 @@ namespace diagnostics::minidump {
             static_cast<unsigned>(MiniDumpWithThreadInfo) |
             static_cast<unsigned>(MiniDumpWithIndirectlyReferencedMemory));
 
-        const auto result = write_dump_guarded(fn, file.get(), dump_type, &mei);
-        const auto error  = GetLastError();
+        const auto result =
+            write_dump_guarded(fn, file.get(), dump_type, ep != nullptr ? &mei : nullptr);
+        const auto error = GetLastError();
 
         switch (result) {
             case DumpResult::written:

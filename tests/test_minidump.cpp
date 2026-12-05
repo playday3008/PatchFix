@@ -62,3 +62,25 @@ TEST_CASE("Back-to-back dumps follow the prefix and never overwrite", "[minidump
         REQUIRE(dumps.size() == 2);
     }
 }
+
+TEST_CASE("A dump without an exception is written for a hang", "[minidump]") {
+    const test::TempDir dir(L"PatchFix hang dump");
+    const auto          log_path = dir.path() / L"crash.log";
+    logger::init(log_path);
+    diagnostics::minidump::init(dir.path() / L"Hang");
+
+    diagnostics::minidump::write(nullptr);
+
+    const auto text = test::read_file(log_path);
+    logger::shutdown();
+
+    int dumps = 0;
+    for (const auto &entry : std::filesystem::directory_iterator(dir.path())) {
+        if (entry.path().extension() == L".dmp") {
+            ++dumps;
+            CHECK(entry.file_size() > 0);
+        }
+    }
+    CHECK(dumps == 1);
+    CHECK(text.contains("Minidump written: Hang."));
+}
