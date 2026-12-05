@@ -18,7 +18,7 @@
 // init() publishes process-wide state with no way back. The prefix lies in a temporary directory,
 // so once the test ends any later dump in this process fails to create instead of landing
 // somewhere else.
-TEST_CASE("Two dumps written back to back get two files named after the prefix", "[minidump]") {
+TEST_CASE("Back-to-back dumps follow the prefix and never overwrite", "[minidump]") {
     const test::TempDir dir(L"PatchFix minidump");
     const auto          log_path = dir.path() / L"crash.log";
     logger::init(log_path);
@@ -42,12 +42,23 @@ TEST_CASE("Two dumps written back to back get two files named after the prefix",
             CHECK(entry.file_size() > 0);
         }
     }
-    REQUIRE(dumps.size() == 2);
 
     const std::regex name(
         std::format(R"(Плагин\.\d{{8}}_\d{{6}}\.\d{{3}}_{}\.dmp)", GetCurrentThreadId()));
     for (const auto &dump : dumps) {
         CHECK(std::regex_match(dump, name));
         CHECK(text.contains(std::format("] [crash] [critical] Minidump written: {}\r\n", dump)));
+    }
+
+    // GetLocalTime advances once per clock tick, so both calls can build the same name. The second
+    // CREATE_NEW must then be refused with ERROR_FILE_EXISTS rather than overwrite the first dump.
+    if (dumps.size() == 1) {
+        CHECK(text.find("Minidump written: ") == text.rfind("Minidump written: "));
+        CHECK(text.contains(
+            std::format("] [crash] [warning] Minidump: failed to create {} (error {})\r\n",
+                        dumps[0],
+                        ERROR_FILE_EXISTS)));
+    } else {
+        REQUIRE(dumps.size() == 2);
     }
 }
