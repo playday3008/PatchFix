@@ -29,16 +29,16 @@ namespace diagnostics::crash_handler {
             auto operator=(VehReentryGuard &&) -> VehReentryGuard &      = delete;
         };
 
-        auto NTAPI veh_handler(EXCEPTION_POINTERS *ep) -> LONG {
+        void log_fault(EXCEPTION_POINTERS *ep) {
             auto code = static_cast<std::uint32_t>(ep->ExceptionRecord->ExceptionCode);
             if (!is_hardware_exception(code)) {
-                return EXCEPTION_CONTINUE_SEARCH;
+                return;
             }
             if (code == EXCEPTION_STACK_OVERFLOW) {
-                return EXCEPTION_CONTINUE_SEARCH;
+                return;
             }
             if (tl_in_veh) {
-                return EXCEPTION_CONTINUE_SEARCH;
+                return;
             }
             const VehReentryGuard guard;
 
@@ -46,7 +46,7 @@ namespace diagnostics::crash_handler {
 
             if (address_registry::is_plugin_address(rip)) {
                 log_crash_report_lightweight(ep);
-                return EXCEPTION_CONTINUE_SEARCH;
+                return;
             }
 
             const auto patch      = patch_registry::attribute(rip);
@@ -66,7 +66,13 @@ namespace diagnostics::crash_handler {
                 // patches, so that case says so rather than nothing.
                 log_patch_attribution(patch);
             }
+        }
 
+        // The faulting thread may resume, and the logging calls above can change its last error.
+        auto NTAPI veh_handler(EXCEPTION_POINTERS *ep) -> LONG {
+            const DWORD last_error = GetLastError();
+            log_fault(ep);
+            SetLastError(last_error);
             return EXCEPTION_CONTINUE_SEARCH;
         }
     } // namespace
