@@ -2,6 +2,7 @@
 
 #include <array>
 #include <format>
+#include <regex>
 #include <string>
 #include <string_view>
 
@@ -14,6 +15,7 @@
 #include "core/arch.hpp"
 #include "core/diagnostics/crash_report.hpp"
 #include "core/diagnostics/patch_registry.hpp"
+#include "core/diagnostics/stack_walker.hpp"
 
 #include "temp_dir.hpp"
 
@@ -63,6 +65,20 @@ namespace {
         EXCEPTION_POINTERS ep {.ExceptionRecord = &rec, .ContextRecord = &ctx};
         diagnostics::log_crash_report_lightweight(&ep);
     }
+
+    void log_report(CONTEXT &ctx) {
+        EXCEPTION_RECORD rec {};
+        rec.ExceptionCode = EXCEPTION_INT_DIVIDE_BY_ZERO;
+        EXCEPTION_POINTERS ep {.ExceptionRecord = &rec, .ContextRecord = &ctx};
+        diagnostics::log_crash_report(&ep, "test");
+    }
+
+    // Reports from this function's own context, so frame 0 lies in the test executable.
+    [[gnu::noinline]] void log_report_here() {
+        CONTEXT ctx {};
+        RtlCaptureContext(&ctx);
+        log_report(ctx);
+    }
 } // namespace
 
 TEST_CASE("Lightweight report names the module and offset when there is one", "[crash_report]") {
@@ -99,6 +115,45 @@ TEST_CASE("Lightweight report pads the address and pointers to pointer width wit
     const auto at = text.find(crash_line(location));
     REQUIRE(at != std::string::npos);
     CHECK(text.find(crash_line(registers)) > at);
+}
+
+TEST_CASE("Full report names a frame's module and offset, and its symbol when there is one",
+          "[crash_report]") {
+    diagnostics::init_dbghelp();
+
+    const auto text = logged([] -> void { log_report_here(); });
+
+    const std::regex frame0(
+        R"(\] \[crash\] \[critical\]     #00  PatchFix\.Tests\.exe\+0x[0-9A-F]+)"
+        R"(( \((.+) \+0x[0-9A-F]+\))?\r\n)");
+    std::smatch match;
+    REQUIRE(std::regex_search(text, match, frame0));
+    if (match[1].matched) {
+        CHECK(match[2].str().contains("log_report_here"));
+    }
+    CHECK(text.find(crash_line("=== END CRASH REPORT ===")) > text.find("#00"));
+}
+
+TEST_CASE("Full report prints a frame outside any module as a padded address", "[crash_report]") {
+#ifdef PATCHFIX_ARCH_X86
+    constexpr std::string_view frame0 = "    #00  0x00001234";
+#elifdef PATCHFIX_ARCH_X64
+    constexpr std::string_view frame0 = "    #00  0x0000000000001234";
+#elifdef PATCHFIX_ARCH_ARM64
+    constexpr std::string_view frame0 = "    #00  0x0000000000001234";
+#else
+#    error Unsupported architecture
+#endif
+    diagnostics::init_dbghelp();
+    // A zeroed stack, so the walk finds no return address past the first frame.
+    std::array<std::uintptr_t, 8> stack {};
+    const auto                    sp = reinterpret_cast<std::uintptr_t>(stack.data());
+    CONTEXT                       ctx {};
+    set_pointers(ctx, 0x1234, sp, sp);
+
+    const auto text = logged([&] -> void { log_report(ctx); });
+
+    CHECK(text.contains(crash_line(frame0)));
 }
 
 TEST_CASE("A patch containing the fault is named with its original and current bytes",

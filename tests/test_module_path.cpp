@@ -4,9 +4,11 @@
 
 #include <array>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include <Windows.h>
 
@@ -68,6 +70,27 @@ namespace {
             }
         }
     };
+
+    struct ResolvedModule {
+        std::uintptr_t base;
+        std::string    name;
+    };
+
+    std::vector<ResolvedModule> *g_resolved = nullptr;
+
+    void collect_module(std::size_t /*index*/, const diagnostics::StackFrame &frame) {
+        g_resolved->push_back({.base = frame.module_base, .name = std::string {frame.module}});
+    }
+
+    // The module of each address as resolve_frames() reports it.
+    auto resolved_modules(std::span<const std::uintptr_t> addresses)
+        -> std::vector<ResolvedModule> {
+        std::vector<ResolvedModule> resolved;
+        g_resolved = &resolved;
+        diagnostics::resolve_frames(addresses, collect_module);
+        g_resolved = nullptr;
+        return resolved;
+    }
 
     // Restores the "C" locale the process starts with.
     struct LocaleGuard {
@@ -157,7 +180,7 @@ TEST_CASE("module::base_name is empty when the name does not fit the buffer", "[
     CHECK(win32::module::base_name(nullptr, {}).empty());
 }
 
-TEST_CASE("resolve_modules names the module, or leaves a name that does not fit empty",
+TEST_CASE("resolve_frames names the module, or leaves a name that does not fit empty",
           "[win32][path]") {
     const test::TempDir tmp(L"PatchFix frame name");
     const auto       long_name = std::wstring(diagnostics::k_max_module_name_len, L'm') + L".exe";
@@ -166,19 +189,18 @@ TEST_CASE("resolve_modules names the module, or leaves a name that does not fit 
     REQUIRE(fits.module != nullptr);
     REQUIRE(too_long.module != nullptr);
 
-    std::array<diagnostics::StackFrame, 2> frames {};
-    frames.front().address = reinterpret_cast<std::uintptr_t>(fits.module);
-    frames.back().address  = reinterpret_cast<std::uintptr_t>(too_long.module);
-    // No terminator follows the name, so only the stored length can make this compare equal.
-    frames.front().module_name.fill('x');
-    diagnostics::resolve_modules(frames);
+    const auto modules = resolved_modules(std::array {
+        reinterpret_cast<std::uintptr_t>(fits.module),
+        reinterpret_cast<std::uintptr_t>(too_long.module),
+    });
 
-    CHECK(std::string {frames.front().module()} == "copy.exe");
-    CHECK(frames.back().module_base == reinterpret_cast<std::uintptr_t>(too_long.module));
-    CHECK(frames.back().module().empty());
+    REQUIRE(modules.size() == 2);
+    CHECK(modules.front().name == "copy.exe");
+    CHECK(modules.back().base == reinterpret_cast<std::uintptr_t>(too_long.module));
+    CHECK(modules.back().name.empty());
 }
 
-TEST_CASE("resolve_modules keeps a non-ASCII name whole or leaves it empty", "[win32][path]") {
+TEST_CASE("resolve_frames keeps a non-ASCII name whole or leaves it empty", "[win32][path]") {
     const test::TempDir tmp(L"PatchFix frame name UTF-8");
     // 62 two-byte letters and ".exe" fill the name storage exactly.
     const auto exact_name = std::wstring(62, L'\u0422') + L".exe";
@@ -189,10 +211,10 @@ TEST_CASE("resolve_modules keeps a non-ASCII name whole or leaves it empty", "[w
     REQUIRE(exact.module != nullptr);
     REQUIRE(over.module != nullptr);
 
-    std::array<diagnostics::StackFrame, 2> frames {};
-    frames.front().address = reinterpret_cast<std::uintptr_t>(exact.module);
-    frames.back().address  = reinterpret_cast<std::uintptr_t>(over.module);
-    diagnostics::resolve_modules(frames);
+    const auto modules = resolved_modules(std::array {
+        reinterpret_cast<std::uintptr_t>(exact.module),
+        reinterpret_cast<std::uintptr_t>(over.module),
+    });
 
     std::string expected;
     for (int i = 0; i < 62; ++i) {
@@ -200,7 +222,8 @@ TEST_CASE("resolve_modules keeps a non-ASCII name whole or leaves it empty", "[w
     }
     expected += ".exe";
     REQUIRE(expected.size() == diagnostics::k_max_module_name_len);
-    CHECK(std::string {frames.front().module()} == expected);
-    CHECK(frames.back().module_base == reinterpret_cast<std::uintptr_t>(over.module));
-    CHECK(frames.back().module().empty());
+    REQUIRE(modules.size() == 2);
+    CHECK(modules.front().name == expected);
+    CHECK(modules.back().base == reinterpret_cast<std::uintptr_t>(over.module));
+    CHECK(modules.back().name.empty());
 }
