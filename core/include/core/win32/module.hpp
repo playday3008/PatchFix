@@ -10,13 +10,19 @@
 #include <Windows.h>
 
 namespace win32::module {
+    /// Full path of `hModule` written into `out`, without allocating, so crash handlers can use it
+    /// on a corrupt heap. `nullptr` names the process executable. Returns the written prefix of
+    /// `out`, followed by a terminator inside `out`, or an empty view when the lookup fails or the
+    /// path does not fit; `out` may then hold part of the path.
+    auto path(HMODULE hModule, std::span<wchar_t> out) -> std::wstring_view;
+
     /// Full path of `hModule`, with no `MAX_PATH` limit. `nullptr` names the process
     /// executable. Returns an empty path on failure.
     auto path(HMODULE hModule) -> std::filesystem::path;
 
     /// File name of `hModule` as UTF-8 in `out`, without allocating, so crash handlers can use it
-    /// on a corrupt heap. Returns the written prefix of `out`, or an empty view when the path
-    /// does not fit a fixed 1024-character buffer, the name does not fit `out`, or the lookup
+    /// on a corrupt heap. Returns the written prefix of `out`, or an empty view when the module's
+    /// full path does not fit an internal stack buffer, the name does not fit `out`, or the lookup
     /// fails; `out` may then hold part of the name.
     auto base_name(HMODULE hModule, std::span<char> out) -> std::string_view;
 

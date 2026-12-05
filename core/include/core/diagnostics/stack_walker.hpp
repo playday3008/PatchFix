@@ -5,6 +5,7 @@
 
 #include <array>
 #include <span>
+#include <string_view>
 
 #include <Windows.h>
 
@@ -13,21 +14,30 @@ namespace diagnostics {
     inline constexpr std::size_t k_max_frames = 64;
     /// Size of `StackFrame::symbol_name`, terminator included.
     inline constexpr std::size_t k_max_sym_len = 256;
-    /// Size of `StackFrame::module_name`, terminator included.
+    /// Capacity of `StackFrame::module_name` in UTF-8 bytes.
     inline constexpr std::size_t k_max_module_name_len = 128;
 
     /// One frame of a captured stack, filled in stages: `capture_stack()` sets `address` (the
     /// faulting instruction for the first frame, return addresses after it), `resolve_modules()`
     /// the module fields, `resolve_symbols()` the symbol ones.
     struct StackFrame {
+        // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
         std::uintptr_t address {};       ///< Absolute code address.
         std::uintptr_t module_base {};   ///< 0 when no module contains `address`.
         std::uintptr_t module_offset {}; ///< `address - module_base`.
-        /// File name only, UTF-8, null-terminated. Empty when the name did not fit.
+        /// Storage for `module()`; not null-terminated.
         std::array<char, k_max_module_name_len> module_name {};
-        std::array<char, k_max_sym_len> symbol_name {};   ///< Null-terminated, may be truncated.
-        std::uintptr_t                  symbol_offset {}; ///< Bytes from the symbol to `address`.
-        bool                            has_symbol {};    ///< Whether the symbol fields are valid.
+        std::size_t                     module_name_len {}; ///< Bytes of `module_name` in use.
+        std::array<char, k_max_sym_len> symbol_name {};     ///< Null-terminated, may be truncated.
+        std::uintptr_t                  symbol_offset {};   ///< Bytes from the symbol to `address`.
+        bool                            has_symbol {}; ///< Whether the symbol fields are valid.
+        // NOLINTEND(misc-non-private-member-variables-in-classes)
+
+        /// File name of the module, UTF-8. Empty when no module contains `address` or the name did
+        /// not fit.
+        [[nodiscard]] auto module() const -> std::string_view {
+            return {module_name.data(), module_name_len};
+        }
     };
 
     /// Loads dbghelp and starts its symbol session. Call once at startup; the crash path only reads

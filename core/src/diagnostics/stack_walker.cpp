@@ -301,16 +301,9 @@ namespace diagnostics {
                                    &hModule) == FALSE) {
                 continue;
             }
-            frame.module_base   = reinterpret_cast<std::uintptr_t>(hModule);
-            frame.module_offset = frame.address - frame.module_base;
-
-            // A name that does not fit may still have been written in part.
-            if (win32::module::base_name(
-                    hModule,
-                    std::span(frame.module_name).first(k_max_module_name_len - 1))
-                    .empty()) {
-                frame.module_name.front() = '\0';
-            }
+            frame.module_base     = reinterpret_cast<std::uintptr_t>(hModule);
+            frame.module_offset   = frame.address - frame.module_base;
+            frame.module_name_len = win32::module::base_name(hModule, frame.module_name).size();
         }
     }
 

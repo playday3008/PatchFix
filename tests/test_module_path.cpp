@@ -121,6 +121,20 @@ TEST_CASE("module::path returns a path longer than MAX_PATH whole", "[win32][pat
     CHECK(path.parent_path().filename() == dir.filename());
 }
 
+TEST_CASE("module::path into a buffer matches the allocating path", "[win32][path]") {
+    std::array<wchar_t, 1024> buf {};
+    const auto                path = win32::module::path(nullptr, buf);
+    CHECK(std::wstring {path} == win32::module::path(nullptr).native());
+    CHECK(buf.at(path.size()) == L'\0');
+}
+
+TEST_CASE("module::path into a buffer is empty when the path does not fit", "[win32][path]") {
+    // Exactly the path's length leaves no room for the terminator.
+    std::wstring exact(win32::module::path(nullptr).native().size(), L'\0');
+    CHECK(win32::module::path(nullptr, exact).empty());
+    CHECK(win32::module::path(nullptr, {}).empty());
+}
+
 TEST_CASE("module::base_name gives the file name of the executable", "[win32][path]") {
     std::array<char, 128> buf {};
     CHECK(std::string {win32::module::base_name(nullptr, buf)} ==
@@ -155,9 +169,38 @@ TEST_CASE("resolve_modules names the module, or leaves a name that does not fit 
     std::array<diagnostics::StackFrame, 2> frames {};
     frames.front().address = reinterpret_cast<std::uintptr_t>(fits.module);
     frames.back().address  = reinterpret_cast<std::uintptr_t>(too_long.module);
+    // No terminator follows the name, so only the stored length can make this compare equal.
+    frames.front().module_name.fill('x');
     diagnostics::resolve_modules(frames);
 
-    CHECK(std::string {frames.front().module_name.data()} == "copy.exe");
+    CHECK(std::string {frames.front().module()} == "copy.exe");
     CHECK(frames.back().module_base == reinterpret_cast<std::uintptr_t>(too_long.module));
-    CHECK(std::string {frames.back().module_name.data()}.empty());
+    CHECK(frames.back().module().empty());
+}
+
+TEST_CASE("resolve_modules keeps a non-ASCII name whole or leaves it empty", "[win32][path]") {
+    const test::TempDir tmp(L"PatchFix frame name UTF-8");
+    // 62 two-byte letters and ".exe" fill the name storage exactly.
+    const auto exact_name = std::wstring(62, L'\u0422') + L".exe";
+    // 43 three-byte letters overrun it, and a byte cut would split the last one.
+    const auto       over_name = std::wstring(43, L'\u30C6') + L".exe";
+    const ModuleCopy exact(tmp.path() / L"exact", exact_name.c_str());
+    const ModuleCopy over(tmp.path() / L"over", over_name.c_str());
+    REQUIRE(exact.module != nullptr);
+    REQUIRE(over.module != nullptr);
+
+    std::array<diagnostics::StackFrame, 2> frames {};
+    frames.front().address = reinterpret_cast<std::uintptr_t>(exact.module);
+    frames.back().address  = reinterpret_cast<std::uintptr_t>(over.module);
+    diagnostics::resolve_modules(frames);
+
+    std::string expected;
+    for (int i = 0; i < 62; ++i) {
+        expected += "\xD0\xA2";
+    }
+    expected += ".exe";
+    REQUIRE(expected.size() == diagnostics::k_max_module_name_len);
+    CHECK(std::string {frames.front().module()} == expected);
+    CHECK(frames.back().module_base == reinterpret_cast<std::uintptr_t>(over.module));
+    CHECK(frames.back().module().empty());
 }
