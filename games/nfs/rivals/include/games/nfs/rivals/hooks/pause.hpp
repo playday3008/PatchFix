@@ -24,25 +24,37 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_main_server = 0x50;
 
     /// Decides the writes to the engine's paused flag so the plugin only ever clears a pause it
-    /// set or held, and never fights the engine. Not thread-safe.
+    /// set, and never fights the engine. Not thread-safe.
     class PauseLatch {
-        bool holding_ {false}; ///< Whether the plugin currently owns the paused flag.
+        bool holding_ {false};   ///< Whether the plugin currently owns the paused flag.
+        bool want_prev_ {false}; ///< `want` on the previous update.
 
       public:
         /// The value to write to the flag this frame, or `std::nullopt` for no write, given
-        /// whether pause is `want`ed and the flag's current value. A wanted pause sets the flag
-        /// whenever it is clear, including after the engine cleared it; an unwanted one clears the
-        /// flag only if the plugin holds it and it is still set.
+        /// whether pause is `want`ed and the flag's current value. Pause is taken when `want`
+        /// turns true and released when it turns false. If the engine clears the flag while the
+        /// plugin holds it (it does so on level unload, which the pause menu can start), the
+        /// plugin gives the pause up and takes it again only when `want` next turns true, so a
+        /// load started from the menu is never frozen.
         [[nodiscard]] auto update(bool want, bool engine_flag) -> std::optional<bool> {
-            if (want) {
+            const bool rising = want && !want_prev_;
+            want_prev_        = want;
+            if (rising) {
                 holding_ = true;
                 return engine_flag ? std::nullopt : std::optional(true);
             }
             if (!holding_) {
                 return std::nullopt;
             }
-            holding_ = false;
-            return engine_flag ? std::optional(false) : std::nullopt;
+            if (!engine_flag) {
+                holding_ = false;
+                return std::nullopt;
+            }
+            if (!want) {
+                holding_ = false;
+                return false;
+            }
+            return std::nullopt;
         }
     };
 
@@ -51,6 +63,14 @@ namespace games::nfs::rivals {
 
     /// Thread that runs the main update, as seen by the pause hook, or 0 before its first frame.
     [[nodiscard]] auto main_thread_id() -> std::uint32_t;
+
+    /// Records the audio manager global that `SoundPauseEntity::onEvent` at `sound_pause_event`
+    /// loads. Every hook that reads game audio state calls it at install; repeat calls are fine.
+    void resolve_audio_manager(std::uintptr_t sound_pause_event);
+
+    /// How many `SoundPauseEntity` pauses currently hold game audio paused, or `std::nullopt`
+    /// while the audio system, or the audio manager global, is not known yet.
+    [[nodiscard]] auto game_audio_pause_count() -> std::optional<std::int32_t>;
 
     /// Whether a `SoundPauseEntity` currently holds game audio paused, which the pause menu does.
     /// False until the audio system exists.

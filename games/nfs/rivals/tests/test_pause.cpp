@@ -44,11 +44,21 @@ TEST_CASE("PauseLatch releases on the next frame after being switched off", "[nf
     CHECK(latch.update(false, true) == false);
 }
 
-TEST_CASE("PauseLatch re-asserts after the engine clears the flag while the menu stays open",
+TEST_CASE("PauseLatch gives up a pause the engine cleared while the menu stays open",
           "[nfs-rivals][pause]") {
     PauseLatch latch;
     CHECK(latch.update(true, false) == true);
-    CHECK(latch.update(true, false) == true);
+    CHECK_FALSE(latch.update(true, false).has_value());
+    CHECK_FALSE(latch.update(true, false).has_value());
     CHECK_FALSE(latch.update(false, false).has_value());
     CHECK_FALSE(latch.update(false, true).has_value());
+}
+
+TEST_CASE("PauseLatch pauses again when the menu opens again after an engine clear",
+          "[nfs-rivals][pause]") {
+    PauseLatch latch;
+    CHECK(latch.update(true, false) == true);
+    CHECK_FALSE(latch.update(true, false).has_value());
+    CHECK_FALSE(latch.update(false, false).has_value());
+    CHECK(latch.update(true, false) == true);
 }

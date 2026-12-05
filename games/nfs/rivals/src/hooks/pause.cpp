@@ -4,6 +4,7 @@
 
 #include <array>
 #include <atomic>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -28,9 +29,10 @@ namespace games::nfs::rivals {
         /// Category entry: pause reference count.
         constexpr std::uintptr_t k_category_pause_count = 0xC;
 
-        // Set by install() before the hook goes live; the mixer global is resolved lazily on the
-        // main thread because the audio manager does not exist yet at install time.
-        std::uintptr_t              g_audio_manager_global = 0;
+        // Set by resolve_audio_manager() at install. The mixer global is resolved lazily, from
+        // the main update or the trace's event hook, because the audio manager does not exist
+        // yet at install time.
+        std::atomic<std::uintptr_t> g_audio_manager_global {0};
         std::atomic<std::uintptr_t> g_mixer_global {0};
 
         std::atomic<std::uintptr_t> g_main {0};
@@ -49,7 +51,11 @@ namespace games::nfs::rivals {
         // (`mov rcx, [mixer]; jmp impl`). 0 while the audio manager is missing or the thunk
         // does not look as expected.
         auto resolve_mixer_global() -> std::uintptr_t {
-            const auto manager = mem::read<std::uintptr_t>(g_audio_manager_global);
+            const auto global = g_audio_manager_global.load(std::memory_order_relaxed);
+            if (global == 0) {
+                return 0;
+            }
+            const auto manager = mem::read<std::uintptr_t>(global);
             if (manager == 0) {
                 return 0;
             }
@@ -95,32 +101,40 @@ namespace games::nfs::rivals {
         return g_main_thread.load(std::memory_order_relaxed);
     }
 
-    auto game_audio_paused() -> bool {
+    void resolve_audio_manager(std::uintptr_t sound_pause_event) {
+        // push rdi; sub rsp, 20h; mov rdi, rcx; mov rcx, [manager]
+        g_audio_manager_global.store(mem::insn::read_rel(sound_pause_event + 12),
+                                     std::memory_order_relaxed);
+    }
+
+    auto game_audio_pause_count() -> std::optional<std::int32_t> {
         auto mixer_global = g_mixer_global.load(std::memory_order_relaxed);
         if (mixer_global == 0) {
             mixer_global = resolve_mixer_global();
             if (mixer_global == 0) {
-                return false;
+                return std::nullopt;
             }
             g_mixer_global.store(mixer_global, std::memory_order_relaxed);
         }
         const auto mixer = mem::read<std::uintptr_t>(mixer_global);
         if (mixer == 0) {
-            return false;
+            return std::nullopt;
         }
         const auto categories = mem::read<std::uintptr_t>(mixer + k_mixer_categories);
         if (categories == 0) {
-            return false;
+            return std::nullopt;
         }
-        return mem::read<std::int32_t>(categories + k_category_pause_count) > 0;
+        return mem::read<std::int32_t>(categories + k_category_pause_count);
+    }
+
+    auto game_audio_paused() -> bool {
+        return game_audio_pause_count().value_or(0) > 0;
     }
 } // namespace games::nfs::rivals
 
 namespace hooks {
     auto HookTraits<games::nfs::rivals::PauseHook>::install(const Addrs &addrs) -> bool {
-        // SoundPauseEntity::onEvent: push rdi; sub rsp, 20h; mov rdi, rcx; mov rcx, [manager]
-        games::nfs::rivals::g_audio_manager_global =
-            mem::insn::read_rel(addrs.sound_pause_event.value() + 12);
+        games::nfs::rivals::resolve_audio_manager(addrs.sound_pause_event.value());
 
         const auto addr   = addrs.main_pause_scale.value();
         auto       result = mem::hook::make<games::nfs::rivals::PauseFrame>(addr);

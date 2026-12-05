@@ -144,12 +144,12 @@ namespace games::nfs::rivals {
                 const std::uintptr_t event  = regs.rdx;
                 const auto           main   = last_main();
                 logger::get()->info(
-                    "[Trace] sound pause entity {:#x} event {:#x} count={} audio_paused={} "
+                    "[Trace] sound pause entity {:#x} event {:#x} count={} audio_pause_count={} "
                     "main_paused={} tid={}",
                     entity,
                     mem::read<std::uint32_t>(event + k_event_id),
                     mem::read<std::int32_t>(entity + k_sound_pause_count),
-                    game_audio_paused(),
+                    game_audio_pause_count().value_or(-1),
                     main != 0 ? mem::read<std::uint8_t>(main + k_main_paused) : 0xFF,
                     GetCurrentThreadId());
             }
@@ -190,6 +190,7 @@ namespace games::nfs::rivals {
 namespace hooks {
     auto HookTraits<games::nfs::rivals::TraceHook>::install(const Addrs &addrs) -> bool {
         namespace nr = games::nfs::rivals;
+        nr::resolve_audio_manager(addrs.sound_pause_event.value());
         if (!nr::install_one<nr::VehicleFrame>(nr::g_vehicle_hook,
                                                addrs.rvc_frame_interpolation_update.value()) ||
             !nr::install_one<nr::SoundPause>(nr::g_sound_pause_hook,
