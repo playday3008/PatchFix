@@ -48,7 +48,6 @@ namespace {
         auto created           = std::make_shared<spdlog::logger>(name, sinks.begin(), sinks.end());
         created->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%n] [%l] %v");
         created->set_level(spdlog::level::trace);
-        created->flush_on(spdlog::level::info);
         spdlog::register_logger(created);
         out = std::move(created);
     }
@@ -57,7 +56,7 @@ namespace {
     // that crash handlers append in between stay in order.
     class FileSink final : public spdlog::sinks::base_sink<std::mutex> {
       public:
-        explicit FileSink(std::shared_ptr<logging::RotatingFile> file) : m_file(std::move(file)) {}
+        explicit FileSink(logging::RotatingFile &file) : m_file(&file) {}
 
       protected:
         void sink_it_(const spdlog::details::log_msg &msg) override {
@@ -69,46 +68,43 @@ namespace {
         void flush_() override {}
 
       private:
-        std::shared_ptr<logging::RotatingFile> m_file;
+        logging::RotatingFile *m_file;
     };
 } // namespace
 
 struct logger::Impl {
-    std::shared_ptr<logging::RotatingFile>                                   file;
     std::vector<spdlog::sink_ptr>                                            sinks;
     std::mutex                                                               mutex;
     std::flat_map<std::string, std::shared_ptr<spdlog::logger>, std::less<>> loggers;
 };
 
 namespace {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wexit-time-destructors"
-#pragma clang diagnostic ignored "-Wglobal-constructors"
-    std::unique_ptr<class logger> g_instance;
-    // Keeps the log file object alive past shutdown(), so a crash handler that loaded the pointer
-    // just before it was cleared never reads a destroyed object.
-    std::shared_ptr<logging::RotatingFile> g_file_owner;
-#pragma clang diagnostic pop
+    // Allocated once and never freed: a crash handler may append through it at any time, even
+    // after shutdown() or during process exit, and a closed file ignores the write.
+    auto log_file() -> logging::RotatingFile & {
+        static auto &file = *new logging::RotatingFile;
+        return file;
+    }
+
+    // Leaked like the log file, so no destructor takes the sink and registry locks at process
+    // exit, when DllMain skips shutdown() because terminated threads may hold them.
+    auto instance() -> std::unique_ptr<class logger> & {
+        static auto &inst = *new std::unique_ptr<class logger>;
+        return inst;
+    }
+
+    // The log file once init() has opened it. The crash path reads this instead of calling
+    // log_file(), whose first call takes the static-initialization lock.
     std::atomic<logging::RotatingFile *> g_crash_file {nullptr};
 } // namespace
 
-logger::logger(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles)
-    : m(std::make_unique<Impl>()) {
-    m->file = std::make_shared<logging::RotatingFile>(path, maxSize, maxFiles);
-    m->sinks.push_back(std::make_shared<FileSink>(m->file));
+logger::logger(logging::RotatingFile &file) : m(std::make_unique<Impl>()) {
+    m->sinks.push_back(std::make_shared<FileSink>(file));
     m->sinks.push_back(std::make_shared<spdlog::sinks::msvc_sink_mt>());
 }
 
 logger::~logger() {
-    // At process exit DllMain skips shutdown(), so this destructor is what runs. The vectored
-    // handler stays registered and may still report a fault after the file object below is gone.
-    g_crash_file.store(nullptr, std::memory_order_release);
     try {
-        for (const auto [_, named] : m->loggers) {
-            if (named) {
-                named->flush();
-            }
-        }
         spdlog::shutdown();
     } catch (...) { // NOLINT(bugprone-empty-catch)
     }
@@ -118,35 +114,36 @@ logger::~logger() {
 }
 
 void logger::init(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles) {
-    if (g_instance) {
+    if (instance()) {
         return;
     }
-    g_instance   = std::unique_ptr<logger>(new class logger(path, maxSize, maxFiles));
-    g_file_owner = g_instance->m->file;
-    g_crash_file.store(g_file_owner.get(), std::memory_order_release);
+    auto &file = log_file();
+    file.open(path, maxSize, maxFiles);
+    instance() = std::unique_ptr<logger>(new class logger(file));
+    g_crash_file.store(&file, std::memory_order_release);
 }
 
 void logger::shutdown() {
-    g_crash_file.store(nullptr, std::memory_order_release);
-    g_instance.reset();
-    if (g_file_owner) {
-        g_file_owner->close();
+    instance().reset();
+    if (auto *const file = g_crash_file.load(std::memory_order_acquire)) {
+        file->close();
     }
 }
 
 auto logger::get(std::string_view name) -> std::shared_ptr<spdlog::logger> {
-    if (g_instance == nullptr) {
+    const auto &inst = instance();
+    if (inst == nullptr) {
         return null_logger();
     }
 
-    const std::scoped_lock<std::mutex> lock(g_instance->m->mutex);
+    const std::scoped_lock<std::mutex> lock(inst->m->mutex);
 
-    if (auto it = g_instance->m->loggers.find(name); it != g_instance->m->loggers.end()) {
+    if (const auto it = inst->m->loggers.find(name); it != inst->m->loggers.end()) {
         return it->second;
     }
 
-    auto &slot = g_instance->m->loggers[std::string(name)];
-    make_logger(name, g_instance->m->sinks, slot);
+    auto &slot = inst->m->loggers[std::string(name)];
+    make_logger(name, inst->m->sinks, slot);
     return slot;
 }
 

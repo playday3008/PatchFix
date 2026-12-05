@@ -15,6 +15,10 @@
 
 #include "core/util/format.hpp"
 
+namespace logging {
+    class RotatingFile;
+} // namespace logging
+
 /// Process-wide front end over `spdlog`. Every named logger writes to one rotating log file and to
 /// the debugger output.
 ///
@@ -42,8 +46,8 @@ class logger {
                      std::size_t                  maxSize  = 1ULL * 1024 * 1024,
                      std::size_t                  maxFiles = 3ULL);
 
-    /// Flushes every logger and shuts `spdlog` down. Later `get()` calls return the discarding
-    /// logger until `init()` runs again.
+    /// Destroys every logger, shuts `spdlog` down and closes the log file. Later `get()` calls
+    /// return the discarding logger and `crash()` writes nothing until `init()` runs again.
     static void shutdown();
 
     /// Returns the logger for `name`, creating it on first use. Thread-safe.
@@ -115,14 +119,14 @@ class logger {
     auto operator=(const logger &) -> logger & = delete;
     auto operator=(logger &&) -> logger &      = delete;
 
-    /// Flushes every named logger and shuts `spdlog` down, swallowing any exception. Runs from
-    /// `shutdown()`, or at process exit when that never ran.
+    /// Shuts `spdlog` down, swallowing any exception. Runs only from `shutdown()`: the instance
+    /// is never destroyed at process exit, when other threads may have died holding its locks.
     ~logger();
 
   private:
-    /// Creates the rotating file sink and the debugger-output sink. Only `init()` constructs a
-    /// logger, see there for the parameters and the rotation fallback.
-    logger(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles);
+    /// Creates the sink writing to `file` and the debugger-output sink. Only `init()` constructs
+    /// a logger, after opening `file`.
+    explicit logger(logging::RotatingFile &file);
 
     /// The shared sinks, the name-to-logger map and the mutex guarding that map.
     struct Impl;

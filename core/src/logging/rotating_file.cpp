@@ -64,15 +64,8 @@ namespace logging {
 
     RotatingFile::RotatingFile(std::filesystem::path path,
                                std::size_t           max_size,
-                               std::size_t           max_files)
-        : m_path(std::move(path)),
-          m_max_size(max_size),
-          m_max_files(max_files) {
-        if (size_on_disk(m_path) > 0) {
-            rotate();
-        } else {
-            reopen();
-        }
+                               std::size_t           max_files) {
+        open(std::move(path), max_size, max_files);
     }
 
     RotatingFile::~RotatingFile() {
@@ -98,6 +91,20 @@ namespace logging {
     void RotatingFile::append(std::string_view bytes) const noexcept {
         if (auto *const file = m_handle.load(std::memory_order_acquire)) {
             write_all(file, bytes);
+        }
+    }
+
+    void RotatingFile::open(std::filesystem::path path,
+                            std::size_t           max_size,
+                            std::size_t           max_files) {
+        close();
+        m_path      = std::move(path);
+        m_max_size  = max_size;
+        m_max_files = max_files;
+        if (size_on_disk(m_path) > 0) {
+            rotate();
+        } else {
+            reopen();
         }
     }
 

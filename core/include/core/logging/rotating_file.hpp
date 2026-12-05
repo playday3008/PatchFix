@@ -14,11 +14,9 @@ namespace logging {
     /// normal logging path under the caller's lock; `append()` serves crash handlers.
     class RotatingFile {
       public:
-        /// Opens `path` for appending, rotating it first when it is not empty. When the existing
-        /// files cannot be shifted, for instance because another process holds one without sharing
-        /// delete access, `path` is truncated instead. The directory must exist.
-        /// @param max_size Size in bytes past which `write()` rotates.
-        /// @param max_files Rotated files kept besides `path`; 0 truncates `path` in place.
+        /// A closed file: `write()` and `append()` do nothing until `open()`.
+        RotatingFile() noexcept = default;
+        /// Constructs a closed file and calls `open()`.
         RotatingFile(std::filesystem::path path, std::size_t max_size, std::size_t max_files);
         RotatingFile(const RotatingFile &)                     = delete;
         RotatingFile(RotatingFile &&)                          = delete;
@@ -36,7 +34,15 @@ namespace logging {
         /// could not be opened.
         void append(std::string_view bytes) const noexcept;
 
-        /// Closes the file; later `write()` and `append()` calls do nothing.
+        /// Opens `path` for appending, rotating it first when it is not empty. When the existing
+        /// files cannot be shifted, for instance because another process holds one without sharing
+        /// delete access, `path` is truncated instead. The directory must exist. Closes the file
+        /// opened before, if any. Must not run concurrently with `write()`; `append()` may.
+        /// @param max_size Size in bytes past which `write()` rotates.
+        /// @param max_files Rotated files kept besides `path`; 0 truncates `path` in place.
+        void open(std::filesystem::path path, std::size_t max_size, std::size_t max_files);
+
+        /// Closes the file; later `write()` and `append()` calls do nothing until `open()`.
         void close() noexcept;
 
         /// Name of rotated file `index` as `spdlog` names them, `dir/stem.<index>.ext`. Index 0 is
@@ -53,9 +59,9 @@ namespace logging {
         void reopen();
 
         std::filesystem::path m_path;
-        std::size_t           m_max_size;
-        std::size_t           m_max_files;
-        std::size_t           m_size = 0; ///< Bytes `write()` has put in the current file.
+        std::size_t           m_max_size  = 0;
+        std::size_t           m_max_files = 0;
+        std::size_t           m_size      = 0; ///< Bytes `write()` has put in the current file.
         std::atomic<HANDLE>   m_handle {nullptr};
         /// The handle `reopen()` replaced, closed at the next rotation rather than at once, so an
         /// `append()` that loaded it just before the swap still writes through a valid handle.
