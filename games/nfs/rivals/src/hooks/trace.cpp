@@ -4,13 +4,19 @@
 
 #include <atomic>
 #include <chrono>
+#include <mutex>
+#include <stop_token>
+#include <string>
 #include <string_view>
+#include <thread>
+#include <unordered_map>
 #include <utility>
 
 #include <Windows.h>
 
 #include "core/logger.hpp"
 
+#include "core/diagnostics/minidump.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/write.hpp"
 
@@ -18,22 +24,34 @@
 
 namespace games::nfs::rivals {
     namespace {
-        /// `UpdateInfo` fields.
-        constexpr std::uintptr_t k_update_interpolation_factor = 0x0C;
-        constexpr std::uintptr_t k_update_ticks                = 0x10;
-        /// `ClientRaceVehicleComponent::m_raceVehicleTransformCache`, translation row.
-        constexpr std::uintptr_t k_rvc_transform_cache_translation = 0x1390;
-        /// `SoundPauseEntity` event id and pause count.
-        constexpr std::uintptr_t k_event_id          = 0x08;
-        constexpr std::uintptr_t k_sound_pause_count = 0x30;
+        /// Shortest gap between two log lines for the same UI message type.
+        constexpr std::int64_t k_ui_message_period_ms = 250;
+        /// Gap between two lines reporting the main object's local server.
+        constexpr std::int64_t k_server_period_ms = 1000;
+        /// `ClientUIMenuRootWidgetEntity`: entity data (`IsInGarage` at +0xC0), shown flag, tab
+        /// index and current submenu.
+        constexpr std::uintptr_t k_menu_root_data      = 0x28;
+        constexpr std::uintptr_t k_menu_data_in_garage = 0xC0;
+        constexpr std::uintptr_t k_widget_shown        = 0x128;
+        constexpr std::uintptr_t k_menu_root_tab       = 0x1C0;
+        constexpr std::uintptr_t k_menu_root_submenu   = 0x1C8;
+        /// How long the main update may make no progress before the watchdog writes a dump.
+        constexpr auto k_stall_limit = std::chrono::seconds(15);
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        mem::MidHook g_vehicle_hook;
-        mem::MidHook g_sound_pause_hook;
-        mem::MidHook g_screen_effect_hook;
+        mem::MidHook g_dispatch_hook;
+        mem::MidHook g_shown_hook;
+        mem::MidHook g_tab_hook;
+        std::mutex   g_types_mutex;
+        std::jthread g_watchdog;
 #pragma clang diagnostic pop
+
+        std::atomic<std::int64_t> g_server_last {0};
+
+        /// Global holding the live menu root widget, or 0 when there is none.
+        std::uintptr_t g_menu_root_global = 0;
 
         auto now_ms() -> std::int64_t {
             return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -41,148 +59,206 @@ namespace games::nfs::rivals {
                 .count();
         }
 
-        // True at most once per `period_ms` across all threads sharing `last`.
-        auto due(std::atomic<std::int64_t> &last, std::int64_t period_ms) -> bool {
-            const auto now  = now_ms();
-            auto       prev = last.load(std::memory_order_relaxed);
-            return now - prev >= period_ms &&
-                   last.compare_exchange_strong(prev, now, std::memory_order_relaxed);
-        }
-
         auto tracing() -> bool {
             auto &reg = registry();
             return reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get();
         }
 
-        // Logs the main update's thread once it is known, so the other lines' thread ids can
-        // be compared with it.
-        void log_main_thread_once() {
-            static std::atomic<bool> logged {false};
-            const auto               tid = main_thread_id();
-            if (tid != 0 && !logged.exchange(true)) {
-                logger::get()->info("[Trace] main update thread {}", tid);
+        // Reads a C string of at most 160 characters; `-` for a null pointer.
+        auto cstr(std::uintptr_t ptr) -> std::string {
+            if (ptr == 0) {
+                return "-";
             }
+            std::string out;
+            for (std::uintptr_t i = 0; i < 160; ++i) {
+                const auto c = mem::read<char>(ptr + i);
+                if (c == '\0') {
+                    break;
+                }
+                out.push_back(c);
+            }
+            return out;
         }
 
-        struct Vec3 {
-            float x, y, z;
-        };
+        // Class name of a reflected object, through its getType() in vtable slot 0.
+        auto class_name(std::uintptr_t object) -> std::string {
+            if (object == 0) {
+                return "-";
+            }
+            using GetType   = std::uintptr_t (*)(std::uintptr_t);
+            const auto type = reinterpret_cast<GetType>(
+                mem::read<std::uintptr_t>(mem::read<std::uintptr_t>(object)))(object);
+            return cstr(mem::read<std::uintptr_t>(mem::read<std::uintptr_t>(type)));
+        }
 
-        auto read_vec3(std::uintptr_t addr) -> Vec3 {
-            return {
-                .x = mem::read<float>(addr),
-                .y = mem::read<float>(addr + 4),
-                .z = mem::read<float>(addr + 8),
+        // Logs the menu root's state whenever it differs from the last state logged. Shares
+        // g_types_mutex, since messages may be dispatched from more than one thread.
+        void log_menu_root_changes() {
+            struct State {
+                // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
+                std::uintptr_t root {};
+                std::uint8_t   shown {};
+                std::uint8_t   garage {};
+                std::uint32_t  tab {};
+                // NOLINTEND(misc-non-private-member-variables-in-classes)
+                auto operator==(const State &) const -> bool = default;
             };
+            const std::scoped_lock<std::mutex> lock(g_types_mutex);
+            static State                       last;
+            State now {.root = mem::read<std::uintptr_t>(g_menu_root_global)};
+            if (now.root != 0) {
+                now.shown  = mem::read<std::uint8_t>(now.root + k_widget_shown);
+                now.garage = mem::read<std::uint8_t>(
+                    mem::read<std::uintptr_t>(now.root + k_menu_root_data) + k_menu_data_in_garage);
+                now.tab = mem::read<std::uint32_t>(now.root + k_menu_root_tab);
+            }
+            if (now == last) {
+                return;
+            }
+            last = now;
+            logger::get()->info("[Trace] menu root {:#x} shown={} in_garage={} tab={} submenu={}",
+                                now.root,
+                                now.shown,
+                                now.garage,
+                                now.tab,
+                                now.root != 0 ? class_name(mem::read<std::uintptr_t>(
+                                                    now.root + k_menu_root_submenu))
+                                              : "-");
         }
 
-        // Translation of a component's transform in its ComponentCollection, as the driver
-        // component's runtime-parameter update reads it.
-        auto collection_translation(std::uintptr_t component) -> Vec3 {
-            const auto coll = mem::read<std::uintptr_t>(component + 0x08);
-            const auto idx  = mem::read<std::uint8_t>(component + 0x18);
-            const auto f    = static_cast<std::uint8_t>(
-                mem::read<std::uint32_t>(coll + (16 * std::uintptr_t {idx}) + 20) >> 18U);
-            const auto base  = std::uintptr_t {mem::read<std::uint8_t>(coll + 9)};
-            const auto group = std::uintptr_t {mem::read<std::uint8_t>(coll + 10)};
-            const auto slot  = f == 0xFF ? base + (4 * group) + 1 : base + 5 + (4 * (f + group));
-            return read_vec3(coll + (16 * slot) + 0x30);
-        }
-
-        std::atomic<std::uintptr_t> g_vehicle {0};
-        std::atomic<std::int64_t>   g_vehicle_last {0};
-        std::atomic<std::int64_t>   g_vehicle_pick {0};
-
-        // R1 and R3: ClientRaceVehicleComponent::onFrameInterpolationUpdate entry. Follows one
-        // component for 5 s at a time, logging up to 10 frames a second.
-        struct VehicleFrame {
+        // UI widget setShown entry: widget in rcx, new state in dl. Logs real changes only.
+        struct WidgetShown {
             [[maybe_unused]] static constexpr std::string_view name = "Trace";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 if (!tracing()) {
                     return;
                 }
-                log_main_thread_once();
-                const std::uintptr_t component = regs.rcx;
-                if (due(g_vehicle_pick, 5000)) {
-                    g_vehicle.store(component, std::memory_order_relaxed);
-                }
-                if (g_vehicle.load(std::memory_order_relaxed) != component ||
-                    !due(g_vehicle_last, 100)) {
+                const std::uintptr_t widget = regs.rcx;
+                const auto           shown  = static_cast<std::uint8_t>(regs.rdx & 0xFFU);
+                if (mem::read<std::uint8_t>(widget + k_widget_shown) == shown) {
                     return;
                 }
-                const std::uintptr_t info = regs.rdx;
-                const auto           coll = collection_translation(component);
-                const auto cache = read_vec3(component + k_rvc_transform_cache_translation);
-                logger::get()->info(
-                    "[Trace] vehicle {:#x} t={} tid={} factor={:.3f} ticks={} coll=({:.3f},{:.3f},{:.3f}) "
-                    "cache=({:.3f},{:.3f},{:.3f})",
-                    component,
-                    now_ms(),
-                    GetCurrentThreadId(),
-                    mem::read<float>(info + k_update_interpolation_factor),
-                    mem::read<std::uint32_t>(info + k_update_ticks),
-                    coll.x,
-                    coll.y,
-                    coll.z,
-                    cache.x,
-                    cache.y,
-                    cache.z);
+                logger::get()->info("[Trace] widget {} {:#x} {}",
+                                    class_name(widget),
+                                    widget,
+                                    shown != 0 ? "shown" : "hidden");
             }
         };
 
-        // R2: SoundPauseEntity::onEvent entry, every call.
-        struct SoundPause {
+        // Menu root selectTab entry: root in rcx, submenu in rdx.
+        struct MenuSelectTab {
             [[maybe_unused]] static constexpr std::string_view name = "Trace";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                if (!tracing()) {
-                    return;
+                if (tracing()) {
+                    logger::get()->info("[Trace] menu {:#x} select tab {}",
+                                        regs.rcx,
+                                        class_name(regs.rdx));
                 }
-                log_main_thread_once();
-                const std::uintptr_t entity = regs.rcx;
-                const std::uintptr_t event  = regs.rdx;
-                const auto           main   = last_main();
-                logger::get()->info(
-                    "[Trace] sound pause entity {:#x} event {:#x} count={} audio_pause_count={} "
-                    "main_paused={} tid={}",
-                    entity,
-                    mem::read<std::uint32_t>(event + k_event_id),
-                    mem::read<std::int32_t>(entity + k_sound_pause_count),
-                    game_audio_pause_count().value_or(-1),
-                    main != 0 ? mem::read<std::uint8_t>(main + k_main_paused) : 0xFF,
-                    GetCurrentThreadId());
             }
         };
 
-        std::atomic<std::int64_t> g_screen_effect_last {0};
+        // Last log time per message type (TypeInfo), guarded by g_types_mutex; absent means the
+        // type was never logged.
+        auto last_logged() -> std::unordered_map<std::uintptr_t, std::int64_t> & {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+            static std::unordered_map<std::uintptr_t, std::int64_t> instance;
+#pragma clang diagnostic pop
+            return instance;
+        }
 
-        // R3: ClientUIScreenEffectEntity updater postQueryUpdate entry, up to 2 lines a second.
-        struct ScreenEffectUpdate {
-            [[maybe_unused]] static constexpr std::string_view name = "Trace";
-
-            [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                if (!tracing() || !due(g_screen_effect_last, 500)) {
-                    return;
-                }
-                log_main_thread_once();
-                const std::uintptr_t info = regs.rdx;
-                logger::get()->info("[Trace] screen effect update tid={} factor={:.3f} ticks={}",
-                                    GetCurrentThreadId(),
-                                    mem::read<float>(info + k_update_interpolation_factor),
-                                    mem::read<std::uint32_t>(info + k_update_ticks));
+        // Whether a message of `type` named `type_name` dispatched at `now` gets a log line: UI
+        // messages at most every k_ui_message_period_ms, every other type only the first time.
+        auto should_log(std::uintptr_t type, std::string_view type_name, std::int64_t now) -> bool {
+            const std::scoped_lock<std::mutex> lock(g_types_mutex);
+            const auto [it, inserted] = last_logged().try_emplace(type, now);
+            if (inserted) {
+                return true;
             }
-        };
-
-        template<typename Functor>
-        auto install_one(mem::MidHook &slot, std::uintptr_t addr) -> bool {
-            auto result = mem::hook::make<Functor>(addr);
-            if (!result) {
-                logger::get()->error("NFSRivals TraceHook: 0x{:X}: {}", addr, result.error());
+            if (!type_name.starts_with("UI") || now - it->second < k_ui_message_period_ms) {
                 return false;
             }
-            slot = std::move(*result);
+            it->second = now;
             return true;
+        }
+
+        void log_server_now_and_then(std::int64_t now) {
+            auto prev = g_server_last.load(std::memory_order_relaxed);
+            if (now - prev < k_server_period_ms ||
+                !g_server_last.compare_exchange_strong(prev, now, std::memory_order_relaxed)) {
+                return;
+            }
+            const auto main = last_main();
+            logger::get()->info("[Trace] main {:#x} server={:#x} paused={}",
+                                main,
+                                main != 0 ? mem::read<std::uintptr_t>(main + k_main_server) : 0,
+                                main != 0 ? mem::read<std::uint8_t>(main + k_main_paused) : 0xFF);
+        }
+
+        // Message manager immediate dispatch, message in rdx.
+        struct MessageDispatch {
+            [[maybe_unused]] static constexpr std::string_view name = "Trace";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                if (!tracing()) {
+                    return;
+                }
+                const auto           now     = now_ms();
+                const std::uintptr_t message = regs.rdx;
+                const auto           vtable  = mem::read<std::uintptr_t>(message);
+                using GetType                = std::uintptr_t (*)(std::uintptr_t);
+                const auto type =
+                    reinterpret_cast<GetType>(mem::read<std::uintptr_t>(vtable))(message);
+                const auto type_name =
+                    cstr(mem::read<std::uintptr_t>(mem::read<std::uintptr_t>(type)));
+                if (should_log(type, type_name, now)) {
+                    logger::get()->info("[Trace] message {} category={:#x} type={:#x} tid={}",
+                                        type_name,
+                                        mem::read<std::uint32_t>(message + 0x08),
+                                        mem::read<std::uint32_t>(message + 0x0C),
+                                        GetCurrentThreadId());
+                }
+                log_server_now_and_then(now);
+                log_menu_root_changes();
+            }
+        };
+
+        // Writes one minidump of every thread when the main update, counted by the pause hook,
+        // stops advancing for k_stall_limit while tracing, and logs when it moves again.
+        void watch_main_update(const std::stop_token &stop) {
+            using clock      = std::chrono::steady_clock;
+            auto last_frames = main_frame_count();
+            auto last_change = clock::now();
+            bool dumped      = false;
+            while (!stop.stop_requested()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                const auto frames = main_frame_count();
+                const auto now    = clock::now();
+                if (frames != last_frames) {
+                    if (dumped) {
+                        logger::get()->warn(
+                            "[Trace] main update moving again after {}s",
+                            std::chrono::duration_cast<std::chrono::seconds>(now - last_change)
+                                .count());
+                    }
+                    last_frames = frames;
+                    last_change = now;
+                    dumped      = false;
+                    continue;
+                }
+                if (frames == 0 || dumped || now - last_change < k_stall_limit || !tracing()) {
+                    continue;
+                }
+                dumped = true;
+                logger::get()->warn("[Trace] main update stalled for {}s at frame {}, writing a "
+                                    "minidump of all threads",
+                                    k_stall_limit.count(),
+                                    frames);
+                logger::get()->flush();
+                diagnostics::minidump::write(nullptr);
+            }
         }
     } // namespace
 } // namespace games::nfs::rivals
@@ -190,19 +266,27 @@ namespace games::nfs::rivals {
 namespace hooks {
     auto HookTraits<games::nfs::rivals::TraceHook>::install(const Addrs &addrs) -> bool {
         namespace nr = games::nfs::rivals;
-        nr::resolve_audio_manager(addrs.sound_pause_event.value());
-        if (!nr::install_one<nr::VehicleFrame>(nr::g_vehicle_hook,
-                                               addrs.rvc_frame_interpolation_update.value()) ||
-            !nr::install_one<nr::SoundPause>(nr::g_sound_pause_hook,
-                                             addrs.sound_pause_event.value()) ||
-            !nr::install_one<nr::ScreenEffectUpdate>(
-                nr::g_screen_effect_hook,
-                addrs.screen_effect_post_query_update.value())) {
-            nr::g_vehicle_hook.reset();
-            nr::g_sound_pause_hook.reset();
-            nr::g_screen_effect_hook.reset();
+        auto result  = mem::hook::make<nr::MessageDispatch>(addrs.message_dispatch.value());
+        if (!result) {
+            logger::get()->error("NFSRivals TraceHook: {}", result.error());
             return false;
         }
+        nr::g_dispatch_hook = std::move(*result);
+
+        // mov [menuRoot], 0 at +0x10 is 11 bytes, its disp32 at +0x13.
+        const auto clear = addrs.menu_root_clear.value();
+        nr::g_menu_root_global =
+            clear + 0x1B + static_cast<std::uintptr_t>(mem::read<std::int32_t>(clear + 0x13));
+        auto shown = mem::hook::make<nr::WidgetShown>(addrs.widget_set_shown.value());
+        auto tab   = mem::hook::make<nr::MenuSelectTab>(addrs.menu_select_tab.value());
+        if (!shown || !tab) {
+            logger::get()->error("NFSRivals TraceHook: {}", !shown ? shown.error() : tab.error());
+            nr::g_dispatch_hook.reset();
+            return false;
+        }
+        nr::g_shown_hook = std::move(*shown);
+        nr::g_tab_hook   = std::move(*tab);
+        nr::g_watchdog   = std::jthread(nr::watch_main_update);
         logger::get()->info("NFSRivals TraceHook: installed ({})",
                             nr::registry().config<nr::TraceHook>().trace.get() ? "tracing"
                                                                                : "idle");

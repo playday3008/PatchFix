@@ -1,0 +1,240 @@
+#pragma once
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+
+#include <algorithm>
+#include <array>
+
+namespace games::nfs::rivals {
+    /// Frostbite `LinearTransform`: three basis rows (right, up, forward) and a translation row,
+    /// each a 16-byte vector whose fourth lane is padding. Same layout as an entity's root
+    /// transform in its component collection.
+    struct alignas(16) LinearTransform {
+        // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
+        std::array<float, 4> right {};
+        std::array<float, 4> up {};
+        std::array<float, 4> forward {};
+        std::array<float, 4> trans {};
+        // NOLINTEND(misc-non-private-member-variables-in-classes)
+    };
+    static_assert(sizeof(LinearTransform) == 64);
+
+    /// Bit pattern the race vehicle stores in the translation's fourth lane of its
+    /// `RaceVehicleTransform` property to mark the transform as world space.
+    inline constexpr std::uint32_t k_world_space_marker = 0xAFAFAFAF;
+
+    /// Unit quaternion.
+    struct Quat {
+        // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
+        float x {};
+        float y {};
+        float z {};
+        float w {1.0F};
+        // NOLINTEND(misc-non-private-member-variables-in-classes)
+    };
+
+    /// Rotation of the basis rows of `t` as a unit quaternion. The rows must be orthonormal.
+    [[nodiscard]] inline auto quat_from_rows(const LinearTransform &t) -> Quat {
+        const float m00   = t.right.at(0);
+        const float m01   = t.right.at(1);
+        const float m02   = t.right.at(2);
+        const float m10   = t.up.at(0);
+        const float m11   = t.up.at(1);
+        const float m12   = t.up.at(2);
+        const float m20   = t.forward.at(0);
+        const float m21   = t.forward.at(1);
+        const float m22   = t.forward.at(2);
+        const float trace = m00 + m11 + m22;
+        if (trace > 0.0F) {
+            const float s = std::sqrt(trace + 1.0F) * 2.0F;
+            return {.x = (m21 - m12) / s, .y = (m02 - m20) / s, .z = (m10 - m01) / s, .w = s / 4.0F};
+        }
+        if (m00 > m11 && m00 > m22) {
+            const float s = std::sqrt(1.0F + m00 - m11 - m22) * 2.0F;
+            return {.x = s / 4.0F, .y = (m01 + m10) / s, .z = (m02 + m20) / s, .w = (m21 - m12) / s};
+        }
+        if (m11 > m22) {
+            const float s = std::sqrt(1.0F + m11 - m00 - m22) * 2.0F;
+            return {.x = (m01 + m10) / s, .y = s / 4.0F, .z = (m12 + m21) / s, .w = (m02 - m20) / s};
+        }
+        const float s = std::sqrt(1.0F + m22 - m00 - m11) * 2.0F;
+        return {.x = (m02 + m20) / s, .y = (m12 + m21) / s, .z = s / 4.0F, .w = (m10 - m01) / s};
+    }
+
+    /// Writes the rotation `q` into the basis rows of `t`, leaving its translation and the
+    /// padding lanes alone. Inverse of `quat_from_rows`.
+    inline void rows_from_quat(const Quat &q, LinearTransform &t) {
+        const float xx  = q.x * q.x;
+        const float yy  = q.y * q.y;
+        const float zz  = q.z * q.z;
+        const float xy  = q.x * q.y;
+        const float xz  = q.x * q.z;
+        const float yz  = q.y * q.z;
+        const float xw  = q.x * q.w;
+        const float yw  = q.y * q.w;
+        const float zw  = q.z * q.w;
+        t.right.at(0)   = 1.0F - (2.0F * (yy + zz));
+        t.right.at(1)   = 2.0F * (xy - zw);
+        t.right.at(2)   = 2.0F * (xz + yw);
+        t.up.at(0)      = 2.0F * (xy + zw);
+        t.up.at(1)      = 1.0F - (2.0F * (xx + zz));
+        t.up.at(2)      = 2.0F * (yz - xw);
+        t.forward.at(0) = 2.0F * (xz - yw);
+        t.forward.at(1) = 2.0F * (yz + xw);
+        t.forward.at(2) = 1.0F - (2.0F * (xx + yy));
+    }
+
+    /// Dot product of two quaternions.
+    [[nodiscard]] constexpr auto dot(const Quat &a, const Quat &b) -> float {
+        return (a.x * b.x) + (a.y * b.y) + (a.z * b.z) + (a.w * b.w);
+    }
+
+    /// Spherical interpolation from `a` (`t` = 0) to `b` (`t` = 1) along the shorter arc,
+    /// normalized. `t` is not clamped.
+    [[nodiscard]] inline auto slerp(const Quat &a, Quat b, float t) -> Quat {
+        float cos_theta = dot(a, b);
+        if (cos_theta < 0.0F) {
+            b         = {.x = -b.x, .y = -b.y, .z = -b.z, .w = -b.w};
+            cos_theta = -cos_theta;
+        }
+        float wa = 1.0F - t;
+        float wb = t;
+        // Nearly parallel: the sine below vanishes, and a normalized lerp is exact enough.
+        if (cos_theta < 0.9995F) {
+            const float theta = std::acos(cos_theta);
+            const float sin_t = std::sin(theta);
+            wa                = std::sin((1.0F - t) * theta) / sin_t;
+            wb                = std::sin(t * theta) / sin_t;
+        }
+        Quat q {
+            .x = (wa * a.x) + (wb * b.x),
+            .y = (wa * a.y) + (wb * b.y),
+            .z = (wa * a.z) + (wb * b.z),
+            .w = (wa * a.w) + (wb * b.w),
+        };
+        const float len = std::sqrt(dot(q, q));
+        q               = {.x = q.x / len, .y = q.y / len, .z = q.z / len, .w = q.w / len};
+        return q;
+    }
+
+    /// Pose between `prev` (`t` = 0) and `curr` (`t` = 1): translation blended linearly, rotation
+    /// along the shorter arc. `t` is clamped to [0, 1], NaN counts as 1, and the endpoints come
+    /// back unchanged. The padding lanes, such as `k_world_space_marker`, come from `curr`.
+    [[nodiscard]] inline auto
+        interpolate(const LinearTransform &prev, const LinearTransform &curr, float t)
+            -> LinearTransform {
+        if (std::isnan(t) || t >= 1.0F) {
+            return curr;
+        }
+        if (t <= 0.0F) {
+            return prev;
+        }
+        LinearTransform out = curr;
+        for (std::size_t i = 0; i < 3; ++i) {
+            out.trans.at(i) = prev.trans.at(i) + ((curr.trans.at(i) - prev.trans.at(i)) * t);
+        }
+        rows_from_quat(slerp(quat_from_rows(prev), quat_from_rows(curr), t), out);
+        return out;
+    }
+
+    /// Movement per tick beyond which two poses are not blended: 10 m is about 300 m/s at 30 Hz,
+    /// far above any car, so only resets and teleports exceed it.
+    inline constexpr float k_teleport_distance = 10.0F;
+    /// `|dot|` of the two rotations below which they are not blended, cos(22.5 degrees): a turn of
+    /// more than 45 degrees in one tick.
+    inline constexpr float k_teleport_min_dot = 0.9238795F;
+
+    /// Whether going from `a` to `b` in one tick is a jump (reset, teleport, camera cut) that must
+    /// snap rather than be blended.
+    [[nodiscard]] inline auto is_teleport(const LinearTransform &a, const LinearTransform &b)
+        -> bool {
+        const float dx = b.trans.at(0) - a.trans.at(0);
+        const float dy = b.trans.at(1) - a.trans.at(1);
+        const float dz = b.trans.at(2) - a.trans.at(2);
+        if ((dx * dx) + (dy * dy) + (dz * dz) > k_teleport_distance * k_teleport_distance) {
+            return true;
+        }
+        return std::abs(dot(quat_from_rows(a), quat_from_rows(b))) < k_teleport_min_dot;
+    }
+
+    /// The last two simulated poses of one vehicle, from which a pose for any point between
+    /// ticks is drawn. Not thread-safe.
+    class VehiclePose {
+        LinearTransform prev_;
+        LinearTransform curr_;
+        bool            valid_ {false};
+
+      public:
+        /// Records the pose a sim tick produced. The first pose, and one reached by a jump, also
+        /// becomes the previous pose, so it is shown without blending.
+        void on_tick(const LinearTransform &root) {
+            prev_  = valid_ && !is_teleport(curr_, root) ? curr_ : root;
+            curr_  = root;
+            valid_ = true;
+        }
+
+        /// Pose `t` of the way from the previous tick to the latest one.
+        [[nodiscard]] auto frame(float t) const -> LinearTransform {
+            return interpolate(prev_, curr_, t);
+        }
+
+        /// The latest simulated pose.
+        [[nodiscard]] auto sim() const -> const LinearTransform & { return curr_; }
+
+        /// Whether a pose has been recorded since construction or the last `reset`.
+        [[nodiscard]] auto valid() const -> bool { return valid_; }
+
+        /// Forgets both poses.
+        void reset() { valid_ = false; }
+    };
+
+    /// A 16-byte vector as the engine stores velocities and accelerations; the fourth lane is
+    /// padding.
+    struct alignas(16) Vector4 {
+        // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes)
+        std::array<float, 4> xyzw {};
+    };
+
+    /// Vector `t` of the way from `a` to `b` in the first three lanes; the fourth comes from `b`.
+    /// `t` is clamped to [0, 1] and NaN counts as 1.
+    [[nodiscard]] inline auto lerp(const Vector4 &a, const Vector4 &b, float t) -> Vector4 {
+        if (std::isnan(t) || t >= 1.0F) {
+            return b;
+        }
+        if (t <= 0.0F) {
+            return a;
+        }
+        Vector4 out = b;
+        for (std::size_t i = 0; i < 3; ++i) {
+            out.xyzw.at(i) = a.xyzw.at(i) + ((b.xyzw.at(i) - a.xyzw.at(i)) * t);
+        }
+        return out;
+    }
+
+    /// The last two simulated values of one vector, such as a vehicle's velocity, from which a
+    /// value for any point between ticks is drawn. Not thread-safe.
+    class VectorHistory {
+        Vector4 prev_;
+        Vector4 curr_;
+        bool    valid_ {false};
+
+      public:
+        /// Records the value a sim tick produced; the first one also becomes the previous one.
+        void on_tick(const Vector4 &value) {
+            prev_  = valid_ ? curr_ : value;
+            curr_  = value;
+            valid_ = true;
+        }
+
+        /// Value `t` of the way from the previous tick to the latest one.
+        [[nodiscard]] auto frame(float t) const -> Vector4 { return lerp(prev_, curr_, t); }
+
+        /// Whether a value has been recorded since construction or the last `reset`.
+        [[nodiscard]] auto valid() const -> bool { return valid_; }
+
+        /// Forgets both values.
+        void reset() { valid_ = false; }
+    };
+} // namespace games::nfs::rivals

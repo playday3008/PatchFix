@@ -1,0 +1,439 @@
+#include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
+
+#include <cstdint>
+
+#include <chrono>
+#include <mutex>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "core/logger.hpp"
+
+#include "core/mem/hook.hpp"
+#include "core/mem/insn.hpp"
+#include "core/mem/write.hpp"
+
+#include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/transform_interp.hpp"
+
+namespace games::nfs::rivals {
+    namespace {
+        /// `Entity::setTransform(entity, transform, notifyPhysics)`: writes the root slot, then
+        /// updates the entity's components; a nonzero third argument also moves the Havok proxy.
+        /// The transform is read with aligned loads.
+        using SetTransform = void (*)(std::uintptr_t, const LinearTransform *, std::uintptr_t);
+
+        /// `ProxyPropertyWriter<LinearTransform>::operator=(writer, value)`: stores the value and
+        /// copies it into every connected field. The value is read with aligned loads.
+        using SetProperty = void (*)(std::uintptr_t, const LinearTransform *);
+
+        /// Getter for a physics body's linear velocity (a zero vector while the body is inactive).
+        using GetVelocity = const Vector4 *(*)(std::uintptr_t);
+
+        SetTransform g_set_transform = nullptr;
+        SetProperty  g_set_property  = nullptr;
+        GetVelocity  g_get_velocity  = nullptr;
+
+        struct Vehicle {
+            std::uintptr_t  entity {};
+            VehiclePose     pose;                ///< Root and body transform.
+            VehiclePose     cache_pose;          ///< `RaceVehicleTransform`.
+            LinearTransform shown;               ///< Root pose written this frame.
+            VectorHistory   velocity;            ///< Physics body's linear velocity.
+            VectorHistory   acceleration;        ///< Entity's acceleration.
+            Vector4         velocity_now;        ///< Velocity blended for this frame.
+            Vector4         acceleration_now;    ///< Acceleration blended for this frame.
+            bool            overwritten {false}; ///< Root holds an interpolated pose.
+        };
+
+        // Every callback runs on the client's main thread except possibly the destructor hook,
+        // and setTransform can re-enter the destructor hook, hence a recursive mutex.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+#pragma clang diagnostic ignored "-Wglobal-constructors"
+        std::recursive_mutex g_mutex;
+        mem::MidHook         g_register_hook;
+        mem::MidHook         g_forget_hook;
+        mem::MidHook         g_tick_hook;
+        mem::MidHook         g_camera_hook;
+        mem::MidHook         g_frame_hook;
+        mem::MidHook         g_reset_hook;
+        mem::MidHook         g_sway_velocity_hook;
+        mem::MidHook         g_sway_acceleration_hook;
+#pragma clang diagnostic pop
+
+        // Tracked vehicles by race vehicle component, and scratch space for iterating them.
+        auto vehicles() -> std::unordered_map<std::uintptr_t, Vehicle> & {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+            static std::unordered_map<std::uintptr_t, Vehicle> instance;
+#pragma clang diagnostic pop
+            return instance;
+        }
+
+        auto scratch_keys() -> std::vector<std::uintptr_t> & {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+            static std::vector<std::uintptr_t> instance;
+#pragma clang diagnostic pop
+            return instance;
+        }
+
+        int  g_ticks      = 0;     ///< Sim ticks since the last camera update.
+        bool g_was_active = false; ///< Interpolation ran on the last camera update.
+
+        // Trace of frames that make the drawn car step back: several ticks in one frame, or the
+        // interpolation factor going back without a tick. Main thread only.
+        float                                 g_prev_factor = 0.0F;
+        std::chrono::steady_clock::time_point g_prev_frame {};
+        std::chrono::steady_clock::time_point g_last_trace {};
+
+        void trace_frame(int ticks, float factor) {
+            const auto now = std::chrono::steady_clock::now();
+            const auto dt  = std::chrono::duration<double, std::milli>(now - g_prev_frame).count();
+            const bool odd = ticks >= 2 || (ticks == 0 && factor < g_prev_factor - 0.02F);
+            auto      &reg = registry();
+            if (odd && reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get() &&
+                now - g_last_trace >= std::chrono::milliseconds(100)) {
+                g_last_trace = now;
+                logger::get()->info(
+                    "[Trace] interp frame dt={:.2f}ms ticks={} factor={:.3f} prev={:.3f}",
+                    dt,
+                    ticks,
+                    factor,
+                    g_prev_factor);
+            }
+            g_prev_factor = factor;
+            g_prev_frame  = now;
+        }
+
+        auto root_slot(std::uintptr_t entity) -> std::uintptr_t {
+            const auto coll = mem::read<std::uintptr_t>(entity + k_entity_collection);
+            const auto slot = std::uintptr_t {mem::read<std::uint8_t>(coll + 9)} +
+                              (4 * std::uintptr_t {mem::read<std::uint8_t>(coll + 10)}) + 1;
+            return coll + (16 * slot);
+        }
+
+        auto read_root(std::uintptr_t entity) -> LinearTransform {
+            return mem::read<LinearTransform>(root_slot(entity));
+        }
+
+        void write_root(std::uintptr_t entity, const LinearTransform &t) {
+            const LinearTransform copy = t;
+            g_set_transform(entity, &copy, 0);
+        }
+
+        auto read_cache(std::uintptr_t component) -> LinearTransform {
+            return mem::read<LinearTransform>(component + k_rvc_transform_cache);
+        }
+
+        // Records the velocity and acceleration a tick left on the vehicle, for the HUD sway.
+        void record_motion(Vehicle &v) {
+            const auto body = mem::read<std::uintptr_t>(v.entity + k_vehicle_entity_body);
+            if (g_get_velocity != nullptr && body != 0) {
+                v.velocity.on_tick(*g_get_velocity(body));
+            }
+            v.acceleration.on_tick(mem::read<Vector4>(v.entity + k_vehicle_entity_acceleration));
+        }
+
+        // The cache is a plain field the vehicle UI reads every frame to place its markers.
+        void write_cache(std::uintptr_t component, const LinearTransform &t) {
+            mem::span_at<LinearTransform>(component + k_rvc_transform_cache, 1).front() = t;
+        }
+
+        void write_property(std::uintptr_t writer, const LinearTransform &t) {
+            const LinearTransform copy = t;
+            g_set_property(writer, &copy);
+        }
+
+        // Whether `component` and `entity` still point at each other, i.e. the vehicle is alive.
+        auto linked(std::uintptr_t component, std::uintptr_t entity) -> bool {
+            const auto coll = mem::read<std::uintptr_t>(component + k_component_collection);
+            return coll != 0 && mem::read<std::uintptr_t>(coll) == entity &&
+                   mem::read<std::uintptr_t>(entity + k_vehicle_entity_component) == component;
+        }
+
+        auto active() -> bool {
+            auto &reg = registry();
+            return reg.enabled<VehicleInterpolationHook>() &&
+                   reg.config<VehicleInterpolationHook>().interpolate.get() &&
+                   reg.enabled<SettingsOverrideHook>() &&
+                   reg.config<SettingsOverrideHook>().unlock.get();
+        }
+
+        // Applies `fn(component, vehicle)` to every tracked vehicle that is still alive, dropping
+        // the rest. Iterates a snapshot because setTransform may re-enter and erase entries.
+        template<typename Fn>
+        void for_each_vehicle(const Fn &fn) {
+            auto &all  = vehicles();
+            auto &keys = scratch_keys();
+            keys.clear();
+            for (const auto &[component, vehicle] : all) {
+                keys.push_back(component);
+            }
+            for (const auto component : keys) {
+                const auto it = all.find(component);
+                if (it == all.end()) {
+                    continue;
+                }
+                if (!linked(component, it->second.entity)) {
+                    all.erase(it);
+                    continue;
+                }
+                fn(component, it->second);
+            }
+        }
+
+        void restore_all() {
+            for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
+                if (v.overwritten) {
+                    write_root(v.entity, v.pose.sim());
+                    write_property(component + k_rvc_body_property, v.pose.sim());
+                    write_property(component + k_rvc_transform_property, v.cache_pose.sim());
+                    write_cache(component, v.cache_pose.sim());
+                    v.overwritten = false;
+                }
+            });
+        }
+
+        // ClientRaceVehicleComponent::onPostPhysicsUpdateSync entry, once per tick per vehicle.
+        struct RegisterVehicle {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const std::uintptr_t                         component = regs.rcx;
+                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                if (vehicles().contains(component)) {
+                    return;
+                }
+                const auto coll = mem::read<std::uintptr_t>(component + k_component_collection);
+                if (coll == 0) {
+                    return;
+                }
+                const auto entity = mem::read<std::uintptr_t>(coll);
+                if (entity != 0 && linked(component, entity)) {
+                    vehicles().emplace(component,
+                                       Vehicle {
+                                           .entity           = entity,
+                                           .pose             = {},
+                                           .cache_pose       = {},
+                                           .shown            = {},
+                                           .velocity         = {},
+                                           .acceleration     = {},
+                                           .velocity_now     = {},
+                                           .acceleration_now = {},
+                                           .overwritten      = false,
+                                       });
+                }
+            }
+        };
+
+        // ClientRaceVehicleComponent destructor entry.
+        struct ForgetVehicle {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                vehicles().erase(regs.rcx);
+            }
+        };
+
+        // Client tick entry: the tick must start from, and only ever see, simulated poses.
+        struct BeforeTick {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
+                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                restore_all();
+                ++g_ticks;
+            }
+        };
+
+        /// Client update stack slot holding this frame's interpolation factor at the hooked
+        /// `movss xmm7, [rbp-31h]`.
+        constexpr std::uintptr_t k_frame_factor_slot = 0x31;
+
+        // Client update, once this frame's ticks have run and its interpolation factor is known,
+        // before the frame-interpolation pass, the PostFrame pass (UI) and the cameras.
+        struct FrameStart {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const auto factor = mem::read<float>(regs.rbp - k_frame_factor_slot);
+                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                if (!active()) {
+                    if (g_was_active) {
+                        restore_all();
+                        for_each_vehicle([](std::uintptr_t /*component*/, Vehicle &v) -> void {
+                            v.pose.reset();
+                            v.cache_pose.reset();
+                            v.velocity.reset();
+                            v.acceleration.reset();
+                        });
+                        g_was_active = false;
+                    }
+                    g_ticks = 0;
+                    return;
+                }
+                g_was_active      = true;
+                const int  ticks  = std::exchange(g_ticks, 0);
+                const bool ticked = ticks > 0;
+                trace_frame(ticks, factor);
+                for_each_vehicle([ticked, factor](std::uintptr_t component, Vehicle &v) -> void {
+                    if (ticked || !v.pose.valid()) {
+                        v.pose.on_tick(read_root(v.entity));
+                        v.cache_pose.on_tick(read_cache(component));
+                        record_motion(v);
+                    }
+                    v.velocity_now             = v.velocity.frame(factor);
+                    v.acceleration_now         = v.acceleration.frame(factor);
+                    const LinearTransform body = v.pose.frame(factor);
+                    write_root(v.entity, body);
+                    v.shown = body;
+                    write_property(component + k_rvc_body_property, body);
+                    const LinearTransform transform = v.cache_pose.frame(factor);
+                    write_property(component + k_rvc_transform_property, transform);
+                    write_cache(component, transform);
+                    v.overwritten = true;
+                });
+            }
+        };
+
+        // The vehicle whose entity is `entity`, or null. Callers hold g_mutex.
+        auto find_by_entity(std::uintptr_t entity) -> Vehicle * {
+            for (auto &[component, vehicle] : vehicles()) {
+                if (vehicle.entity == entity) {
+                    return &vehicle;
+                }
+            }
+            return nullptr;
+        }
+
+        // HUD sway update, right after it got the vehicle's velocity pointer (rax), vehicle
+        // entity in rdi: point it at this frame's blended velocity instead.
+        struct SwayVelocity {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const Vehicle                               *v = find_by_entity(regs.rdi);
+                if (v != nullptr && v->overwritten && v->velocity.valid()) {
+                    regs.rax = reinterpret_cast<std::uintptr_t>(&v->velocity_now);
+                }
+            }
+        };
+
+        // HUD sway update, right after it loaded the vehicle's acceleration into xmm3.
+        struct SwayAcceleration {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const Vehicle *const                         v = find_by_entity(regs.rdi);
+                if (v != nullptr && v->overwritten && v->acceleration.valid()) {
+                    std::ranges::copy(v->acceleration_now.xyzw, std::begin(regs.xmm3.f32));
+                }
+            }
+        };
+
+        // Writes the root this frame's FrameStart chose back over whatever replaced it.
+        void reassert_root(std::uintptr_t component) {
+            const auto it = vehicles().find(component);
+            if (it != vehicles().end() && it->second.overwritten &&
+                linked(component, it->second.entity)) {
+                write_root(it->second.entity, it->second.shown);
+            }
+        }
+
+        // ClientRaceVehicleComponent::onFrameInterpolationUpdate, right after it reset the entity
+        // root to the raw physics pose; component in rbx.
+        struct AfterRootReset {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                reassert_root(regs.rbx);
+            }
+        };
+
+        // ClientCameraViewManager::postFrameUpdate entry: the cameras read the roots next.
+        struct BeforeCameras {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
+                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                for_each_vehicle([](std::uintptr_t component, Vehicle & /*v*/) -> void {
+                    reassert_root(component);
+                });
+            }
+        };
+
+        template<typename Functor>
+        auto install_one(mem::MidHook &slot, std::uintptr_t addr) -> bool {
+            auto result = mem::hook::make<Functor>(addr);
+            if (!result) {
+                logger::get()->error("NFSRivals VehicleInterpolationHook: 0x{:X}: {}",
+                                     addr,
+                                     result.error());
+                return false;
+            }
+            slot = std::move(*result);
+            return true;
+        }
+    } // namespace
+} // namespace games::nfs::rivals
+
+namespace hooks {
+    auto HookTraits<games::nfs::rivals::VehicleInterpolationHook>::install(const Addrs &addrs)
+        -> bool {
+        namespace nr = games::nfs::rivals;
+        nr::g_set_transform =
+            reinterpret_cast<nr::SetTransform>(addrs.entity_set_transform.value());
+        nr::g_set_property =
+            reinterpret_cast<nr::SetProperty>(addrs.transform_property_assign.value());
+
+        // Lifetime hooks first, so no vehicle is tracked without a way to forget it.
+        if (!nr::install_one<nr::ForgetVehicle>(nr::g_forget_hook, addrs.rvc_destructor.value()) ||
+            !nr::install_one<nr::RegisterVehicle>(nr::g_register_hook,
+                                                  addrs.rvc_post_physics_update.value()) ||
+            !nr::install_one<nr::BeforeTick>(nr::g_tick_hook, addrs.client_tick.value()) ||
+            !nr::install_one<nr::AfterRootReset>(nr::g_reset_hook,
+                                                 addrs.rvc_after_root_reset.value()) ||
+            !nr::install_one<nr::BeforeCameras>(nr::g_camera_hook,
+                                                addrs.camera_views_post_frame_update.value()) ||
+            !nr::install_one<nr::FrameStart>(nr::g_frame_hook, addrs.client_frame_factor.value())) {
+            nr::g_frame_hook.reset();
+            nr::g_camera_hook.reset();
+            nr::g_reset_hook.reset();
+            nr::g_tick_hook.reset();
+            nr::g_register_hook.reset();
+            nr::g_forget_hook.reset();
+            return false;
+        }
+
+        // The velocity getter is the call just before the sway's velocity site.
+        if (addrs.hud_sway_velocity && addrs.hud_sway_acceleration) {
+            const auto velocity_site = *addrs.hud_sway_velocity;
+            nr::g_get_velocity =
+                reinterpret_cast<nr::GetVelocity>(mem::insn::read_rel(velocity_site - 4));
+            if (!nr::install_one<nr::SwayVelocity>(nr::g_sway_velocity_hook, velocity_site) ||
+                !nr::install_one<nr::SwayAcceleration>(nr::g_sway_acceleration_hook,
+                                                       *addrs.hud_sway_acceleration)) {
+                nr::g_sway_velocity_hook.reset();
+                nr::g_get_velocity = nullptr;
+                logger::get()->warn("NFSRivals VehicleInterpolationHook: HUD sway left "
+                                    "unsmoothed, and camera cuts lose anchoring to the "
+                                    "player's car");
+            }
+        } else {
+            logger::get()->warn(
+                "NFSRivals VehicleInterpolationHook: HUD sway sites not found, left "
+                "unsmoothed, and camera cuts lose anchoring to the player's car");
+        }
+        logger::get()->info("NFSRivals VehicleInterpolationHook: installed (frame start at 0x{:X})",
+                            addrs.client_frame_factor.value());
+        return true;
+    }
+} // namespace hooks

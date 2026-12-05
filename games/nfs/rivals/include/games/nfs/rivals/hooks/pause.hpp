@@ -61,6 +61,9 @@ namespace games::nfs::rivals {
     /// Main object seen by the pause hook on its last frame, or 0 before its first.
     [[nodiscard]] auto last_main() -> std::uintptr_t;
 
+    /// Main updates the pause hook has seen; it advances once per frame while the game runs.
+    [[nodiscard]] auto main_frame_count() -> std::uint64_t;
+
     /// Thread that runs the main update, as seen by the pause hook, or 0 before its first frame.
     [[nodiscard]] auto main_thread_id() -> std::uint32_t;
 

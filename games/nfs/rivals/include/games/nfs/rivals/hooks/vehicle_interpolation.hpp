@@ -1,0 +1,89 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include <array>
+#include <optional>
+#include <string_view>
+#include <tuple>
+
+#include "core/hooks/registry/config_base.hpp"
+#include "core/hooks/registry/dep_list.hpp"
+#include "core/hooks/registry/hook_traits.hpp"
+#include "core/hooks/registry/ini_field.hpp"
+
+#include "games/nfs/rivals/game_data.hpp"
+#include "games/nfs/rivals/hooks/settings_override.hpp"
+
+namespace games::nfs::rivals {
+    /// `ClientRaceVehicleComponent` -> its `ClientRaceVehicleEntity`, through the component
+    /// collection: `entity = **(component + 8)`.
+    inline constexpr std::size_t k_component_collection = 0x08;
+    /// `ClientRaceVehicleEntity` -> its race vehicle component, used to check the link above.
+    inline constexpr std::size_t k_vehicle_entity_component = 0x618;
+    /// Entity -> component collection, whose root slot holds the entity's world transform.
+    inline constexpr std::size_t k_entity_collection = 0x38;
+    /// `ClientRaceVehicleComponent` property writers the game publishes every sim tick to the
+    /// nodes its data connects: `RaceVehicleTransform` (the simulated transform, world-space
+    /// marked) and `RaceVehicleBodyTransform` (the physics body transform, the same pose as the
+    /// entity root).
+    inline constexpr std::size_t k_rvc_transform_property = 0x760;
+    inline constexpr std::size_t k_rvc_body_property      = 0x7D0;
+    /// `ClientRaceVehicleComponent::m_raceVehicleTransformCache`, the value published through
+    /// `k_rvc_transform_property` on the latest tick; the vehicle UI places its markers from it.
+    inline constexpr std::size_t k_rvc_transform_cache = 0x1360;
+    /// `ClientRaceVehicleEntity`: its physics body (whose linear velocity the HUD sway reads) and
+    /// its acceleration.
+    inline constexpr std::size_t k_vehicle_entity_body         = 0x3E8;
+    inline constexpr std::size_t k_vehicle_entity_acceleration = 0x2350;
+
+    /// Draws race vehicles, and the cameras that follow them, between simulation ticks. The game
+    /// simulates at 30 Hz and, each tick, sets every vehicle's root transform and publishes its
+    /// transform properties with the latest simulated pose, so with the frame rate unlocked the
+    /// car moves in 30 Hz steps and the chase camera's springs, run every frame, overshoot and
+    /// bounce. Each frame, once the client knows its interpolation factor and before anything
+    /// draws, animates, places UI or moves a camera, this writes poses interpolated between the
+    /// last two ticks to the root, both properties and the transform cache; it writes the root
+    /// again after the frame-interpolation pass resets it and before the cameras update, and puts
+    /// the simulated poses back before the next tick. The HUD's sway, computed every frame from
+    /// the vehicle's velocity and acceleration, gets the same treatment for those two vectors.
+    struct VehicleInterpolationHook {};
+} // namespace games::nfs::rivals
+
+namespace hooks {
+    template<>
+    struct HookTraits<games::nfs::rivals::VehicleInterpolationHook> {
+        using Addrs        = games::game_data<games::nfs::Rivals>::ResolvedAddresses;
+        using PatternField = std::optional<std::uintptr_t> Addrs::*;
+
+        static constexpr std::string_view name = "VehicleInterpolation";
+
+        using hard_deps = dep_list<games::nfs::rivals::SettingsOverrideHook>;
+        using soft_deps = dep_list<>;
+
+        static constexpr auto required_patterns = std::to_array<PatternField>({
+            &Addrs::rvc_post_physics_update,
+            &Addrs::rvc_destructor,
+            &Addrs::client_tick,
+            &Addrs::camera_views_post_frame_update,
+            &Addrs::entity_set_transform,
+            &Addrs::transform_property_assign,
+            &Addrs::client_frame_factor,
+            &Addrs::rvc_after_root_reset,
+        });
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
+            &Addrs::hud_sway_velocity,
+            &Addrs::hud_sway_acceleration,
+        });
+
+        struct Config : config_base<Config> {
+            ini_field<bool> interpolate {"FPS", "InterpolateVehicles", true};
+
+            static constexpr std::size_t field_count = 1;
+            static constexpr auto        field_ptrs  = std::tuple {&Config::interpolate};
+        };
+
+        static auto install(const Addrs &addrs) -> bool;
+    };
+} // namespace hooks

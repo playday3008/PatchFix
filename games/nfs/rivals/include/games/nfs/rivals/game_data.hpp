@@ -44,11 +44,45 @@ namespace games {
             /// Entry of `SoundPauseEntity::onEvent(entity, event)`, which loads the audio manager
             /// global at `+9`.
             std::optional<std::uintptr_t> sound_pause_event;
-            /// Entry of `ClientRaceVehicleComponent::onFrameInterpolationUpdate(component, info)`.
-            std::optional<std::uintptr_t> rvc_frame_interpolation_update;
-            /// Entry of the `ClientUIScreenEffectEntity` updater's `postQueryUpdate(updater,
-            /// info)`.
-            std::optional<std::uintptr_t> screen_effect_post_query_update;
+            /// Entry of `ClientRaceVehicleComponent::onPostPhysicsUpdateSync(component, info)`, run
+            /// once per sim tick per race vehicle.
+            std::optional<std::uintptr_t> rvc_post_physics_update;
+            /// Entry of the `ClientRaceVehicleComponent` destructor.
+            std::optional<std::uintptr_t> rvc_destructor;
+            /// Entry of the client's per-tick update.
+            std::optional<std::uintptr_t> client_tick;
+            /// Entry of `ClientCameraViewManager::postFrameUpdate`, called once per frame after the
+            /// frame's ticks with the client's interpolation factor in `xmm3`.
+            std::optional<std::uintptr_t> camera_views_post_frame_update;
+            /// In the client update, `movss xmm7, [rbp-31h]` loading this frame's interpolation
+            /// factor, after the frame's ticks and before the frame-interpolation pass, the
+            /// PostFrame update pass and the camera update.
+            std::optional<std::uintptr_t> client_frame_factor;
+            /// In `ClientRaceVehicleComponent::onFrameInterpolationUpdate`, the
+            /// `test byte [rbx+28h], 10h` right after the call that resets the entity root to the
+            /// raw physics pose, with the component in `rbx`.
+            std::optional<std::uintptr_t> rvc_after_root_reset;
+            /// In the HUD sway update (`ClientUIScreenEffectEntity` updater), right after the call
+            /// that returns a pointer to the vehicle's linear velocity in `rax`, vehicle entity in
+            /// `rdi`.
+            std::optional<std::uintptr_t> hud_sway_velocity;
+            /// In the same update, right after `movaps xmm3, [rdi+2350h]` loads the vehicle's
+            /// acceleration.
+            std::optional<std::uintptr_t> hud_sway_acceleration;
+            /// `Entity::setTransform(entity, transform, notifyPhysics)`.
+            std::optional<std::uintptr_t> entity_set_transform;
+            /// `ProxyPropertyWriter<LinearTransform>::operator=(writer, value)`.
+            std::optional<std::uintptr_t> transform_property_assign;
+            /// Entry of the message manager's immediate dispatch, message in `rdx`.
+            std::optional<std::uintptr_t> message_dispatch;
+            /// In the menu root widget's deinit, `test rcx, rcx` a few instructions before
+            /// `mov [menuRoot], 0`, which clears the global holding the live
+            /// `ClientUIMenuRootWidgetEntity`.
+            std::optional<std::uintptr_t> menu_root_clear;
+            /// Entry of the NFS UI widget's setShown(widget, shown), shown in `dl`.
+            std::optional<std::uintptr_t> widget_set_shown;
+            /// Entry of the menu root's selectTab(root, submenu, ...), submenu in `rdx`.
+            std::optional<std::uintptr_t> menu_select_tab;
         };
 
         // clang-format off
@@ -59,8 +93,20 @@ namespace games {
             {.name="RENDERDEVICE_SETTINGS_REF", .field=&ResolvedAddresses::renderdevice_settings_ref, .offset=0x00, .bytes="48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 45 33 C0 48 8D 15"},
             {.name="MAIN_PAUSE_SCALE",          .field=&ResolvedAddresses::main_pause_scale,          .offset=0x00, .bytes="F2 44 0F 10 05 ? ? ? ? 44 38 76 22 74 ? 0F 57 C0 EB ? 41 0F 28 C0 48 8B 05 ? ? ? ?"},
             {.name="SOUND_PAUSE_EVENT",         .field=&ResolvedAddresses::sound_pause_event,         .offset=0x00, .bytes="40 57 48 83 EC 20 48 8B F9 48 8B 0D ? ? ? ?"},
-            {.name="RVC_FRAME_INTERPOLATION",   .field=&ResolvedAddresses::rvc_frame_interpolation_update,  .offset=0x00, .bytes="40 53 48 83 EC 20 48 8B D9 48 8B 89 80 06 00 00 48 8B 01 FF 50 38"},
-            {.name="SCREEN_EFFECT_POST_QUERY",  .field=&ResolvedAddresses::screen_effect_post_query_update, .offset=0x00, .bytes="48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 41 56 48 81 EC D0 00 00 00"},
+            {.name="RVC_POST_PHYSICS_UPDATE",   .field=&ResolvedAddresses::rvc_post_physics_update,        .offset=0x00,  .bytes="40 55 53 41 54 48 8D 6C 24 B0 48 81 EC 50 01 00 00"},
+            {.name="RVC_DESTRUCTOR",            .field=&ResolvedAddresses::rvc_destructor,                 .offset=-0x24, .bytes="48 8D 05 ? ? ? ? 48 89 01 48 8D 05 ? ? ? ? 48 89 41 70 48 8D 05 ? ? ? ? 48 89 81 10"},
+            {.name="CLIENT_TICK",               .field=&ResolvedAddresses::client_tick,                    .offset=0x00,  .bytes="48 89 74 24 10 57 48 83 EC 30 F3 0F 10 0A 41 B0 01"},
+            {.name="CAMERA_VIEWS_POST_FRAME",   .field=&ResolvedAddresses::camera_views_post_frame_update, .offset=0x00,  .bytes="48 89 5C 24 10 57 48 83 EC 60 0F 29 74 24 50 0F 29 7C 24 40 33 DB 48 8B F9"},
+            {.name="ENTITY_SET_TRANSFORM",      .field=&ResolvedAddresses::entity_set_transform,           .offset=0x00,  .bytes="48 89 5C 24 08 57 48 83 EC 60 4C 8B 59 38 48 8B DA"},
+            {.name="HUD_SWAY_VELOCITY",         .field=&ResolvedAddresses::hud_sway_velocity,              .offset=0x00,  .bytes="44 0F 28 4C 24 20 44 0F 28 05 ? ? ? ? 48 8B 4B 40"},
+            {.name="HUD_SWAY_ACCELERATION",     .field=&ResolvedAddresses::hud_sway_acceleration,          .offset=0x07,  .bytes="0F 28 9F 50 23 00 00 48 8B 4B 48 41 0F 28 D0 41 0F 28 C9"},
+            {.name="CLIENT_FRAME_FACTOR",       .field=&ResolvedAddresses::client_frame_factor,            .offset=0x0F,  .bytes="F3 41 0F 10 46 10 E8 ? ? ? ? 48 8B 4B 78 F3 0F 10 7D CF 48 85 C9 0F 84"},
+            {.name="RVC_AFTER_ROOT_RESET",      .field=&ResolvedAddresses::rvc_after_root_reset,           .offset=0x1E,  .bytes="40 53 48 83 EC 20 48 8B D9 48 8B 89 80 06 00 00 48 8B 01 FF 50 38 48 8B CB E8 ? ? ? ? F6 43 28 10"},
+            {.name="TRANSFORM_PROPERTY_ASSIGN", .field=&ResolvedAddresses::transform_property_assign,      .offset=0x00,  .bytes="48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 0F 28 02 48 8B F1 48 8B FA 0F 29 41"},
+            {.name="MESSAGE_DISPATCH",          .field=&ResolvedAddresses::message_dispatch,               .offset=-0x06, .bytes="48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 68 48 89 6C 24 70 48 89 74 24 78 4C 8B F2 48"},
+            {.name="MENU_ROOT_CLEAR",           .field=&ResolvedAddresses::menu_root_clear,                .offset=0x00,  .bytes="48 85 C9 74 05 E8 ? ? ? ? 48 8B D7 48 8B CB 48 C7 05 ? ? ? ? 00 00 00 00 48 8B 5C 24 30"},
+            {.name="WIDGET_SET_SHOWN",          .field=&ResolvedAddresses::widget_set_shown,               .offset=0x00,  .bytes="48 89 5C 24 08 57 48 83 EC 20 0F B6 FA 48 8B D9 38 91 28 01 00 00 74 2D E8 ? ? ? ? 4C 8B 43"},
+            {.name="MENU_SELECT_TAB",           .field=&ResolvedAddresses::menu_select_tab,                .offset=0x00,  .bytes="48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B D9 48 8B 89 C8 01 00 00 41 8B"},
         });
         // clang-format on
     };

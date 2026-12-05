@@ -37,6 +37,7 @@ namespace games::nfs::rivals {
 
         std::atomic<std::uintptr_t> g_main {0};
         std::atomic<std::uint32_t>  g_main_thread {0};
+        std::atomic<std::uint64_t>  g_main_frames {0};
 
         // Only the main update calls the hook, so the latch needs no synchronization.
         PauseLatch g_latch;
@@ -76,6 +77,7 @@ namespace games::nfs::rivals {
                 const std::uintptr_t main = regs.rsi;
                 g_main.store(main, std::memory_order_relaxed);
                 g_main_thread.store(GetCurrentThreadId(), std::memory_order_relaxed);
+                g_main_frames.fetch_add(1, std::memory_order_relaxed);
 
                 auto      &reg = registry();
                 const bool want =
@@ -95,6 +97,10 @@ namespace games::nfs::rivals {
 
     auto last_main() -> std::uintptr_t {
         return g_main.load(std::memory_order_relaxed);
+    }
+
+    auto main_frame_count() -> std::uint64_t {
+        return g_main_frames.load(std::memory_order_relaxed);
     }
 
     auto main_thread_id() -> std::uint32_t {
