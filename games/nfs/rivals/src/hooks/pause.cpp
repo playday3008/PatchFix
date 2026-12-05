@@ -30,8 +30,8 @@ namespace games::nfs::rivals {
 
         // Set by install() before the hook goes live; the mixer global is resolved lazily on the
         // main thread because the audio manager does not exist yet at install time.
-        std::uintptr_t g_audio_manager_global = 0;
-        std::uintptr_t g_mixer_global         = 0;
+        std::uintptr_t              g_audio_manager_global = 0;
+        std::atomic<std::uintptr_t> g_mixer_global {0};
 
         std::atomic<std::uintptr_t> g_main {0};
         std::atomic<std::uint32_t>  g_main_thread {0};
@@ -96,13 +96,15 @@ namespace games::nfs::rivals {
     }
 
     auto game_audio_paused() -> bool {
-        if (g_mixer_global == 0) {
-            g_mixer_global = resolve_mixer_global();
-            if (g_mixer_global == 0) {
+        auto mixer_global = g_mixer_global.load(std::memory_order_relaxed);
+        if (mixer_global == 0) {
+            mixer_global = resolve_mixer_global();
+            if (mixer_global == 0) {
                 return false;
             }
+            g_mixer_global.store(mixer_global, std::memory_order_relaxed);
         }
-        const auto mixer = mem::read<std::uintptr_t>(g_mixer_global);
+        const auto mixer = mem::read<std::uintptr_t>(mixer_global);
         if (mixer == 0) {
             return false;
         }

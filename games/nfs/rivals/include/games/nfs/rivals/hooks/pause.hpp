@@ -53,7 +53,7 @@ namespace games::nfs::rivals {
     [[nodiscard]] auto main_thread_id() -> std::uint32_t;
 
     /// Whether a `SoundPauseEntity` currently holds game audio paused, which the pause menu does.
-    /// False until the audio system exists. Main thread only.
+    /// False until the audio system exists.
     [[nodiscard]] auto game_audio_paused() -> bool;
 
     struct PauseHook {};

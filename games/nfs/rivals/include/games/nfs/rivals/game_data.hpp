@@ -44,6 +44,11 @@ namespace games {
             /// Entry of `SoundPauseEntity::onEvent(entity, event)`, which loads the audio manager
             /// global at `+9`.
             std::optional<std::uintptr_t> sound_pause_event;
+            /// Entry of `ClientRaceVehicleComponent::onFrameInterpolationUpdate(component, info)`.
+            std::optional<std::uintptr_t> rvc_frame_interpolation_update;
+            /// Entry of the `ClientUIScreenEffectEntity` updater's `postQueryUpdate(updater,
+            /// info)`.
+            std::optional<std::uintptr_t> screen_effect_post_query_update;
         };
 
         // clang-format off
@@ -54,6 +59,8 @@ namespace games {
             {.name="RENDERDEVICE_SETTINGS_REF", .field=&ResolvedAddresses::renderdevice_settings_ref, .offset=0x00, .bytes="48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 45 33 C0 48 8D 15"},
             {.name="MAIN_PAUSE_SCALE",          .field=&ResolvedAddresses::main_pause_scale,          .offset=0x00, .bytes="F2 44 0F 10 05 ? ? ? ? 44 38 76 22 74 ? 0F 57 C0 EB ? 41 0F 28 C0 48 8B 05 ? ? ? ?"},
             {.name="SOUND_PAUSE_EVENT",         .field=&ResolvedAddresses::sound_pause_event,         .offset=0x00, .bytes="40 57 48 83 EC 20 48 8B F9 48 8B 0D ? ? ? ?"},
+            {.name="RVC_FRAME_INTERPOLATION",   .field=&ResolvedAddresses::rvc_frame_interpolation_update,  .offset=0x00, .bytes="40 53 48 83 EC 20 48 8B D9 48 8B 89 80 06 00 00 48 8B 01 FF 50 38"},
+            {.name="SCREEN_EFFECT_POST_QUERY",  .field=&ResolvedAddresses::screen_effect_post_query_update, .offset=0x00, .bytes="48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 41 56 48 81 EC D0 00 00 00"},
         });
         // clang-format on
     };
