@@ -46,8 +46,9 @@ namespace diagnostics {
 
     /// Walks the stack of the thread that raised `ctx`, which must be the calling thread. Never
     /// faults: a corrupt stack ends the walk early. On x86 the walk needs dbghelp, and when
-    /// `init_dbghelp()` did not succeed or another thread holds dbghelp it records only the
-    /// faulting frame, plus its caller after a call through null.
+    /// `init_dbghelp()` did not succeed, another thread holds dbghelp, or dbghelp faulted, it
+    /// records only the faulting frame, plus its caller after a call through null. A fault inside
+    /// dbghelp keeps the frames found so far and turns dbghelp off for the rest of the session.
     /// @param ctx Copied before the walk; the caller's context is not modified.
     /// @param buf Receives one frame per entry, only `address` set; the walk stops when it is full.
     /// @return The filled prefix of `buf`.
@@ -58,6 +59,7 @@ namespace diagnostics {
     void resolve_modules(std::span<StackFrame> frames);
 
     /// Looks up symbol names through dbghelp. Leaves every frame unresolved when `init_dbghelp()`
-    /// did not succeed or another thread holds dbghelp, rather than waiting on it.
+    /// did not succeed, another thread holds dbghelp, rather than waiting on it, or an earlier
+    /// dbghelp call faulted; a fault partway through leaves the remaining frames unresolved.
     void resolve_symbols(std::span<StackFrame> frames);
 } // namespace diagnostics
