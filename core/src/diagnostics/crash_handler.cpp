@@ -49,22 +49,22 @@ namespace diagnostics::crash_handler {
                 return EXCEPTION_CONTINUE_SEARCH;
             }
 
-            const auto patch = patch_registry::attribute(rip);
-            if (patch.match == patch_registry::Match::contains ||
-                patch.match == patch_registry::Match::nearby) {
-                log_crash_report_lightweight(ep);
-                log_patch_attribution(patch, rip);
-                return EXCEPTION_CONTINUE_SEARCH;
-            }
+            const auto patch      = patch_registry::attribute(rip);
+            const bool attributed = patch.match == patch_registry::Match::contains ||
+                                    patch.match == patch_registry::Match::nearby;
 
             // Faults elsewhere in the process are not ours, but they are the only
             // record of a crash the game itself leaves behind. Log a bounded number
             // of them so an unattributed crash still names a module and offset.
+            // Faults at or near one of our patches are always logged and do not
+            // count against that bound.
             static std::atomic<unsigned> foreign_faults {0};
-            if (foreign_faults.fetch_add(1, std::memory_order_relaxed) < k_max_foreign_faults) {
+            if (attributed ||
+                foreign_faults.fetch_add(1, std::memory_order_relaxed) < k_max_foreign_faults) {
                 log_crash_report_lightweight(ep);
-                // A busy registry may hide one of our patches; say so rather than nothing.
-                log_patch_attribution(patch, rip);
+                // Logs nothing for Match::none; a busy registry may hide one of our
+                // patches, so that case says so rather than nothing.
+                log_patch_attribution(patch);
             }
 
             return EXCEPTION_CONTINUE_SEARCH;

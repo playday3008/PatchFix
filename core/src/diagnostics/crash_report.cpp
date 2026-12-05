@@ -386,7 +386,7 @@ namespace diagnostics {
         }
     } // namespace
 
-    void log_patch_attribution(const patch_registry::Attribution &match, std::uintptr_t ip) {
+    void log_patch_attribution(const patch_registry::Attribution &match) {
         const auto &patch = match.entry;
         switch (match.match) {
             case patch_registry::Match::contains:
@@ -398,17 +398,14 @@ namespace diagnostics {
                     patch.base);
                 log_patch_bytes(patch);
                 return;
-            case patch_registry::Match::nearby: {
-                const auto past_end = patch.base + patch.size;
-                const auto distance = ip >= past_end ? ip - past_end : patch.base - ip;
+            case patch_registry::Match::nearby:
                 logger::crash().critical("VEH: >>> Suspect: address is {} bytes from hook '{}' "
                                          "patch site (0x{:X}, {} bytes)",
-                                         distance,
+                                         match.distance,
                                          patch.hook_name,
                                          patch.base,
                                          patch.size);
                 return;
-            }
             case patch_registry::Match::busy:
                 logger::crash().critical("VEH: >>> Patch registry busy, attribution skipped");
                 return;

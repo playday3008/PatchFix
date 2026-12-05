@@ -45,8 +45,10 @@ namespace diagnostics::patch_registry {
     /// Result of `attribute()`. The entry is a copy: a pointer into the registry would outlive its
     /// lock, and a concurrent `add()` can reallocate the storage while the crash path reads it.
     struct Attribution {
-        Match match = Match::none; ///< How the address matched.
-        Entry entry;               ///< The matched patch; meaningful for `contains` and `nearby`.
+        Match       match = Match::none; ///< How the address matched.
+        Entry       entry;               ///< The matched patch, for `contains` and `nearby`.
+        std::size_t distance {};         ///< For `nearby`: the gap in bytes between `addr` and
+                                         ///< the patch. 0 otherwise.
     };
 
     /// The patch whose range contains `addr`, else the nearer of the patches just before and just
