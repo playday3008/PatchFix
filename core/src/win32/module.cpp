@@ -3,10 +3,13 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <array>
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -37,8 +40,16 @@ namespace win32::module {
         }
     }
 
-    auto file_name(HMODULE hModule) -> std::string {
-        return utf8::from_path(path(hModule).filename());
+    auto base_name(HMODULE hModule, std::span<char> out) -> std::string_view {
+        constexpr DWORD                  k_path_size = 1024;
+        std::array<wchar_t, k_path_size> full {};
+        const DWORD len = GetModuleFileNameW(hModule, full.data(), k_path_size);
+        // A result that fills the buffer may be cut off, and then so is its last component.
+        if (len == 0 || len >= k_path_size) {
+            return {};
+        }
+        const std::wstring_view path_view {full.data(), len};
+        return utf8::from_wide(path_view.substr(path_view.find_last_of(L"\\/") + 1), out);
     }
 
     auto version_info(HMODULE hModule) -> std::optional<VersionInfo> {

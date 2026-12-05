@@ -20,39 +20,12 @@
 #include "core/diagnostics/minidump.hpp"
 #include "core/diagnostics/patch_registry.hpp"
 #include "core/diagnostics/stack_walker.hpp"
+#include "core/win32/module.hpp"
 
 namespace diagnostics {
     namespace {
         // Hex digits of an address on this architecture, as a {:0{}X} width.
         constexpr int k_addr_digits = sizeof(std::uintptr_t) * 2;
-
-        // Long enough for a full path on a typical install; a longer one is reported as a raw
-        // address rather than by a base name taken from a cut-off path.
-        constexpr DWORD k_module_path_size = 1024;
-        // A path component is at most 255 UTF-16 units, each at most three UTF-8 bytes.
-        constexpr std::size_t k_module_name_utf8_size = std::size_t {255} * 3;
-
-        // Base name of `handle` as UTF-8 in `out`, or empty on any failure. Stack buffers only,
-        // unlike win32::module::file_name(), so it works while the heap is corrupt.
-        auto module_base_name(HMODULE handle, std::span<char, k_module_name_utf8_size> out)
-            -> std::string_view {
-            std::array<wchar_t, k_module_path_size> path {};
-            const DWORD len = GetModuleFileNameW(handle, path.data(), k_module_path_size);
-            if (len == 0 || len >= k_module_path_size) {
-                return {};
-            }
-            const std::wstring_view full {path.data(), len};
-            const auto              name  = full.substr(full.find_last_of(L"\\/") + 1);
-            const int               bytes = WideCharToMultiByte(CP_UTF8,
-                                                                0,
-                                                                name.data(),
-                                                                static_cast<int>(name.size()),
-                                                                out.data(),
-                                                                static_cast<int>(out.size()),
-                                                                nullptr,
-                                                                nullptr);
-            return {out.data(), static_cast<std::size_t>(bytes > 0 ? bytes : 0)};
-        }
     } // namespace
 
     auto context_ip(const CONTEXT *ctx) -> std::uintptr_t {
@@ -201,18 +174,18 @@ namespace diagnostics {
         void log_stack_trace(std::span<const StackFrame> frames) {
             logger::crash().critical("  Stack trace ({} frames):", frames.size());
             for (const auto [i, frame] : std::views::enumerate(frames)) {
-                if (frame.module_base != 0) {
+                if (frame.module_base != 0 && frame.module_name.front() != '\0') {
                     if (frame.has_symbol) {
                         logger::crash().critical("    #{:02d}  {}+0x{:X} ({} +0x{:X})",
                                                  i,
-                                                 frame.module_name,
+                                                 frame.module_name.data(),
                                                  frame.module_offset,
                                                  frame.symbol_name.data(),
                                                  frame.symbol_offset);
                     } else {
                         logger::crash().critical("    #{:02d}  {}+0x{:X}",
                                                  i,
-                                                 frame.module_name,
+                                                 frame.module_name.data(),
                                                  frame.module_offset);
                     }
                 } else {
@@ -365,13 +338,13 @@ namespace diagnostics {
             .fp      = context_fp(ctx),
         };
 
-        std::array<char, k_module_name_utf8_size> module_name {};
-        HMODULE                                   hModule = nullptr;
+        std::array<char, k_max_module_name_len> module_name {};
+        HMODULE                                 hModule = nullptr;
         if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                                    GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                reinterpret_cast<LPCSTR>(fault.address),
                                &hModule) != FALSE) {
-            fault.module_name   = module_base_name(hModule, module_name);
+            fault.module_name   = win32::module::base_name(hModule, module_name);
             fault.module_offset = fault.address - reinterpret_cast<std::uintptr_t>(hModule);
         }
 
