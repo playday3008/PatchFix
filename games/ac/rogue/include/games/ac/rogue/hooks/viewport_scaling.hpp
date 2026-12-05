@@ -33,13 +33,13 @@ namespace hooks {
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<>;
 
-        static constexpr auto required_patterns = std::array<PatternField, 2> {
+        static constexpr auto required_patterns = std::to_array<PatternField>({
             &Addrs::scaling_branch_start,
             &Addrs::scaling_branch_end,
-        };
-        static constexpr auto optional_patterns = std::array<PatternField, 1> {
+        });
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
             &Addrs::scaling_offsets,
-        };
+        });
 
         struct Config : config_base<Config> {
             ini_field<float, clamped_unit_parser> ui_stretch_h {"UI", "StretchHorizontal", 0.0F};

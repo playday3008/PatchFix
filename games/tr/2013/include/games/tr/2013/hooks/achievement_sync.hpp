@@ -27,11 +27,11 @@ namespace hooks {
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<>;
 
-        static constexpr auto required_patterns = std::array<PatternField, 3> {
+        static constexpr auto required_patterns = std::to_array<PatternField>({
             &Addrs::achievement_resync,
             &Addrs::achievement_grant_call,
             &Addrs::achievement_count,
-        };
+        });
         static constexpr auto optional_patterns = std::array<PatternField, 0> {};
 
         using Config = empty_config;

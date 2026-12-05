@@ -81,12 +81,12 @@ namespace mem {
     auto ret(std::uintptr_t addr, std::uint16_t pop) -> bool {
 #if defined(PATCHFIX_ARCH_X86) || defined(PATCHFIX_ARCH_X64)
         if (pop == 0) {
-            const std::array<std::uint8_t, 1> bytes {op_ret};
+            const auto bytes = std::to_array<std::uint8_t>({op_ret});
             return patch(addr, bytes);
         }
-        const std::array<std::uint8_t, 3> bytes {op_retn,
-                                                 static_cast<std::uint8_t>(pop & 0xFFU),
-                                                 static_cast<std::uint8_t>(pop >> 8U)};
+        const auto bytes = std::to_array<std::uint8_t>({op_retn,
+                                                        static_cast<std::uint8_t>(pop & 0xFFU),
+                                                        static_cast<std::uint8_t>(pop >> 8U)});
         return patch(addr, bytes);
 #elifdef PATCHFIX_ARCH_ARM64
         // AArch64 has no callee-pops return, so only a plain one can be written.

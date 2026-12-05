@@ -32,10 +32,10 @@ namespace hooks {
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<>;
 
-        static constexpr auto required_patterns = std::array<PatternField, 2> {
+        static constexpr auto required_patterns = std::to_array<PatternField>({
             &Addrs::fps_timing_ptr,
             &Addrs::fps_cap_mulss,
-        };
+        });
         static constexpr auto optional_patterns = std::array<PatternField, 0> {};
 
         struct Config : config_base<Config> {

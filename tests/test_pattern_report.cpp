@@ -51,12 +51,12 @@ namespace hooks {
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<>;
 
-        static constexpr auto required_patterns = std::array<MockField, 1> {
+        static constexpr auto required_patterns = std::to_array<MockField>({
             &MockAddrs::required_addr,
-        };
-        static constexpr auto optional_patterns = std::array<MockField, 1> {
+        });
+        static constexpr auto optional_patterns = std::to_array<MockField>({
             &MockAddrs::optional_addr,
-        };
+        });
 
         [[maybe_unused]] static auto install(const Addrs & /*addrs*/) -> bool { return true; }
     };
