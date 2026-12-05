@@ -5,6 +5,7 @@
 #include <regex>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include <Windows.h>
 
@@ -154,6 +155,56 @@ TEST_CASE("Full report prints a frame outside any module as a padded address", "
     const auto text = logged([&] -> void { log_report(ctx); });
 
     CHECK(text.contains(crash_line(frame0)));
+}
+
+TEST_CASE("While one thread reports, a fault on another gets the lightweight report",
+          "[crash_report]") {
+    diagnostics::init_dbghelp();
+    std::array<std::uintptr_t, 8> stack {};
+    const auto                    sp = reinterpret_cast<std::uintptr_t>(stack.data());
+    CONTEXT                       ctx {};
+    set_pointers(ctx, 0x1234, sp, sp);
+    EXCEPTION_RECORD rec {};
+    rec.ExceptionCode    = EXCEPTION_INT_DIVIDE_BY_ZERO;
+    rec.ExceptionAddress = reinterpret_cast<void *>(0x1234);
+    EXCEPTION_POINTERS ep {.ExceptionRecord = &rec, .ContextRecord = &ctx};
+
+    bool       began       = false;
+    int        nested      = 0;
+    int        other       = 0;
+    bool       other_began = true;
+    const auto text        = logged([&] -> void {
+        began = diagnostics::try_begin_report();
+        if (!began) {
+            return;
+        }
+        diagnostics::log_crash_report(&ep, "first");
+        nested = diagnostics::fault_filter(&ep, "nested");
+        std::thread([&] -> void {
+            other       = diagnostics::fault_filter(&ep, "second");
+            other_began = diagnostics::try_begin_report();
+        }).join();
+        diagnostics::end_report();
+    });
+
+    REQUIRE(began);
+    CHECK(nested == EXCEPTION_CONTINUE_SEARCH);
+    CHECK(other == EXCEPTION_EXECUTE_HANDLER);
+    CHECK_FALSE(other_began);
+    const auto first = text.find("=== CRASH in ");
+    REQUIRE(first != std::string::npos);
+    CHECK(text.find("=== CRASH in ", first + 1) == std::string::npos);
+    CHECK(text.contains(crash_line("=== CRASH in first ===")));
+    CHECK(text.contains("] [crash] [critical] VEH: INT_DIVIDE_BY_ZERO (0xC0000094) at 0x"));
+
+    bool released = false;
+    std::thread([&] -> void {
+        released = diagnostics::try_begin_report();
+        if (released) {
+            diagnostics::end_report();
+        }
+    }).join();
+    CHECK(released);
 }
 
 TEST_CASE("A patch containing the fault is named with its original and current bytes",

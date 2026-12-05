@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -189,25 +190,44 @@ namespace diagnostics {
             }
         }
 
-        // Symbol lookup and the minidump still allocate, and the report takes the loader lock.
-        // If the original fault happened inside the allocator or under the loader lock, doing
-        // that again on the same thread deadlocks or double-faults, and the report that would
-        // have explained the crash never appears.
-        thread_local bool tl_in_fault_handler = false;
+        // Id of the thread writing a full report, or 0. Thread ids are never 0. One report at a
+        // time keeps the lines of each report together in the log and keeps the minidump's
+        // dbghelp calls off the stack walker's.
+        std::atomic<DWORD> g_reporter {0};
+
+        // Takes the gate for this thread. Returns 0 on success, otherwise the id of the thread
+        // that holds it, which may be this one.
+        auto claim_report() -> DWORD {
+            DWORD owner = 0;
+            g_reporter.compare_exchange_strong(owner,
+                                               GetCurrentThreadId(),
+                                               std::memory_order_acquire,
+                                               std::memory_order_relaxed);
+            return owner;
+        }
 
         auto fault_filter_impl(EXCEPTION_POINTERS *ep, std::string_view context) -> int {
             auto code = static_cast<std::uint32_t>(ep->ExceptionRecord->ExceptionCode);
             if (!is_hardware_exception(code) || code == EXCEPTION_STACK_OVERFLOW) {
                 return EXCEPTION_CONTINUE_SEARCH;
             }
-            if (tl_in_fault_handler) {
+
+            const auto owner = claim_report();
+            // Symbol lookup and the minidump still allocate, and the report takes the loader
+            // lock. If the original fault happened inside the allocator or under the loader lock,
+            // doing that again on the same thread deadlocks or double-faults, and the report that
+            // would have explained the crash never appears.
+            if (owner == GetCurrentThreadId()) {
                 return EXCEPTION_CONTINUE_SEARCH;
             }
+            if (owner != 0) {
+                log_crash_report_lightweight(ep);
+                return EXCEPTION_EXECUTE_HANDLER;
+            }
 
-            tl_in_fault_handler = true;
             log_crash_report(ep, context);
             minidump::write(ep);
-            tl_in_fault_handler = false;
+            end_report();
 
             return EXCEPTION_EXECUTE_HANDLER;
         }
@@ -378,6 +398,14 @@ namespace diagnostics {
             default:
                 return;
         }
+    }
+
+    auto try_begin_report() -> bool {
+        return claim_report() == 0;
+    }
+
+    void end_report() {
+        g_reporter.store(0, std::memory_order_release);
     }
 
     auto fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int {

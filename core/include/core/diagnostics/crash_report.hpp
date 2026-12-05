@@ -24,10 +24,20 @@ namespace diagnostics {
     /// `throw`.
     auto is_hardware_exception(std::uint32_t code) -> bool;
 
+    /// Takes the process-wide gate that lets one thread at a time write a full crash report and
+    /// minidump. True when this thread now holds it and must call `end_report()`; false when any
+    /// thread, this one included, already holds it, and the caller should fall back to
+    /// `log_crash_report_lightweight()`. No heap and no lock.
+    [[nodiscard]] auto try_begin_report() -> bool;
+
+    /// Releases the gate `try_begin_report()` took.
+    void end_report();
+
     /// `__except` filter for hook code. For a hardware exception other than stack overflow, writes
     /// the full crash report naming `hook_name` and a minidump, then returns
-    /// `EXCEPTION_EXECUTE_HANDLER`. Anything else, or a fault raised while this thread is already
-    /// reporting, returns `EXCEPTION_CONTINUE_SEARCH`.
+    /// `EXCEPTION_EXECUTE_HANDLER`. While another thread holds the report gate it writes the
+    /// lightweight report instead, and still returns `EXCEPTION_EXECUTE_HANDLER`. Anything else, or
+    /// a fault raised while this thread holds the gate, returns `EXCEPTION_CONTINUE_SEARCH`.
     [[nodiscard]] auto fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int;
 
     /// Logs the exception, access-violation detail, general registers and a symbolized stack trace
