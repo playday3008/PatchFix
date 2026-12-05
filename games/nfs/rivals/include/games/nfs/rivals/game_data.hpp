@@ -38,6 +38,12 @@ namespace games {
             /// `mov rcx, [SettingsManager]; lea rdx, DxDisplaySettings TypeInfo; call getter;
             /// mov [cache], rax`; the settings registered as `RenderDevice`.
             std::optional<std::uintptr_t> renderdevice_settings_ref;
+            /// In the main update, the `movsd xmm8, 1.0` just before `cmp [rsi+22h], r14b` picks
+            /// the simulation timer's scale from the paused flag, with the main object in `rsi`.
+            std::optional<std::uintptr_t> main_pause_scale;
+            /// Entry of `SoundPauseEntity::onEvent(entity, event)`, which loads the audio manager
+            /// global at `+9`.
+            std::optional<std::uintptr_t> sound_pause_event;
         };
 
         // clang-format off
@@ -46,6 +52,8 @@ namespace games {
             {.name="CLIENT_SETTINGS_REF",       .field=&ResolvedAddresses::client_settings_ref,       .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 38 98 CA 00 00 00"},
             {.name="GAMETIME_SETTINGS_REF",     .field=&ResolvedAddresses::gametime_settings_ref,     .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? B9 FF 7F 00 00"},
             {.name="RENDERDEVICE_SETTINGS_REF", .field=&ResolvedAddresses::renderdevice_settings_ref, .offset=0x00, .bytes="48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 45 33 C0 48 8D 15"},
+            {.name="MAIN_PAUSE_SCALE",          .field=&ResolvedAddresses::main_pause_scale,          .offset=0x00, .bytes="F2 44 0F 10 05 ? ? ? ? 44 38 76 22 74 ? 0F 57 C0 EB ? 41 0F 28 C0 48 8B 05 ? ? ? ?"},
+            {.name="SOUND_PAUSE_EVENT",         .field=&ResolvedAddresses::sound_pause_event,         .offset=0x00, .bytes="40 57 48 83 EC 20 48 8B F9 48 8B 0D ? ? ? ?"},
         });
         // clang-format on
     };

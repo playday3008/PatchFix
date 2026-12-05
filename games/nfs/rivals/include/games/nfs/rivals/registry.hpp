@@ -2,11 +2,12 @@
 
 #include "core/hooks/registry/registry.hpp"
 
+#include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/hooks/settings_override.hpp"
 
 namespace games::nfs::rivals {
     /// Every Need for Speed Rivals hook, in the order the registry holds them.
-    using AllHooks = hooks::hook_list<SettingsOverrideHook>;
+    using AllHooks = hooks::hook_list<SettingsOverrideHook, PauseHook>;
 
     /// Registry type for the Need for Speed Rivals plugin.
     using RivalsRegistry = hooks::Registry<AllHooks>;
