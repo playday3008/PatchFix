@@ -311,140 +311,111 @@ namespace diagnostics {
         crash_log.critical("=== END CRASH REPORT ===");
     }
 
-    auto format_fault_location(std::span<char> out, const FaultSummary &fault) -> std::string_view {
-        if (fault.module_name.empty()) {
-            return util::format_into(out,
-                                     "VEH: {} (0x{:08X}) at 0x{:0{}X}",
-                                     exception_code_name(fault.code),
-                                     fault.code,
-                                     fault.address,
-                                     k_addr_digits);
-        }
-        return util::format_into(out,
-                                 "VEH: {} (0x{:08X}) at {}+0x{:X}",
-                                 exception_code_name(fault.code),
-                                 fault.code,
-                                 fault.module_name,
-                                 fault.module_offset);
-    }
-
-    auto format_fault_registers(std::span<char> out, const FaultSummary &fault)
-        -> std::string_view {
-        return util::format_into(out,
-                                 "VEH: IP={:0{}X} SP={:0{}X} FP={:0{}X}",
-                                 fault.ip,
-                                 k_addr_digits,
-                                 fault.sp,
-                                 k_addr_digits,
-                                 fault.fp,
-                                 k_addr_digits);
-    }
-
     void log_crash_report_lightweight(EXCEPTION_POINTERS *ep) {
-        const auto *rec = ep->ExceptionRecord;
-        const auto *ctx = ep->ContextRecord;
+        const auto *rec     = ep->ExceptionRecord;
+        const auto *ctx     = ep->ContextRecord;
+        const auto  code    = static_cast<std::uint32_t>(rec->ExceptionCode);
+        const auto  address = reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress);
 
-        FaultSummary fault {
-            .code    = static_cast<std::uint32_t>(rec->ExceptionCode),
-            .address = reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress),
-            .ip      = context_ip(ctx),
-            .sp      = context_sp(ctx),
-            .fp      = context_fp(ctx),
-        };
-
-        std::array<char, k_max_module_name_len> module_name {};
+        std::array<char, k_max_module_name_len> name_buf {};
+        std::string_view                        module_name;
         HMODULE                                 hModule = nullptr;
         if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                                    GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                               reinterpret_cast<LPCSTR>(fault.address),
+                               reinterpret_cast<LPCSTR>(address),
                                &hModule) != FALSE) {
-            fault.module_name   = win32::module::base_name(hModule, module_name);
-            fault.module_offset = fault.address - reinterpret_cast<std::uintptr_t>(hModule);
+            module_name = win32::module::base_name(hModule, name_buf);
         }
 
-        std::array<char, 512> line {};
-        logger::crash().critical("{}", format_fault_location(line, fault));
-        logger::crash().critical("{}", format_fault_registers(line, fault));
-    }
-
-    auto format_hex(std::span<char> out, std::span<const std::uint8_t> bytes) -> std::string_view {
-        std::size_t written = 0;
-        for (const auto [i, value] : std::views::enumerate(bytes)) {
-            written +=
-                util::format_into(out.subspan(written), "{}{:02X}", i > 0 ? " " : "", value).size();
+        if (module_name.empty()) {
+            logger::crash().critical("VEH: {} (0x{:08X}) at 0x{:0{}X}",
+                                     exception_code_name(code),
+                                     code,
+                                     address,
+                                     k_addr_digits);
+        } else {
+            logger::crash().critical("VEH: {} (0x{:08X}) at {}+0x{:X}",
+                                     exception_code_name(code),
+                                     code,
+                                     module_name,
+                                     address - reinterpret_cast<std::uintptr_t>(hModule));
         }
-        return {out.data(), written};
+        logger::crash().critical("VEH: IP={:0{}X} SP={:0{}X} FP={:0{}X}",
+                                 context_ip(ctx),
+                                 k_addr_digits,
+                                 context_sp(ctx),
+                                 k_addr_digits,
+                                 context_fp(ctx),
+                                 k_addr_digits);
     }
 
-    auto format_patch_match(std::span<char>                    out,
-                            const patch_registry::Attribution &match,
-                            std::uintptr_t                     ip) -> std::string_view {
+    namespace {
+        // Formats `bytes` as uppercase hex pairs separated by spaces, cut at the end of `out`.
+        auto format_hex(std::span<char> out, std::span<const std::uint8_t> bytes)
+            -> std::string_view {
+            std::size_t written = 0;
+            for (const auto [i, value] : std::views::enumerate(bytes)) {
+                written +=
+                    util::format_into(out.subspan(written), "{}{:02X}", i > 0 ? " " : "", value)
+                        .size();
+            }
+            return {out.data(), written};
+        }
+
+        void log_patch_bytes(const patch_registry::Entry &patch) {
+            const auto original = std::span {patch.original_bytes}.first(patch.original_size);
+            std::array<char, std::tuple_size_v<decltype(patch_registry::Entry::original_bytes)> * 3>
+                hex {};
+            logger::crash().critical("VEH: >>> Original: {}", format_hex(hex, original));
+
+            // We are already handling a fault, and the patch site is a plausible
+            // candidate for the page that caused it, so read it the way that fails
+            // instead of faulting again inside the handler.
+            decltype(patch_registry::Entry::original_bytes) current {};
+            SIZE_T                                          read = 0;
+            if (ReadProcessMemory(GetCurrentProcess(),
+                                  reinterpret_cast<const void *>(patch.base),
+                                  current.data(),
+                                  original.size(),
+                                  &read) == FALSE) {
+                logger::crash().critical("VEH: >>> Current:  <unreadable>");
+                return;
+            }
+            logger::crash().critical("VEH: >>> Current:  {}",
+                                     format_hex(hex, std::span {current}.first(read)));
+        }
+    } // namespace
+
+    void log_patch_attribution(const patch_registry::Attribution &match, std::uintptr_t ip) {
         const auto &patch = match.entry;
         switch (match.match) {
             case patch_registry::Match::contains:
-                return util::format_into(
-                    out,
+                logger::crash().critical(
                     "VEH: >>> Address patched by hook '{}' ({}, {} bytes at 0x{:X})",
                     patch.hook_name,
                     patch.type == patch_registry::Type::mid_hook ? "mid_hook" : "byte_write",
                     patch.size,
                     patch.base);
+                log_patch_bytes(patch);
+                return;
             case patch_registry::Match::nearby: {
                 const auto past_end = patch.base + patch.size;
                 const auto distance = ip >= past_end ? ip - past_end : patch.base - ip;
-                return util::format_into(out,
-                                         "VEH: >>> Suspect: address is {} bytes from hook '{}' "
+                logger::crash().critical("VEH: >>> Suspect: address is {} bytes from hook '{}' "
                                          "patch site (0x{:X}, {} bytes)",
                                          distance,
                                          patch.hook_name,
                                          patch.base,
                                          patch.size);
+                return;
             }
             case patch_registry::Match::busy:
-                return util::format_into(out, "VEH: >>> Patch registry busy, attribution skipped");
+                logger::crash().critical("VEH: >>> Patch registry busy, attribution skipped");
+                return;
             case patch_registry::Match::none:
             default:
-                return {};
+                return;
         }
-    }
-
-    void log_patch_attribution(const patch_registry::Attribution &match, std::uintptr_t ip) {
-        std::array<char, 512> line {};
-        const auto            header = format_patch_match(line, match, ip);
-        if (header.empty()) {
-            return;
-        }
-        logger::crash().critical("{}", header);
-        if (match.match != patch_registry::Match::contains) {
-            return;
-        }
-
-        const auto &patch    = match.entry;
-        const auto  original = std::span {patch.original_bytes}.first(
-            std::min<std::size_t>(patch.original_size, patch.original_bytes.size()));
-        std::array<char, std::tuple_size_v<decltype(patch_registry::Entry::original_bytes)> * 3>
-                   hex {};
-        const auto write_bytes = [&](std::string_view              label,
-                                     std::span<const std::uint8_t> bytes) -> void {
-            logger::crash().critical("VEH: >>> {}{}", label, format_hex(hex, bytes));
-        };
-        write_bytes("Original: ", original);
-
-        // We are already handling a fault, and the patch site is a plausible
-        // candidate for the page that caused it, so read it the way that fails
-        // instead of faulting again inside the handler.
-        std::array<std::uint8_t, 64> current {};
-        const auto                   copy_size = std::min(original.size(), current.size());
-        SIZE_T                       read      = 0;
-        if (ReadProcessMemory(GetCurrentProcess(),
-                              reinterpret_cast<const void *>(patch.base),
-                              current.data(),
-                              copy_size,
-                              &read) == FALSE) {
-            logger::crash().critical("VEH: >>> Current:  <unreadable>");
-            return;
-        }
-        write_bytes("Current:  ", std::span {current}.first(read));
     }
 
     auto fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int {

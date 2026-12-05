@@ -3,14 +3,13 @@
 #include <cstddef>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <filesystem>
 #include <flat_map>
-#include <format>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,6 +21,7 @@
 #include <spdlog/sinks/msvc_sink.h>
 
 #include "core/logging/rotating_file.hpp"
+#include "core/util/format.hpp"
 
 namespace {
     auto null_logger() -> std::shared_ptr<spdlog::logger> {
@@ -154,31 +154,31 @@ auto logger::crash() -> CrashLog {
     return {};
 }
 
-void logger::CrashLog::emit(std::string_view level, std::string_view message) {
+auto logger::CrashLog::format_prefix(std::span<char, k_line_size> line,
+                                     spdlog::level::level_enum    level) -> std::size_t {
+    SYSTEMTIME now {};
+    GetLocalTime(&now);
+    // Matches the pattern make_logger() sets; test_crash_line.cpp checks that they agree.
+    return util::format_into(line.first<k_text_size>(),
+                             "[{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}] [crash] [{}] ",
+                             now.wYear,
+                             now.wMonth,
+                             now.wDay,
+                             now.wHour,
+                             now.wMinute,
+                             now.wSecond,
+                             now.wMilliseconds,
+                             spdlog::level::to_string_view(level))
+        .size();
+}
+
+void logger::CrashLog::emit(std::span<char, k_line_size> line, std::size_t length) {
     auto *const file = g_crash_file.load(std::memory_order_acquire);
     if (file == nullptr) {
         return;
     }
 
-    constexpr std::string_view    eol {SPDLOG_EOL};
-    std::array<char, k_line_size> line {};
-    SYSTEMTIME                    now {};
-    GetLocalTime(&now);
-    // Matches the pattern make_logger() sets.
-    auto *const body_end =
-        std::format_to_n(line.data(),
-                         static_cast<std::ptrdiff_t>(line.size() - eol.size()),
-                         "[{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}] [crash] [{}] {}",
-                         now.wYear,
-                         now.wMonth,
-                         now.wDay,
-                         now.wHour,
-                         now.wMinute,
-                         now.wSecond,
-                         now.wMilliseconds,
-                         level,
-                         message)
-            .out;
-    auto *const end = std::ranges::copy(eol, body_end).out;
-    file->append({line.data(), static_cast<std::size_t>(end - line.data())});
+    constexpr std::string_view eol {SPDLOG_EOL};
+    std::ranges::copy(eol, line.subspan(length).begin());
+    file->append({line.data(), length + eol.size()});
 }

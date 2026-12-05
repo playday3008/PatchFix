@@ -7,10 +7,13 @@
 #include <format>
 #include <memory>
 #include <source_location>
+#include <span>
 #include <string_view>
 #include <utility>
 
 #include <spdlog/spdlog.h>
+
+#include "core/util/format.hpp"
 
 /// Process-wide front end over `spdlog`. Every named logger writes to one rotating log file and to
 /// the debugger output.
@@ -59,34 +62,49 @@ class logger {
     /// opened.
     class CrashLog {
       public:
+        /// Size of one crash line in bytes, prefix and line ending included. A caller buffer of
+        /// this size never truncates text before the line itself does.
+        static constexpr std::size_t k_line_size = 512;
+
         /// Writes one line at `critical` level.
         template<typename... Args>
         void critical(std::format_string<Args...> fmt, Args &&...args) const {
-            write("critical", fmt, std::forward<Args>(args)...);
+            write(spdlog::level::critical, fmt, std::forward<Args>(args)...);
         }
 
         /// Writes one line at `warning` level.
         template<typename... Args>
         void warn(std::format_string<Args...> fmt, Args &&...args) const {
-            write("warning", fmt, std::forward<Args>(args)...);
+            write(spdlog::level::warn, fmt, std::forward<Args>(args)...);
         }
 
       private:
-        static constexpr std::size_t k_line_size = 512;
+        /// Room for the prefix and message, leaving the line ending its bytes.
+        static constexpr std::size_t k_text_size =
+            k_line_size - std::string_view {SPDLOG_EOL}.size();
 
         template<typename... Args>
-        static void write(std::string_view level, std::format_string<Args...> fmt, Args &&...args) {
-            std::array<char, k_line_size> message {};
-            const auto result = std::format_to_n(message.data(),
-                                                 static_cast<std::ptrdiff_t>(message.size()),
-                                                 fmt,
-                                                 std::forward<Args>(args)...);
-            emit(level, {message.data(), result.out});
+        static void write(spdlog::level::level_enum   level,
+                          std::format_string<Args...> fmt,
+                          Args &&...args) {
+            std::array<char, k_line_size> line {};
+            const auto                    prefix = format_prefix(line, level);
+            const auto                    body =
+                util::format_into(std::span {line}.first<k_text_size>().subspan(prefix),
+                                  fmt,
+                                  std::forward<Args>(args)...);
+            emit(line, prefix + body.size());
         }
 
-        /// Adds the timestamp, name and `level` prefix and the line ending to `message`, cuts the
-        /// result to `k_line_size`, and appends it to the log file.
-        static void emit(std::string_view level, std::string_view message);
+        /// Writes the timestamp, name and `level` prefix, laid out like the pattern `get()`'s
+        /// loggers use and with the level named as `spdlog` names it, at the start of `line`.
+        /// Returns its length.
+        static auto format_prefix(std::span<char, k_line_size> line,
+                                  spdlog::level::level_enum    level) -> std::size_t;
+
+        /// Puts the line ending after the first `length` bytes of `line` and appends them to the
+        /// log file. Does nothing when no log file is open.
+        static void emit(std::span<char, k_line_size> line, std::size_t length);
     };
 
     /// Returns the heap-free crash writer. Meant for exception filters and handlers.

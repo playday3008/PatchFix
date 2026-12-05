@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <string>
 
 #include <catch2/catch_test_macros.hpp>
@@ -5,6 +6,13 @@
 #include "core/logger.hpp"
 
 #include "temp_dir.hpp"
+
+namespace {
+    auto mask_digits(std::string text) -> std::string {
+        std::ranges::replace_if(text, [](char c) -> bool { return c >= '0' && c <= '9'; }, '0');
+        return text;
+    }
+} // namespace
 
 TEST_CASE("Crash lines land between spdlog lines in the order they were written", "[logger]") {
     const test::TempDir dir(L"PatchFix crash line");
@@ -23,7 +31,21 @@ TEST_CASE("Crash lines land between spdlog lines in the order they were written"
     CHECK(text.find("] [test] [info] before") < raw);
     CHECK(text.find("] [test] [info] after") > raw);
     CHECK(text.contains("] [crash] [warning] VEH: warned\r\n"));
-    CHECK(text.at(0) == '[');
+}
+
+TEST_CASE("A crash line is laid out like the spdlog line of the same name and level", "[logger]") {
+    const test::TempDir dir(L"PatchFix crash line");
+    const auto          path = dir.path() / L"crash.log";
+    logger::init(path);
+    logger::get("crash")->critical("layout probe");
+    logger::crash().critical("layout probe");
+
+    const auto text = test::read_file(path);
+    logger::shutdown();
+
+    const auto eol = text.find("\r\n");
+    REQUIRE(eol != std::string::npos);
+    CHECK(mask_digits(text.substr(0, eol + 2)) == mask_digits(text.substr(eol + 2)));
 }
 
 TEST_CASE("A crash line longer than the buffer is cut and still ends the line", "[logger]") {
