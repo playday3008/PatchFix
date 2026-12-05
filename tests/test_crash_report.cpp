@@ -1,139 +1,194 @@
 #include <cstdint>
 
 #include <array>
+#include <format>
 #include <string>
+#include <string_view>
 
 #include <Windows.h>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "core/logger.hpp"
+
 #include "core/arch.hpp"
 #include "core/diagnostics/crash_report.hpp"
 #include "core/diagnostics/patch_registry.hpp"
 
-using diagnostics::FaultSummary;
+#include "temp_dir.hpp"
+
 namespace patch_registry = diagnostics::patch_registry;
 
-TEST_CASE("Fault location names the module and offset when there is one", "[crash_report]") {
-    std::array<char, 256> buf {};
-    const FaultSummary    fault {
-        .code          = EXCEPTION_ACCESS_VIOLATION,
-        .address       = 0x1234,
-        .module_name   = "ACC.exe",
-        .module_offset = 0x234,
-    };
+namespace {
+    // Runs `log` with the logger writing to a fresh file and returns what it wrote.
+    template<typename Log>
+    auto logged(const Log &log) -> std::string {
+        const test::TempDir dir(L"PatchFix crash report");
+        const auto          path = dir.path() / L"crash.log";
+        logger::init(path);
+        log();
+        auto text = test::read_file(path);
+        logger::shutdown();
+        return text;
+    }
 
-    CHECK(std::string {diagnostics::format_fault_location(buf, fault)} ==
-          "VEH: ACCESS_VIOLATION (0xC0000005) at ACC.exe+0x234");
-}
+    auto crash_line(std::string_view message) -> std::string {
+        return std::format("] [crash] [critical] {}\r\n", message);
+    }
 
-TEST_CASE("Fault location without a module pads the address to pointer width", "[crash_report]") {
-    std::array<char, 256> buf {};
-    const FaultSummary    fault {
-        .code    = EXCEPTION_INT_DIVIDE_BY_ZERO,
-        .address = 0x1234,
-    };
-
+    void set_pointers(CONTEXT &ctx, std::uintptr_t ip, std::uintptr_t sp, std::uintptr_t fp) {
 #ifdef PATCHFIX_ARCH_X86
-    constexpr const char *expected = "VEH: INT_DIVIDE_BY_ZERO (0xC0000094) at 0x00001234";
+        ctx.Eip = ip;
+        ctx.Esp = sp;
+        ctx.Ebp = fp;
 #elifdef PATCHFIX_ARCH_X64
-    constexpr const char *expected = "VEH: INT_DIVIDE_BY_ZERO (0xC0000094) at 0x0000000000001234";
+        ctx.Rip = ip;
+        ctx.Rsp = sp;
+        ctx.Rbp = fp;
 #elifdef PATCHFIX_ARCH_ARM64
-    constexpr const char *expected = "VEH: INT_DIVIDE_BY_ZERO (0xC0000094) at 0x0000000000001234";
+        ctx.Pc = ip;
+        ctx.Sp = sp;
+        ctx.Fp = fp;
 #else
 #    error Unsupported architecture
 #endif
-    CHECK(std::string {diagnostics::format_fault_location(buf, fault)} == expected);
+    }
+
+    void log_fault(DWORD code, std::uintptr_t address) {
+        EXCEPTION_RECORD rec {};
+        rec.ExceptionCode    = code;
+        rec.ExceptionAddress = reinterpret_cast<void *>(address);
+        CONTEXT ctx {};
+        set_pointers(ctx, 0x10, 0x20, 0x30);
+        EXCEPTION_POINTERS ep {.ExceptionRecord = &rec, .ContextRecord = &ctx};
+        diagnostics::log_crash_report_lightweight(&ep);
+    }
+} // namespace
+
+TEST_CASE("Lightweight report names the module and offset when there is one", "[crash_report]") {
+    const auto address = reinterpret_cast<std::uintptr_t>(&crash_line);
+    const auto offset  = address - reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+
+    const auto text = logged([&] -> void { log_fault(EXCEPTION_ACCESS_VIOLATION, address); });
+
+    CHECK(text.contains(crash_line(
+        std::format("VEH: ACCESS_VIOLATION (0xC0000005) at PatchFix.Tests.exe+0x{:X}", offset))));
 }
 
-TEST_CASE("Fault registers pad each pointer to pointer width", "[crash_report]") {
-    std::array<char, 256> buf {};
-    const FaultSummary    fault {.ip = 0x10, .sp = 0x20, .fp = 0x30};
-
+TEST_CASE("Lightweight report pads the address and pointers to pointer width without a module",
+          "[crash_report]") {
 #ifdef PATCHFIX_ARCH_X86
-    constexpr const char *expected = "VEH: IP=00000010 SP=00000020 FP=00000030";
+    constexpr std::string_view location  = "VEH: INT_DIVIDE_BY_ZERO (0xC0000094) at 0x00001234";
+    constexpr std::string_view registers = "VEH: IP=00000010 SP=00000020 FP=00000030";
 #elifdef PATCHFIX_ARCH_X64
-    constexpr const char *expected =
+    constexpr std::string_view location =
+        "VEH: INT_DIVIDE_BY_ZERO (0xC0000094) at 0x0000000000001234";
+    constexpr std::string_view registers =
         "VEH: IP=0000000000000010 SP=0000000000000020 FP=0000000000000030";
 #elifdef PATCHFIX_ARCH_ARM64
-    constexpr const char *expected =
+    constexpr std::string_view location =
+        "VEH: INT_DIVIDE_BY_ZERO (0xC0000094) at 0x0000000000001234";
+    constexpr std::string_view registers =
         "VEH: IP=0000000000000010 SP=0000000000000020 FP=0000000000000030";
 #else
 #    error Unsupported architecture
 #endif
-    CHECK(std::string {diagnostics::format_fault_registers(buf, fault)} == expected);
+
+    const auto text = logged([] -> void { log_fault(EXCEPTION_INT_DIVIDE_BY_ZERO, 0x1234); });
+
+    const auto at = text.find(crash_line(location));
+    REQUIRE(at != std::string::npos);
+    CHECK(text.find(crash_line(registers)) > at);
 }
 
-TEST_CASE("Fault lines are cut at the end of the buffer", "[crash_report]") {
-    const FaultSummary fault {
-        .code          = EXCEPTION_ACCESS_VIOLATION,
-        .module_name   = "ACC.exe",
-        .module_offset = 0x234,
-    };
-
-    std::array<char, 16> small {};
-    const auto           location = diagnostics::format_fault_location(small, fault);
-    CHECK(std::string {location} == "VEH: ACCESS_VIOL");
-    CHECK(location.data() == small.data());
-    CHECK(std::string {diagnostics::format_fault_registers(small, fault)} == "VEH: IP=00000000");
-
-    CHECK(diagnostics::format_fault_location({}, fault).empty());
-}
-
-TEST_CASE("Hex bytes are uppercase pairs separated by spaces", "[crash_report]") {
-    std::array<char, 64>                  buf {};
-    constexpr std::array<std::uint8_t, 3> bytes {0x00, 0x0A, 0xFF};
-
-    CHECK(std::string {diagnostics::format_hex(buf, bytes)} == "00 0A FF");
-    CHECK(diagnostics::format_hex(buf, {}).empty());
-
-    std::array<char, 4> small {};
-    CHECK(std::string {diagnostics::format_hex(small, bytes)} == "00 0");
-}
-
-TEST_CASE("A patch containing the fault names its hook", "[crash_report]") {
-    std::array<char, 256>             buf {};
+TEST_CASE("A patch containing the fault is named with its original and current bytes",
+          "[crash_report]") {
+    const std::array<std::uint8_t, 3> live {0x90, 0x0A, 0xFF};
+    const auto                        base = reinterpret_cast<std::uintptr_t>(live.data());
     const patch_registry::Attribution match {
         .match = patch_registry::Match::contains,
-        .entry = {.base      = 0x1000,
-                  .size      = 5,
-                  .type      = patch_registry::Type::mid_hook,
-                  .hook_name = "FovScale"},
+        .entry =
+            {
+                .base           = base,
+                .size           = live.size(),
+                .original_bytes = {0x00, 0x0A, 0xFF},
+                .original_size  = 3,
+                .type           = patch_registry::Type::mid_hook,
+                .hook_name      = "FovScale",
+            },
     };
 
-    CHECK(std::string {diagnostics::format_patch_match(buf, match, 0x1002)} ==
-          "VEH: >>> Address patched by hook 'FovScale' (mid_hook, 5 bytes at 0x1000)");
+    const auto text = logged([&] -> void { diagnostics::log_patch_attribution(match, base + 1); });
+
+    const auto header   = text.find(crash_line(
+        std::format("VEH: >>> Address patched by hook 'FovScale' (mid_hook, 3 bytes at 0x{:X})",
+                    base)));
+    const auto original = text.find(crash_line("VEH: >>> Original: 00 0A FF"));
+    const auto current  = text.find(crash_line("VEH: >>> Current:  90 0A FF"));
+    REQUIRE(header != std::string::npos);
+    CHECK(original > header);
+    CHECK(current > original);
+    CHECK(current != std::string::npos);
+}
+
+TEST_CASE("A containing patch whose bytes cannot be read says so", "[crash_report]") {
+    const patch_registry::Attribution match {
+        .match = patch_registry::Match::contains,
+        .entry =
+            {
+                .base           = 0,
+                .size           = 2,
+                .original_bytes = {0xEB, 0xFE},
+                .original_size  = 2,
+                .type           = patch_registry::Type::byte_write,
+                .hook_name      = "FPSUnlock",
+            },
+    };
+
+    const auto text = logged([&] -> void { diagnostics::log_patch_attribution(match, 0); });
+
+    CHECK(text.contains(
+        crash_line("VEH: >>> Address patched by hook 'FPSUnlock' (byte_write, 2 bytes at 0x0)")));
+    CHECK(text.contains(crash_line("VEH: >>> Original: EB FE")));
+    CHECK(text.contains(crash_line("VEH: >>> Current:  <unreadable>")));
 }
 
 TEST_CASE("A nearby patch is named as a suspect with its distance", "[crash_report]") {
-    std::array<char, 256>             buf {};
     const patch_registry::Attribution match {
         .match = patch_registry::Match::nearby,
-        .entry = {.base      = 0x1000,
-                  .size      = 5,
-                  .type      = patch_registry::Type::byte_write,
-                  .hook_name = "FPSUnlock"},
+        .entry =
+            {
+                .base      = 0x1000,
+                .size      = 5,
+                .type      = patch_registry::Type::byte_write,
+                .hook_name = "FPSUnlock",
+            },
     };
 
-    CHECK(
-        std::string {diagnostics::format_patch_match(buf, match, 0x1010)} ==
-        "VEH: >>> Suspect: address is 11 bytes from hook 'FPSUnlock' patch site (0x1000, 5 bytes)");
-    CHECK(
-        std::string {diagnostics::format_patch_match(buf, match, 0x0FF0)} ==
-        "VEH: >>> Suspect: address is 16 bytes from hook 'FPSUnlock' patch site (0x1000, 5 bytes)");
+    const auto text = logged([&] -> void {
+        diagnostics::log_patch_attribution(match, 0x1010);
+        diagnostics::log_patch_attribution(match, 0x0FF0);
+    });
+
+    CHECK(text.contains(crash_line(
+        "VEH: >>> Suspect: address is 11 bytes from hook 'FPSUnlock' patch site (0x1000, 5 bytes)")));
+    CHECK(text.contains(crash_line(
+        "VEH: >>> Suspect: address is 16 bytes from hook 'FPSUnlock' patch site (0x1000, 5 bytes)")));
+    CHECK_FALSE(text.contains("Original"));
 }
 
 TEST_CASE("A busy registry says attribution was skipped, no match says nothing", "[crash_report]") {
-    std::array<char, 256> buf {};
+    const auto busy = logged([] -> void {
+        diagnostics::log_patch_attribution({.match = patch_registry::Match::busy, .entry = {}},
+                                           0x1000);
+    });
+    CHECK(busy.contains(crash_line("VEH: >>> Patch registry busy, attribution skipped")));
 
-    CHECK(std::string {diagnostics::format_patch_match(
-              buf,
-              {.match = patch_registry::Match::busy, .entry = {}},
-              0x1000)} == "VEH: >>> Patch registry busy, attribution skipped");
-    CHECK(diagnostics::format_patch_match(buf,
-                                          {.match = patch_registry::Match::none, .entry = {}},
-                                          0x1000)
-              .empty());
+    const auto none = logged([] -> void {
+        diagnostics::log_patch_attribution({.match = patch_registry::Match::none, .entry = {}},
+                                           0x1000);
+    });
+    CHECK_FALSE(none.contains("VEH:"));
 }
 
 TEST_CASE("attribute prefers a containing patch, then the nearest one", "[patch_registry]") {
