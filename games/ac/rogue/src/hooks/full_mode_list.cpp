@@ -13,7 +13,7 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
-#include "core/mem/write.hpp"
+#include "core/mem/lifetime.hpp"
 
 #include "games/ac/rogue/structs.hpp"
 
@@ -116,11 +116,10 @@ namespace hooks {
                 return;
             }
 
-            std::ranges::copy(
-                modes,
-                mem::span_at<DXGI_MODE_DESC>(reinterpret_cast<std::uintptr_t>(renderer.modes.data),
-                                             modes.size())
-                    .begin());
+            std::ranges::copy(modes,
+                              mem::start_lifetime_as_array<DXGI_MODE_DESC>(renderer.modes.data,
+                                                                           modes.size())
+                                  .begin());
             renderer.modes.count = static_cast<std::uint16_t>(modes.size());
 
             logger::get()->info("FullModeList: published {} modes ({}x{} @{}Hz first, {}x{} @{}Hz "

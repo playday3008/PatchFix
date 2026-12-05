@@ -11,6 +11,7 @@
 #include <safetyhook/allocator.hpp>
 #include <safetyhook/mid_hook.hpp>
 
+#include "core/mem/lifetime.hpp"
 #include "core/mem/trampoline_pool.hpp"
 
 namespace {
@@ -24,8 +25,8 @@ namespace {
 
     auto test_image() -> ImageRange {
         const auto  base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
-        const auto *dos  = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
-        const auto *nt   = reinterpret_cast<const IMAGE_NT_HEADERS *>(
+        const auto *dos  = mem::start_lifetime_as<const IMAGE_DOS_HEADER>(base);
+        const auto *nt   = mem::start_lifetime_as<const IMAGE_NT_HEADERS>(
             base + static_cast<std::uintptr_t>(dos->e_lfanew));
         return {.lo = base, .hi = base + nt->OptionalHeader.SizeOfImage};
     }
