@@ -2,18 +2,21 @@
 
 #include <cstddef>
 
+#include <array>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <source_location>
 #include <string_view>
+#include <utility>
 
 #include <spdlog/spdlog.h>
 
 /// Process-wide front end over `spdlog`. Every named logger writes to one rotating log file and to
 /// the debugger output.
 ///
-/// Logging is safe at any time: before `init()` and after `shutdown()`, `get()` and `crash()`
-/// return a logger that discards everything.
+/// Logging is safe at any time: before `init()` and after `shutdown()`, `get()` returns a logger
+/// that discards everything and `crash()` writes nothing.
 class logger {
   public:
     /// Helpers for `get()`'s default argument. A struct because a namespace cannot nest in a class.
@@ -48,18 +51,46 @@ class logger {
                         detail::extract_logger_name(std::source_location::current().file_name()))
         -> std::shared_ptr<spdlog::logger>;
 
-    /// Returns the `crash` logger that `init()` creates, or the discarding logger before `init()`
-    /// and after `shutdown()`. Meant for exception filters and handlers: no lock and no name
-    /// lookup, unlike `get()`, though writing a message still allocates.
-    static auto crash() -> spdlog::logger &;
+    /// Heap-free writer for crash handlers, returned by `crash()`. Each call formats one line on
+    /// the stack, laid out like the lines `spdlog` writes under the name `crash`, and appends it
+    /// to the log file with a single write. No allocation and no `spdlog` lock, so it works on a
+    /// corrupt heap. The line, prefix included, is cut at 510 bytes before the line ending.
+    /// Writes nothing before `init()`, after `shutdown()`, or when the log file could not be
+    /// opened.
+    class CrashLog {
+      public:
+        /// Writes one line at `critical` level.
+        template<typename... Args>
+        void critical(std::format_string<Args...> fmt, Args &&...args) const {
+            write("critical", fmt, std::forward<Args>(args)...);
+        }
 
-    /// Appends `message` to the log file as one `crash` line at `critical` level, laid out like
-    /// the lines `spdlog` writes. Bypasses `spdlog` for a vectored exception handler running on a
-    /// corrupt heap: no allocation and no `spdlog` lock, at the cost of not flushing output that
-    /// `spdlog` still buffers, which then lands after this line. The line, prefix included, is cut
-    /// at 510 bytes before the line ending.
-    /// Does nothing before `init()`, after `shutdown()`, or when the log file could not be opened.
-    static void write_crash_line(std::string_view message);
+        /// Writes one line at `warning` level.
+        template<typename... Args>
+        void warn(std::format_string<Args...> fmt, Args &&...args) const {
+            write("warning", fmt, std::forward<Args>(args)...);
+        }
+
+      private:
+        static constexpr std::size_t k_line_size = 512;
+
+        template<typename... Args>
+        static void write(std::string_view level, std::format_string<Args...> fmt, Args &&...args) {
+            std::array<char, k_line_size> message {};
+            const auto result = std::format_to_n(message.data(),
+                                                 static_cast<std::ptrdiff_t>(message.size()),
+                                                 fmt,
+                                                 std::forward<Args>(args)...);
+            emit(level, {message.data(), result.out});
+        }
+
+        /// Adds the timestamp, name and `level` prefix and the line ending to `message`, cuts the
+        /// result to `k_line_size`, and appends it to the log file.
+        static void emit(std::string_view level, std::string_view message);
+    };
+
+    /// Returns the heap-free crash writer. Meant for exception filters and handlers.
+    static auto crash() -> CrashLog;
 
     logger(const logger &)                     = delete;
     logger(logger &&)                          = delete;

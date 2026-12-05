@@ -12,8 +12,6 @@
 
 #include <Windows.h>
 
-#include <spdlog/spdlog.h>
-
 #include "core/logger.hpp"
 
 #include "core/arch.hpp"
@@ -265,9 +263,9 @@ namespace diagnostics {
     }
 
     void log_crash_report(EXCEPTION_POINTERS *ep, std::string_view context_name) {
-        auto *rec       = ep->ExceptionRecord;
-        auto  code      = static_cast<std::uint32_t>(rec->ExceptionCode);
-        auto &crash_log = logger::crash();
+        auto      *rec       = ep->ExceptionRecord;
+        auto       code      = static_cast<std::uint32_t>(rec->ExceptionCode);
+        const auto crash_log = logger::crash();
 
         crash_log.critical("=== CRASH in {} ===", context_name);
         crash_log.critical("  Exception: {} (0x{:08X}) at 0x{:0{}X}",
@@ -289,7 +287,6 @@ namespace diagnostics {
         log_stack_trace(frames);
 
         crash_log.critical("=== END CRASH REPORT ===");
-        crash_log.flush();
     }
 
     auto format_fault_location(std::span<char> out, const FaultSummary &fault) -> std::string_view {
@@ -349,8 +346,8 @@ namespace diagnostics {
         }
 
         std::array<char, 512> line {};
-        logger::write_crash_line(format_fault_location(line, fault));
-        logger::write_crash_line(format_fault_registers(line, fault));
+        logger::crash().critical("{}", format_fault_location(line, fault));
+        logger::crash().critical("{}", format_fault_registers(line, fault));
     }
 
     auto format_hex(std::span<char> out, std::span<const std::uint8_t> bytes) -> std::string_view {
@@ -418,7 +415,7 @@ namespace diagnostics {
         if (header.empty()) {
             return;
         }
-        logger::write_crash_line(header);
+        logger::crash().critical("{}", header);
         if (match.match != patch_registry::Match::contains) {
             return;
         }
@@ -435,7 +432,7 @@ namespace diagnostics {
                                                  "VEH: >>> {}{}",
                                                  label,
                                                  format_hex(hex, bytes));
-            logger::write_crash_line({line.data(), result.out});
+            logger::crash().critical("{}", std::string_view {line.data(), result.out});
         };
         write_bytes("Original: ", original);
 
@@ -450,7 +447,7 @@ namespace diagnostics {
                               current.data(),
                               copy_size,
                               &read) == FALSE) {
-            logger::write_crash_line("VEH: >>> Current:  <unreadable>");
+            logger::crash().critical("VEH: >>> Current:  <unreadable>");
             return;
         }
         write_bytes("Current:  ", std::span {current}.first(read));

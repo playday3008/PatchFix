@@ -32,7 +32,7 @@ namespace diagnostics {
     [[nodiscard]] auto fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int;
 
     /// Logs the exception, access-violation detail, general registers and a symbolized stack trace
-    /// under a header naming `context_name`, then flushes the crash log. Allocates; symbols need
+    /// under a header naming `context_name`, through `logger::crash()`. Allocates; symbols need
     /// `init_dbghelp()` to have run.
     void log_crash_report(EXCEPTION_POINTERS *ep, std::string_view context_name);
 
@@ -62,8 +62,8 @@ namespace diagnostics {
         -> std::string_view;
 
     /// Logs the exception code, its address as module+offset where known, and the instruction,
-    /// stack and frame pointers, through `logger::write_crash_line()`. No stack walk, no dbghelp,
-    /// no heap and no `spdlog` lock, so it works while the heap is corrupt. Looking up the module
+    /// stack and frame pointers, through `logger::crash()`. No stack walk, no dbghelp, no heap and
+    /// no `spdlog` lock, so it works while the heap is corrupt. Looking up the module
     /// takes the loader lock.
     void log_crash_report_lightweight(EXCEPTION_POINTERS *ep);
 
@@ -81,7 +81,7 @@ namespace diagnostics {
                                           std::uintptr_t ip) -> std::string_view;
 
     /// Logs the line from `format_patch_match()`, and for a containing patch its original and
-    /// current bytes, through `logger::write_crash_line()`. No heap and no `spdlog` lock. Logs
-    /// nothing for `Match::none`.
+    /// current bytes, through `logger::crash()`. No heap and no `spdlog` lock. Logs nothing for
+    /// `Match::none`.
     void log_patch_attribution(const patch_registry::Attribution &match, std::uintptr_t ip);
 } // namespace diagnostics

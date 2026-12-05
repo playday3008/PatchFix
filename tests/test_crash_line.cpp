@@ -18,30 +18,47 @@ namespace {
     }
 } // namespace
 
-TEST_CASE("Crash line lands in the log file as a crash logger line", "[logger]") {
+TEST_CASE("Crash lines land between spdlog lines in the order they were written", "[logger]") {
     const auto path = log_path("PatchFix.Tests.crash_line.log");
     logger::init(path);
-    logger::crash().critical("before");
-    logger::write_crash_line("VEH: raw line");
-    logger::crash().critical("after");
+    logger::get("test")->info("before");
+    logger::crash().critical("VEH: {} line", "raw");
+    logger::get("test")->info("after");
+    logger::crash().warn("VEH: warned");
 
     const auto text = read_file(path);
     logger::shutdown();
 
     const auto raw = text.find("] [crash] [critical] VEH: raw line\r\n");
     REQUIRE(raw != std::string::npos);
-    CHECK(text.find("before") < raw);
-    CHECK(text.find("after") > raw);
+    CHECK(text.find("] [test] [info] before") < raw);
+    CHECK(text.find("] [test] [info] after") > raw);
+    CHECK(text.contains("] [crash] [warning] VEH: warned\r\n"));
     CHECK(text.at(0) == '[');
+}
+
+TEST_CASE("A crash line longer than the buffer is cut and still ends the line", "[logger]") {
+    const auto path = log_path("PatchFix.Tests.crash_long.log");
+    logger::init(path);
+    logger::crash().critical("{}", std::string(2000, 'x'));
+    logger::get("test")->info("next");
+
+    const auto text = read_file(path);
+    logger::shutdown();
+
+    const auto eol = text.find("\r\n");
+    REQUIRE(eol != std::string::npos);
+    CHECK(eol == 510);
+    CHECK(text.substr(eol + 2).contains("] [test] [info] next"));
 }
 
 TEST_CASE("Crash line follows the log file across rotation", "[logger]") {
     const auto path = log_path("PatchFix.Tests.crash_rotation.log");
     logger::init(path, 256, 1);
     for (int i = 0; i < 8; ++i) {
-        logger::crash().critical("filler line {} to push the file past its size limit", i);
+        logger::get("test")->info("filler line {} to push the file past its size limit", i);
     }
-    logger::write_crash_line("VEH: after rotation");
+    logger::crash().critical("VEH: after rotation");
 
     const auto current = read_file(path);
     const auto rotated = read_file(log_path("PatchFix.Tests.crash_rotation.1.log"));
@@ -57,7 +74,7 @@ TEST_CASE("Crash line is dropped after shutdown", "[logger]") {
     logger::init(path);
     logger::crash().critical("open");
     logger::shutdown();
-    logger::write_crash_line("VEH: too late");
+    logger::crash().critical("VEH: too late");
 
     CHECK_FALSE(read_file(path).contains("VEH: too late"));
 }
@@ -67,7 +84,7 @@ TEST_CASE("Crash line survives the logger being initialized again", "[logger]") 
     logger::init(path);
     logger::shutdown();
     logger::init(path);
-    logger::write_crash_line("VEH: second run");
+    logger::crash().critical("VEH: second run");
 
     const auto text = read_file(path);
     logger::shutdown();

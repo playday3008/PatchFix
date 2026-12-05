@@ -1,7 +1,6 @@
 #include "core/logger.hpp"
 
 #include <cstddef>
-#include <cstdio>
 
 #include <algorithm>
 #include <array>
@@ -19,8 +18,10 @@
 
 #include <Windows.h>
 
+#include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/msvc_sink.h>
-#include <spdlog/sinks/rotating_file_sink.h>
+
+#include "core/logging/rotating_file.hpp"
 
 namespace {
     auto null_logger() -> std::shared_ptr<spdlog::logger> {
@@ -51,9 +52,29 @@ namespace {
         spdlog::register_logger(created);
         out = std::move(created);
     }
+
+    // Formats through spdlog and writes each line straight to the file, unbuffered, so lines
+    // that crash handlers append in between stay in order.
+    class FileSink final : public spdlog::sinks::base_sink<std::mutex> {
+      public:
+        explicit FileSink(std::shared_ptr<logging::RotatingFile> file) : m_file(std::move(file)) {}
+
+      protected:
+        void sink_it_(const spdlog::details::log_msg &msg) override {
+            spdlog::memory_buf_t formatted;
+            formatter_->format(msg, formatted);
+            m_file->write({formatted.data(), formatted.size()});
+        }
+
+        void flush_() override {}
+
+      private:
+        std::shared_ptr<logging::RotatingFile> m_file;
+    };
 } // namespace
 
 struct logger::Impl {
+    std::shared_ptr<logging::RotatingFile>                                   file;
     std::vector<spdlog::sink_ptr>                                            sinks;
     std::mutex                                                               mutex;
     std::flat_map<std::string, std::shared_ptr<spdlog::logger>, std::less<>> loggers;
@@ -64,87 +85,24 @@ namespace {
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
     std::unique_ptr<class logger> g_instance;
-    // Keeps the crash logger alive past shutdown(), so a crash handler that loaded
-    // the pointer just before it was cleared never reads a destroyed logger.
-    std::shared_ptr<spdlog::logger> g_crash_owner;
+    // Keeps the log file object alive past shutdown(), so a crash handler that loaded the pointer
+    // just before it was cleared never reads a destroyed object.
+    std::shared_ptr<logging::RotatingFile> g_file_owner;
 #pragma clang diagnostic pop
-    std::atomic<spdlog::logger *> g_crash {nullptr};
-
-    // Our own handle on the file the rotating sink writes, for write_crash_line(). spdlog's
-    // open and close events keep it on the current file across rotation, and closing it before
-    // spdlog renames the file keeps it from pinning a rotated one. The stream identifies which
-    // open it belongs to: after a shutdown() and init(), the previous sink closes its file only
-    // once the new one is open.
-    std::atomic<HANDLE>      g_crash_file {nullptr};
-    std::atomic<std::FILE *> g_crash_stream {nullptr};
-
-    void open_crash_file(const spdlog::filename_t &name, std::FILE *stream) {
-        // Append-only access makes every write land at the end of the file, wherever spdlog's
-        // own handle points.
-        auto *file = CreateFileW(name.c_str(),
-                                 FILE_APPEND_DATA,
-                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                 nullptr,
-                                 OPEN_EXISTING,
-                                 FILE_ATTRIBUTE_NORMAL,
-                                 nullptr);
-        if (file == INVALID_HANDLE_VALUE) {
-            file = nullptr;
-        }
-        g_crash_stream.store(stream, std::memory_order_relaxed);
-        if (auto *const old = g_crash_file.exchange(file, std::memory_order_acq_rel)) {
-            CloseHandle(old);
-        }
-    }
-
-    void close_crash_file(const spdlog::filename_t & /*name*/, std::FILE *stream) {
-        if (g_crash_stream.load(std::memory_order_relaxed) != stream) {
-            return;
-        }
-        g_crash_stream.store(nullptr, std::memory_order_relaxed);
-        if (auto *const old = g_crash_file.exchange(nullptr, std::memory_order_acq_rel)) {
-            CloseHandle(old);
-        }
-    }
+    std::atomic<logging::RotatingFile *> g_crash_file {nullptr};
 } // namespace
 
 logger::logger(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles)
     : m(std::make_unique<Impl>()) {
-    const spdlog::filename_t   &p = path.native();
-    spdlog::file_event_handlers handlers;
-    handlers.after_open   = open_crash_file;
-    handlers.before_close = close_crash_file;
-    try {
-        m->sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(p,
-                                                                                  maxSize,
-                                                                                  maxFiles,
-                                                                                  true,
-                                                                                  handlers));
-    } catch (const spdlog::spdlog_ex &) {
-        // rotate_on_open failed: the previous process was killed and Wine
-        // hasn't released the file handle yet (no FILE_SHARE_DELETE).
-        // Truncate via Win32 (succeeds because the old handle allows
-        // FILE_SHARE_WRITE), then open without rotation.
-        auto *const h = CreateFileW(p.c_str(),
-                                    GENERIC_WRITE,
-                                    FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                    nullptr,
-                                    TRUNCATE_EXISTING,
-                                    FILE_ATTRIBUTE_NORMAL,
-                                    nullptr);
-        if (h != INVALID_HANDLE_VALUE) {
-            CloseHandle(h);
-        }
-        m->sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(p,
-                                                                                  maxSize,
-                                                                                  maxFiles,
-                                                                                  false,
-                                                                                  handlers));
-    }
+    m->file = std::make_shared<logging::RotatingFile>(path, maxSize, maxFiles);
+    m->sinks.push_back(std::make_shared<FileSink>(m->file));
     m->sinks.push_back(std::make_shared<spdlog::sinks::msvc_sink_mt>());
 }
 
 logger::~logger() {
+    // At process exit DllMain skips shutdown(), so this destructor is what runs. The vectored
+    // handler stays registered and may still report a fault after the file object below is gone.
+    g_crash_file.store(nullptr, std::memory_order_release);
     try {
         for (const auto [_, named] : m->loggers) {
             if (named) {
@@ -163,14 +121,17 @@ void logger::init(const std::filesystem::path &path, std::size_t maxSize, std::s
     if (g_instance) {
         return;
     }
-    g_instance    = std::unique_ptr<logger>(new class logger(path, maxSize, maxFiles));
-    g_crash_owner = get("crash");
-    g_crash.store(g_crash_owner.get(), std::memory_order_release);
+    g_instance   = std::unique_ptr<logger>(new class logger(path, maxSize, maxFiles));
+    g_file_owner = g_instance->m->file;
+    g_crash_file.store(g_file_owner.get(), std::memory_order_release);
 }
 
 void logger::shutdown() {
-    g_crash.store(nullptr, std::memory_order_release);
+    g_crash_file.store(nullptr, std::memory_order_release);
     g_instance.reset();
+    if (g_file_owner) {
+        g_file_owner->close();
+    }
 }
 
 auto logger::get(std::string_view name) -> std::shared_ptr<spdlog::logger> {
@@ -189,26 +150,25 @@ auto logger::get(std::string_view name) -> std::shared_ptr<spdlog::logger> {
     return slot;
 }
 
-auto logger::crash() -> spdlog::logger & {
-    auto *crash_log = g_crash.load(std::memory_order_acquire);
-    return crash_log != nullptr ? *crash_log : *null_logger();
+auto logger::crash() -> CrashLog {
+    return {};
 }
 
-void logger::write_crash_line(std::string_view message) {
+void logger::CrashLog::emit(std::string_view level, std::string_view message) {
     auto *const file = g_crash_file.load(std::memory_order_acquire);
-    if (file == nullptr || g_crash.load(std::memory_order_acquire) == nullptr) {
+    if (file == nullptr) {
         return;
     }
 
-    constexpr std::string_view eol {SPDLOG_EOL};
-    std::array<char, 512>      line {};
-    SYSTEMTIME                 now {};
+    constexpr std::string_view    eol {SPDLOG_EOL};
+    std::array<char, k_line_size> line {};
+    SYSTEMTIME                    now {};
     GetLocalTime(&now);
     // Matches the pattern make_logger() sets.
     auto *const body_end =
         std::format_to_n(line.data(),
                          static_cast<std::ptrdiff_t>(line.size() - eol.size()),
-                         "[{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}] [crash] [critical] {}",
+                         "[{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}] [crash] [{}] {}",
                          now.wYear,
                          now.wMonth,
                          now.wDay,
@@ -216,10 +176,9 @@ void logger::write_crash_line(std::string_view message) {
                          now.wMinute,
                          now.wSecond,
                          now.wMilliseconds,
+                         level,
                          message)
             .out;
     auto *const end = std::ranges::copy(eol, body_end).out;
-
-    DWORD written = 0;
-    WriteFile(file, line.data(), static_cast<DWORD>(end - line.data()), &written, nullptr);
+    file->append({line.data(), static_cast<std::size_t>(end - line.data())});
 }
