@@ -8,6 +8,8 @@
 
 #include <Windows.h>
 
+#include "core/win32/unique_handle.hpp"
+
 namespace logging {
     /// A log file that rotates by size, written through one Win32 handle opened for appending
     /// only, so every write lands at the end of the file whoever makes it. `write()` serves the
@@ -45,11 +47,6 @@ namespace logging {
         /// Closes the file; later `write()` and `append()` calls do nothing until `open()`.
         void close() noexcept;
 
-        /// Name of rotated file `index` as `spdlog` names them, `dir/stem.<index>.ext`. Index 0 is
-        /// `path` itself.
-        [[nodiscard]] static auto rotated_name(const std::filesystem::path &path, std::size_t index)
-            -> std::filesystem::path;
-
       private:
         /// Closes the retired handle, then `shift_or_truncate()` and `reopen()`.
         void rotate();
@@ -65,6 +62,6 @@ namespace logging {
         std::atomic<HANDLE>   m_handle {nullptr};
         /// The handle `reopen()` replaced, closed at the next rotation rather than at once, so an
         /// `append()` that loaded it just before the swap still writes through a valid handle.
-        HANDLE m_retired = nullptr;
+        win32::UniqueHandle<win32::NullInvalid> m_retired;
     };
 } // namespace logging

@@ -7,18 +7,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "core/logging/rotating_file.hpp"
+#include "core/win32/unique_handle.hpp"
 
 #include "temp_dir.hpp"
 
 using logging::RotatingFile;
 using test::read_file;
-
-TEST_CASE("Rotated files are named like spdlog names them", "[logging]") {
-    const std::filesystem::path log {L"dir/PatchFix.log"};
-    CHECK(RotatingFile::rotated_name(log, 0) == log);
-    CHECK(RotatingFile::rotated_name(log, 2) == std::filesystem::path {L"dir/PatchFix.2.log"});
-    CHECK(RotatingFile::rotated_name(L"dir/log", 1) == std::filesystem::path {L"dir/log.1"});
-}
 
 TEST_CASE("Opening a non-empty log rotates it", "[logging]") {
     const test::TempDir dir(L"PatchFix rotating");
@@ -68,19 +62,19 @@ TEST_CASE("A log that cannot be renamed is truncated instead", "[logging]") {
     std::ofstream(path) << "previous";
 
     // Like a previous process's handle that does not share delete access.
-    auto *const holder = CreateFileW(path.c_str(),
-                                     GENERIC_READ,
-                                     FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                     nullptr,
-                                     OPEN_EXISTING,
-                                     FILE_ATTRIBUTE_NORMAL,
-                                     nullptr);
-    REQUIRE(holder != INVALID_HANDLE_VALUE);
+    win32::UniqueHandle<> holder(CreateFileW(path.c_str(),
+                                             GENERIC_READ,
+                                             FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                             nullptr,
+                                             OPEN_EXISTING,
+                                             FILE_ATTRIBUTE_NORMAL,
+                                             nullptr));
+    REQUIRE(holder);
 
     RotatingFile file(path, 1024, 2);
     file.write("current");
     file.close();
-    CloseHandle(holder);
+    holder.reset();
 
     CHECK(read_file(path) == "current");
     CHECK_FALSE(std::filesystem::exists(dir.path() / L"test.1.log"));

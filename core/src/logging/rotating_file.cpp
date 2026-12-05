@@ -11,6 +11,10 @@
 
 #include <Windows.h>
 
+#include <spdlog/sinks/rotating_file_sink.h>
+
+#include "core/win32/unique_handle.hpp"
+
 namespace logging {
     namespace {
         auto open_append(const std::filesystem::path &path) -> HANDLE {
@@ -26,16 +30,19 @@ namespace logging {
 
         // Works while another handle has the file open, as long as that one shares write access.
         void truncate(const std::filesystem::path &path) {
-            auto *const file = CreateFileW(path.c_str(),
-                                           GENERIC_WRITE,
-                                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                           nullptr,
-                                           TRUNCATE_EXISTING,
-                                           FILE_ATTRIBUTE_NORMAL,
-                                           nullptr);
-            if (file != INVALID_HANDLE_VALUE) {
-                CloseHandle(file);
-            }
+            const win32::UniqueHandle<> file(
+                CreateFileW(path.c_str(),
+                            GENERIC_WRITE,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            nullptr,
+                            TRUNCATE_EXISTING,
+                            FILE_ATTRIBUTE_NORMAL,
+                            nullptr));
+        }
+
+        // Name of rotated file `index`, as spdlog names it; index 0 is `path` itself.
+        auto rotated_name(const std::filesystem::path &path, std::size_t index) -> std::wstring {
+            return spdlog::sinks::rotating_file_sink_st::calc_filename(path.native(), index);
         }
 
         // Size of the file at `path`, or 0 when it does not exist.
@@ -46,14 +53,6 @@ namespace logging {
             }
             return static_cast<std::size_t>((std::uint64_t {data.nFileSizeHigh} << 32U) |
                                             data.nFileSizeLow);
-        }
-
-        auto file_size(HANDLE file) -> std::size_t {
-            LARGE_INTEGER size {};
-            if (file == nullptr || GetFileSizeEx(file, &size) == FALSE) {
-                return 0;
-            }
-            return static_cast<std::size_t>(size.QuadPart);
         }
 
         void write_all(HANDLE file, std::string_view bytes) noexcept {
@@ -112,28 +111,13 @@ namespace logging {
         if (auto *const file = m_handle.exchange(nullptr, std::memory_order_acq_rel)) {
             CloseHandle(file);
         }
-        if (m_retired != nullptr) {
-            CloseHandle(std::exchange(m_retired, nullptr));
-        }
-    }
-
-    auto RotatingFile::rotated_name(const std::filesystem::path &path, std::size_t index)
-        -> std::filesystem::path {
-        if (index == 0) {
-            return path;
-        }
-        auto name = path.stem();
-        name += L"." + std::to_wstring(index);
-        name += path.extension();
-        return path.parent_path() / name;
+        m_retired.reset();
     }
 
     void RotatingFile::rotate() {
         // Windows refuses to rename onto a file that is still open, and the retired handle is open
         // on the first rotated file.
-        if (m_retired != nullptr) {
-            CloseHandle(std::exchange(m_retired, nullptr));
-        }
+        m_retired.reset();
         shift_or_truncate();
         reopen();
     }
@@ -160,8 +144,9 @@ namespace logging {
     }
 
     void RotatingFile::reopen() {
-        auto *const fresh = open_append(m_path);
-        m_retired         = m_handle.exchange(fresh, std::memory_order_acq_rel);
-        m_size            = file_size(fresh);
+        auto *const fresh    = open_append(m_path);
+        auto *const replaced = m_handle.exchange(fresh, std::memory_order_acq_rel);
+        m_retired            = win32::UniqueHandle<win32::NullInvalid>(replaced);
+        m_size               = size_on_disk(m_path);
     }
 } // namespace logging
