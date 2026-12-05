@@ -151,8 +151,7 @@ namespace config {
                                          static_cast<int>(wanted.size()),
                                          TRUE) == CSTR_EQUAL) {
                     logger::get()->trace("FileWatcher: change detected for {}",
-                                         win32::utf8::from_wide(name.data(),
-                                                                static_cast<int>(name.size())));
+                                         win32::utf8::from_wide(name));
                     return true;
                 }
             } catch (const std::exception &e) {

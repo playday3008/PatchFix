@@ -113,9 +113,8 @@ namespace diagnostics::minidump {
             logger::crash().warn("Minidump: dump path too long");
             return;
         }
-        // A UTF-16 unit takes at most three UTF-8 bytes.
-        std::array<char, k_path_size * 3> name_buf {};
-        const auto                        dump_name = win32::utf8::from_wide(dump_path, name_buf);
+        std::array<char, k_path_size * win32::utf8::k_max_bytes_per_unit> name_buf {};
+        const auto dump_name = win32::utf8::from_wide(dump_path, name_buf);
 
         // build_dump_path() terminated the path in path_buf.
         auto *const hFile = CreateFileW(path_buf.data(),

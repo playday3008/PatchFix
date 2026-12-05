@@ -94,8 +94,8 @@ namespace win32::module {
                 return {};
             }
             // value_len counts the terminating null.
-            return utf8::from_wide(static_cast<const wchar_t *>(value),
-                                   static_cast<int>(value_len - 1));
+            return utf8::from_wide(
+                std::wstring_view {static_cast<const wchar_t *>(value), value_len - 1});
         };
 
         return VersionInfo {

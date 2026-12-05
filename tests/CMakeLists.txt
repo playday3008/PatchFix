@@ -2,6 +2,7 @@ add_executable(PatchFix.Tests
     test_parsers.cpp
     test_ini_field.cpp
     test_module_path.cpp
+    test_utf8.cpp
     test_module_version.cpp
     resources/version.rc
     test_topo_sort.cpp
