@@ -53,9 +53,9 @@ namespace win32::pe {
             return {};
         }
 
-        const auto headers =
-            mem::start_lifetime_as_array<IMAGE_SECTION_HEADER>(IMAGE_FIRST_SECTION(nt),
-                                                               nt->FileHeader.NumberOfSections);
+        const auto headers = mem::start_lifetime_as_array<const IMAGE_SECTION_HEADER>(
+            IMAGE_FIRST_SECTION(nt),
+            nt->FileHeader.NumberOfSections);
 
         std::vector<Section> result;
         result.reserve(headers.size());
