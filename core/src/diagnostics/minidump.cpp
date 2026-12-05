@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <format>
@@ -30,37 +31,40 @@ namespace diagnostics::minidump {
         // working directory when the plugin's own path is unavailable. Built in `out` rather than
         // on the heap, since a crash handler calls this. Empty when the path does not fit.
         auto build_dump_path(std::span<wchar_t, k_path_size> out) -> std::wstring_view {
-            std::array<wchar_t, k_path_size> self_path {};
-            std::wstring_view                stem = L"patchfix_crash";
-            HMODULE                          self = nullptr;
+            std::size_t       stem_len = 0;
+            std::wstring_view full;
+            HMODULE           self = nullptr;
             if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                                        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                    reinterpret_cast<LPCWSTR>(&build_dump_path),
                                    &self) != FALSE) {
-                const DWORD len = GetModuleFileNameW(self, self_path.data(), k_path_size);
-                if (len > 0 && len < k_path_size) {
-                    const std::wstring_view full {self_path.data(), len};
-                    const auto              name_start = full.find_last_of(L"\\/") + 1;
-                    const auto              dot        = full.rfind(L'.');
-                    stem = dot != std::wstring_view::npos && dot > name_start ? full.substr(0, dot)
-                                                                              : full;
-                }
+                full = win32::module::path(self, out);
+            }
+            if (!full.empty()) {
+                const auto name_start = full.find_last_of(L"\\/") + 1;
+                const auto dot        = full.rfind(L'.');
+                stem_len = dot != std::wstring_view::npos && dot > name_start ? dot : full.size();
+            } else {
+                constexpr std::wstring_view k_fallback = L"patchfix_crash";
+                stem_len = static_cast<std::size_t>(std::ranges::copy(k_fallback, out.begin()).out -
+                                                    out.begin());
             }
 
             SYSTEMTIME st {};
             GetLocalTime(&st);
-            // One unit stays free for the terminator CreateFileW needs.
-            const auto result = std::format_to_n(out.data(),
-                                                 static_cast<std::ptrdiff_t>(out.size() - 1),
-                                                 L"{}.{:04}{:02}{:02}_{:02}{:02}{:02}.dmp",
-                                                 stem,
+            // The stem is already in `out`; the timestamp goes after it. One unit stays free for
+            // the terminator CreateFileW needs.
+            const auto rest   = out.subspan(stem_len);
+            const auto result = std::format_to_n(rest.data(),
+                                                 static_cast<std::ptrdiff_t>(rest.size() - 1),
+                                                 L".{:04}{:02}{:02}_{:02}{:02}{:02}.dmp",
                                                  st.wYear,
                                                  st.wMonth,
                                                  st.wDay,
                                                  st.wHour,
                                                  st.wMinute,
                                                  st.wSecond);
-            if (std::cmp_greater_equal(result.size, out.size())) {
+            if (std::cmp_greater_equal(result.size, rest.size())) {
                 return {};
             }
             *result.out = L'\0';

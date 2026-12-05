@@ -172,18 +172,19 @@ namespace diagnostics {
         void log_stack_trace(std::span<const StackFrame> frames) {
             logger::crash().critical("  Stack trace ({} frames):", frames.size());
             for (const auto [i, frame] : std::views::enumerate(frames)) {
-                if (frame.module_base != 0 && frame.module_name.front() != '\0') {
+                const auto module = frame.module();
+                if (!module.empty()) {
                     if (frame.has_symbol) {
                         logger::crash().critical("    #{:02d}  {}+0x{:X} ({} +0x{:X})",
                                                  i,
-                                                 frame.module_name.data(),
+                                                 module,
                                                  frame.module_offset,
                                                  frame.symbol_name.data(),
                                                  frame.symbol_offset);
                     } else {
                         logger::crash().critical("    #{:02d}  {}+0x{:X}",
                                                  i,
-                                                 frame.module_name.data(),
+                                                 module,
                                                  frame.module_offset);
                     }
                 } else {
