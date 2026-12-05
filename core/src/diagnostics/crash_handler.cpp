@@ -16,8 +16,8 @@ namespace diagnostics::crash_handler {
 
         void *g_veh_handle = nullptr;
 
-        // Reporting allocates and logs. A fault raised by that work would re-enter
-        // the handler on the same thread, so the second entry reports nothing.
+        // A fault raised while reporting would re-enter the handler on the same
+        // thread, so the second entry reports nothing.
         thread_local bool tl_in_veh = false;
 
         struct VehReentryGuard {

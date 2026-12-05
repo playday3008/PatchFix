@@ -1,14 +1,17 @@
 #include "core/diagnostics/minidump.hpp"
 
+#include <cstddef>
+#include <cstdint>
+
+#include <array>
 #include <atomic>
-#include <filesystem>
 #include <format>
-#include <string>
+#include <span>
+#include <string_view>
+#include <utility>
 
 #include <Windows.h>
 #include <DbgHelp.h>
-
-#include <spdlog/spdlog.h>
 
 #include "core/logger.hpp"
 
@@ -21,33 +24,70 @@ namespace diagnostics::minidump {
 
         std::atomic<MiniDumpWriteDump_t *> g_write_dump {nullptr};
 
-        // <plugin dir>\<plugin name>.<timestamp>.dmp, or patchfix_crash.<timestamp>.dmp
-        // in the working directory when the plugin's own path is unavailable.
-        auto build_dump_path() -> std::filesystem::path {
-            HMODULE               self = nullptr;
-            std::filesystem::path dir;
-            std::wstring          stem = L"patchfix_crash";
+        constexpr std::size_t k_path_size = 1024;
+
+        // <plugin dir>\<plugin name>.<timestamp>.dmp, or patchfix_crash.<timestamp>.dmp in the
+        // working directory when the plugin's own path is unavailable. Built in `out` rather than
+        // on the heap, since a crash handler calls this. Empty when the path does not fit.
+        auto build_dump_path(std::span<wchar_t, k_path_size> out) -> std::wstring_view {
+            std::array<wchar_t, k_path_size> self_path {};
+            std::wstring_view                stem = L"patchfix_crash";
+            HMODULE                          self = nullptr;
             if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                                        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                    reinterpret_cast<LPCWSTR>(&build_dump_path),
                                    &self) != FALSE) {
-                const auto path = win32::module::path(self);
-                if (!path.empty()) {
-                    dir  = path.parent_path();
-                    stem = path.stem().native();
+                const DWORD len = GetModuleFileNameW(self, self_path.data(), k_path_size);
+                if (len > 0 && len < k_path_size) {
+                    const std::wstring_view full {self_path.data(), len};
+                    const auto              name_start = full.find_last_of(L"\\/") + 1;
+                    const auto              dot        = full.rfind(L'.');
+                    stem = dot != std::wstring_view::npos && dot > name_start ? full.substr(0, dot)
+                                                                              : full;
                 }
             }
 
             SYSTEMTIME st {};
             GetLocalTime(&st);
-            return dir / std::format(L"{}.{:04}{:02}{:02}_{:02}{:02}{:02}.dmp",
-                                     stem,
-                                     st.wYear,
-                                     st.wMonth,
-                                     st.wDay,
-                                     st.wHour,
-                                     st.wMinute,
-                                     st.wSecond);
+            // One unit stays free for the terminator CreateFileW needs.
+            const auto result = std::format_to_n(out.data(),
+                                                 static_cast<std::ptrdiff_t>(out.size() - 1),
+                                                 L"{}.{:04}{:02}{:02}_{:02}{:02}{:02}.dmp",
+                                                 stem,
+                                                 st.wYear,
+                                                 st.wMonth,
+                                                 st.wDay,
+                                                 st.wHour,
+                                                 st.wMinute,
+                                                 st.wSecond);
+            if (std::cmp_greater_equal(result.size, out.size())) {
+                return {};
+            }
+            *result.out = L'\0';
+            return {out.data(), result.out};
+        }
+
+        // MiniDumpWriteDump allocates and reads all over the process. A fault in it costs the
+        // dump, not the crash report around it.
+        enum class DumpResult : std::uint8_t { written, failed, faulted };
+
+        auto write_dump_guarded(MiniDumpWriteDump_t            *fn,
+                                HANDLE                          file,
+                                MINIDUMP_TYPE                   type,
+                                MINIDUMP_EXCEPTION_INFORMATION *mei) -> DumpResult {
+            __try {
+                return fn(GetCurrentProcess(),
+                          GetCurrentProcessId(),
+                          file,
+                          type,
+                          mei,
+                          nullptr,
+                          nullptr) != FALSE
+                           ? DumpResult::written
+                           : DumpResult::failed;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                return DumpResult::faulted;
+            }
         }
     } // namespace
 
@@ -67,10 +107,18 @@ namespace diagnostics::minidump {
             return;
         }
 
-        const auto        dump_path = build_dump_path();
-        const std::string dump_name = win32::utf8::from_path(dump_path);
+        std::array<wchar_t, k_path_size> path_buf {};
+        const auto                       dump_path = build_dump_path(path_buf);
+        if (dump_path.empty()) {
+            logger::crash().warn("Minidump: dump path too long");
+            return;
+        }
+        // A UTF-16 unit takes at most three UTF-8 bytes.
+        std::array<char, k_path_size * 3> name_buf {};
+        const auto                        dump_name = win32::utf8::from_wide(dump_path, name_buf);
 
-        auto *const hFile = CreateFileW(dump_path.c_str(),
+        // build_dump_path() terminated the path in path_buf.
+        auto *const hFile = CreateFileW(path_buf.data(),
                                         GENERIC_WRITE,
                                         0,
                                         nullptr,
@@ -92,14 +140,21 @@ namespace diagnostics::minidump {
             static_cast<unsigned>(MiniDumpWithThreadInfo) |
             static_cast<unsigned>(MiniDumpWithIndirectlyReferencedMemory));
 
-        const BOOL ok =
-            fn(GetCurrentProcess(), GetCurrentProcessId(), hFile, dump_type, &mei, nullptr, nullptr);
+        const auto result = write_dump_guarded(fn, hFile, dump_type, &mei);
+        const auto error  = GetLastError();
         CloseHandle(hFile);
 
-        if (ok != FALSE) {
-            logger::crash().critical("Minidump written: {}", dump_name);
-        } else {
-            logger::crash().warn("Minidump: MiniDumpWriteDump failed (error {})", GetLastError());
+        switch (result) {
+            case DumpResult::written:
+                logger::crash().critical("Minidump written: {}", dump_name);
+                break;
+            case DumpResult::failed:
+                logger::crash().warn("Minidump: MiniDumpWriteDump failed (error {})", error);
+                break;
+            case DumpResult::faulted:
+            default:
+                logger::crash().warn("Minidump: MiniDumpWriteDump faulted, no dump written");
+                break;
         }
     }
 } // namespace diagnostics::minidump

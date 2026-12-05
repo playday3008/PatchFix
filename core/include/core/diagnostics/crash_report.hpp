@@ -32,8 +32,9 @@ namespace diagnostics {
     [[nodiscard]] auto fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int;
 
     /// Logs the exception, access-violation detail, general registers and a symbolized stack trace
-    /// under a header naming `context_name`, through `logger::crash()`. Allocates; symbols need
-    /// `init_dbghelp()` to have run.
+    /// under a header naming `context_name`, through `logger::crash()`. Only dbghelp allocates,
+    /// for symbols and for the x86 stack walk, and a fault in it costs those, not the report.
+    /// Symbols need `init_dbghelp()` to have run.
     void log_crash_report(EXCEPTION_POINTERS *ep, std::string_view context_name);
 
     /// What `log_crash_report_lightweight()` reports about one fault.
