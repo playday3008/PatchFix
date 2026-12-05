@@ -46,10 +46,10 @@ namespace diagnostics {
     /// Symbols need `init_dbghelp()` to have run.
     void log_crash_report(EXCEPTION_POINTERS *ep, std::string_view context_name);
 
-    /// Logs the exception code, its address as module+offset where known, and the instruction,
-    /// stack and frame pointers, through `logger::crash()`. No stack walk, no dbghelp, no heap and
-    /// no `spdlog` lock, so it works while the heap is corrupt. Looking up the module
-    /// takes the loader lock.
+    /// Logs the exception code, its address as module+offset where known, the access kind and data
+    /// address of an access violation, and the instruction, stack and frame pointers, through
+    /// `logger::crash()`. No stack walk, no dbghelp, no heap and no `spdlog` lock, so it works
+    /// while the heap is corrupt. Looking up the module takes the loader lock.
     void log_crash_report_lightweight(EXCEPTION_POINTERS *ep);
 
     /// Logs the line naming the patch `match` found: the hook whose patch contains the fault, with

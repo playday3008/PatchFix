@@ -57,21 +57,40 @@ namespace {
 #endif
     }
 
-    void log_fault(DWORD code, std::uintptr_t address) {
-        EXCEPTION_RECORD rec {};
-        rec.ExceptionCode    = code;
-        rec.ExceptionAddress = reinterpret_cast<void *>(address);
+    void log_fault(EXCEPTION_RECORD rec) {
         CONTEXT ctx {};
         set_pointers(ctx, 0x10, 0x20, 0x30);
         EXCEPTION_POINTERS ep {.ExceptionRecord = &rec, .ContextRecord = &ctx};
         diagnostics::log_crash_report_lightweight(&ep);
     }
 
+    void log_fault(DWORD code, std::uintptr_t address) {
+        EXCEPTION_RECORD rec {};
+        rec.ExceptionCode    = code;
+        rec.ExceptionAddress = reinterpret_cast<void *>(address);
+        log_fault(rec);
+    }
+
+    // An access violation raised at 0x1234 for an `access` of the data at `address`.
+    auto access_violation(ULONG_PTR access, ULONG_PTR address) -> EXCEPTION_RECORD {
+        EXCEPTION_RECORD rec {};
+        rec.ExceptionCode           = EXCEPTION_ACCESS_VIOLATION;
+        rec.ExceptionAddress        = reinterpret_cast<void *>(0x1234);
+        rec.NumberParameters        = 2;
+        rec.ExceptionInformation[0] = access;
+        rec.ExceptionInformation[1] = address;
+        return rec;
+    }
+
+    void log_report(CONTEXT &ctx, EXCEPTION_RECORD rec) {
+        EXCEPTION_POINTERS ep {.ExceptionRecord = &rec, .ContextRecord = &ctx};
+        diagnostics::log_crash_report(&ep, "test");
+    }
+
     void log_report(CONTEXT &ctx) {
         EXCEPTION_RECORD rec {};
         rec.ExceptionCode = EXCEPTION_INT_DIVIDE_BY_ZERO;
-        EXCEPTION_POINTERS ep {.ExceptionRecord = &rec, .ContextRecord = &ctx};
-        diagnostics::log_crash_report(&ep, "test");
+        log_report(ctx, rec);
     }
 
     // Reports from this function's own context, so frame 0 lies in the test executable.
@@ -116,6 +135,58 @@ TEST_CASE("Lightweight report pads the address and pointers to pointer width wit
     const auto at = text.find(crash_line(location));
     REQUIRE(at != std::string::npos);
     CHECK(text.find(crash_line(registers)) > at);
+}
+
+TEST_CASE("Lightweight report gives an access violation's kind and data address",
+          "[crash_report]") {
+#ifdef PATCHFIX_ARCH_X86
+    constexpr std::string_view location = "VEH: ACCESS_VIOLATION (0xC0000005) at 0x00001234";
+    constexpr std::string_view detail   = "VEH: Access violation: WRITE at address 0x0000DEAD";
+#elifdef PATCHFIX_ARCH_X64
+    constexpr std::string_view location =
+        "VEH: ACCESS_VIOLATION (0xC0000005) at 0x0000000000001234";
+    constexpr std::string_view detail =
+        "VEH: Access violation: WRITE at address 0x000000000000DEAD";
+#elifdef PATCHFIX_ARCH_ARM64
+    constexpr std::string_view location =
+        "VEH: ACCESS_VIOLATION (0xC0000005) at 0x0000000000001234";
+    constexpr std::string_view detail =
+        "VEH: Access violation: WRITE at address 0x000000000000DEAD";
+#else
+#    error Unsupported architecture
+#endif
+
+    const auto text = logged([] -> void { log_fault(access_violation(1, 0xDEAD)); });
+
+    const auto at = text.find(crash_line(location));
+    REQUIRE(at != std::string::npos);
+    const auto detail_at = text.find(crash_line(detail));
+    REQUIRE(detail_at != std::string::npos);
+    CHECK(detail_at > at);
+    CHECK(text.find("] [crash] [critical] VEH: IP=") > detail_at);
+}
+
+TEST_CASE("Full report gives an access violation's kind and data address", "[crash_report]") {
+#ifdef PATCHFIX_ARCH_X86
+    constexpr std::string_view detail = "  Access violation: DEP (execute) at address 0x0000BEEF";
+#elifdef PATCHFIX_ARCH_X64
+    constexpr std::string_view detail =
+        "  Access violation: DEP (execute) at address 0x000000000000BEEF";
+#elifdef PATCHFIX_ARCH_ARM64
+    constexpr std::string_view detail =
+        "  Access violation: DEP (execute) at address 0x000000000000BEEF";
+#else
+#    error Unsupported architecture
+#endif
+    diagnostics::init_dbghelp();
+    std::array<std::uintptr_t, 8> stack {};
+    const auto                    sp = reinterpret_cast<std::uintptr_t>(stack.data());
+    CONTEXT                       ctx {};
+    set_pointers(ctx, 0x1234, sp, sp);
+
+    const auto text = logged([&] -> void { log_report(ctx, access_violation(8, 0xBEEF)); });
+
+    CHECK(text.contains(crash_line(detail)));
 }
 
 TEST_CASE("Full report names a frame's module and offset, and its symbol when there is one",

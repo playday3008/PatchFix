@@ -63,8 +63,10 @@ namespace diagnostics {
     }
 
     namespace {
-        void log_access_violation_detail(const EXCEPTION_RECORD *rec) {
-            if (rec->NumberParameters < 2) {
+        // Logs the access kind and data address of an access violation on one line led by
+        // `prefix`. Logs nothing for any other exception.
+        void log_access_violation_detail(const EXCEPTION_RECORD *rec, std::string_view prefix) {
+            if (rec->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || rec->NumberParameters < 2) {
                 return;
             }
             auto access_type = rec->ExceptionInformation[0];
@@ -81,7 +83,8 @@ namespace diagnostics {
                 type_str = "UNKNOWN";
             }
 
-            logger::crash().critical("  Access violation: {} at address 0x{:0{}X}",
+            logger::crash().critical("{}Access violation: {} at address 0x{:0{}X}",
+                                     prefix,
                                      type_str,
                                      fault_addr,
                                      k_addr_digits);
@@ -287,10 +290,7 @@ namespace diagnostics {
                            code,
                            reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress),
                            k_addr_digits);
-
-        if (code == EXCEPTION_ACCESS_VIOLATION) {
-            log_access_violation_detail(rec);
-        }
+        log_access_violation_detail(rec, "  ");
 
         log_registers(ep->ContextRecord);
 
@@ -325,6 +325,7 @@ namespace diagnostics {
                                      frame.module,
                                      frame.module_offset);
         }
+        log_access_violation_detail(rec, "VEH: ");
         logger::crash().critical("VEH: IP={:0{}X} SP={:0{}X} FP={:0{}X}",
                                  context_ip(ctx),
                                  k_addr_digits,
