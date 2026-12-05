@@ -9,6 +9,7 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
+#include "core/mem/write.hpp"
 
 #include "games/ac/rogue/structs.hpp"
 
@@ -63,7 +64,7 @@ namespace hooks {
 
                 // Nothing to clamp to. Zero the out parameters and return, since the
                 // caller reads them either way.
-                auto *out_refresh = *reinterpret_cast<std::uint32_t **>(regs.rsp + k_arg5_slot);
+                auto *const out_refresh = mem::read<std::uint32_t *>(regs.rsp + k_arg5_slot);
                 *reinterpret_cast<std::uint32_t *>(regs.r8) = 0;
                 *reinterpret_cast<std::uint32_t *>(regs.r9) = 0;
                 *out_refresh                                = 0;

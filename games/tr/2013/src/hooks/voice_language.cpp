@@ -93,8 +93,7 @@ namespace hooks {
                     regs.esi != k_voice_language_control) {
                     return;
                 }
-                regs.edx =
-                    *reinterpret_cast<const std::uintptr_t *>(regs.edi + k_voice_list_offset);
+                regs.edx = mem::read<std::uintptr_t>(regs.edi + k_voice_list_offset);
             }
         };
 

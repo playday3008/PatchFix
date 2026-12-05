@@ -13,6 +13,7 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
+#include "core/mem/insn.hpp"
 #include "core/mem/lifetime.hpp"
 
 #include "games/ac/rogue/structs.hpp"
@@ -146,11 +147,6 @@ namespace hooks {
                 regs.trampoline_rsp = regs.rsp;
             }
         };
-
-        auto rel32_target(std::uintptr_t operand, std::uintptr_t next_insn) -> std::uintptr_t {
-            const auto rel = *reinterpret_cast<const std::int32_t *>(operand);
-            return static_cast<std::uintptr_t>(static_cast<std::intptr_t>(next_insn) + rel);
-        }
     } // namespace
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
@@ -159,8 +155,8 @@ namespace hooks {
 
         // The allocator global is filled in during engine startup, so keep the slot
         // and read it when the list is actually rebuilt.
-        g_allocator_slot = reinterpret_cast<void **>(rel32_target(site + 3, site + 7));
-        g_reserve        = reinterpret_cast<ReserveFn>(rel32_target(site + 0x11, site + 0x15));
+        g_allocator_slot = reinterpret_cast<void **>(mem::insn::read_rel(site + 3));
+        g_reserve        = reinterpret_cast<ReserveFn>(mem::insn::read_rel(site + 0x11));
         auto address     = addrs.mode_list_build.value();
 
         auto hook_result = mem::hook::make<BuildModeList>(address);

@@ -41,6 +41,16 @@ namespace mem {
 #pragma clang diagnostic pop
     }
 
+    /// Views `count` objects of type `T` at `ptr`, with the same unchecked contract as the address
+    /// overload.
+    template<typename T>
+    auto span_at(T *ptr, std::size_t count) -> std::span<T> {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunsafe-buffer-usage-in-container"
+        return {ptr, count};
+#pragma clang diagnostic pop
+    }
+
     /// Overwrites `count` bytes at `addr` with NOPs, through the same path as `write`. On ARM64
     /// `addr` and `count` must be multiples of the 4-byte instruction size, or it returns `false`
     /// unwritten.
