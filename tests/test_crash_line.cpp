@@ -82,27 +82,24 @@ TEST_CASE("Crash line follows the log file across rotation", "[logger]") {
     CHECK_FALSE(rotated.contains("VEH: after rotation"));
 }
 
-TEST_CASE("Crash line is dropped after shutdown", "[logger]") {
+TEST_CASE("Crash lines follow the logger through shutdown and a second init", "[logger]") {
     const test::TempDir dir(L"PatchFix crash line");
     const auto          path = dir.path() / L"crash.log";
     logger::init(path);
-    logger::crash().critical("open");
+    logger::crash().critical("VEH: first run");
     logger::shutdown();
     logger::crash().critical("VEH: too late");
-
-    CHECK_FALSE(test::read_file(path).contains("VEH: too late"));
-}
-
-TEST_CASE("Crash line survives the logger being initialized again", "[logger]") {
-    const test::TempDir dir(L"PatchFix crash line");
-    const auto          path = dir.path() / L"crash.log";
-    logger::init(path);
-    logger::shutdown();
     logger::init(path);
     logger::crash().critical("VEH: second run");
 
-    const auto text = test::read_file(path);
+    const auto current = test::read_file(path);
+    const auto rotated = test::read_file(dir.path() / L"crash.1.log");
     logger::shutdown();
+    logger::crash().critical("VEH: too late");
 
-    CHECK(text.contains("VEH: second run"));
+    CHECK(rotated.contains("] [crash] [critical] VEH: first run\r\n"));
+    CHECK(current.contains("] [crash] [critical] VEH: second run\r\n"));
+    CHECK_FALSE(current.contains("VEH: first run"));
+    CHECK_FALSE(rotated.contains("VEH: too late"));
+    CHECK_FALSE(test::read_file(path).contains("VEH: too late"));
 }
