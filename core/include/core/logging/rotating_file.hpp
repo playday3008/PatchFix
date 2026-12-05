@@ -27,6 +27,8 @@ namespace logging {
         ~RotatingFile();
 
         /// Appends `bytes`, rotating first when they would take a non-empty file past `max_size`.
+        /// When the existing files cannot be shifted, keeps appending and tries again after another
+        /// `max_size` bytes; once the file would grow past `4 * max_size`, truncates it instead.
         /// Not thread-safe: the caller serializes calls, as the `spdlog` sink mutex does.
         void write(std::string_view bytes);
 
@@ -48,10 +50,13 @@ namespace logging {
         void close() noexcept;
 
       private:
-        /// Closes the retired handle, then `shift_or_truncate()` and `reopen()`.
-        void rotate();
-        /// Shifts `path` and the rotated files up by one, or truncates `path` when that fails.
-        void shift_or_truncate() const;
+        /// Closes the retired handle, shifts the files up by one (or truncates `path` when no
+        /// rotated files are kept) and calls `reopen()`. When the shift fails, truncates `path` and
+        /// reopens if `truncate_on_failure`, else leaves the current file open and moves
+        /// `m_next_rotation` `max_size` bytes further.
+        void rotate(bool truncate_on_failure);
+        /// Shifts `path` and the rotated files up by one; false when a rename fails.
+        [[nodiscard]] auto shift() const -> bool;
         /// Opens `path` as the current file and retires the handle it replaces.
         void reopen();
 
@@ -60,6 +65,8 @@ namespace logging {
         std::size_t           m_max_files = 0;
         std::size_t           m_size      = 0; ///< Bytes `write()` has put in the current file.
         std::atomic<HANDLE>   m_handle {nullptr};
+        /// `m_size` past which `write()` rotates: `max_size`, or further after a failed rotation.
+        std::size_t m_next_rotation = 0;
         /// The handle `reopen()` replaced, closed at the next rotation rather than at once, so an
         /// `append()` that loaded it just before the swap still writes through a valid handle.
         win32::UniqueHandle<win32::NullInvalid> m_retired;

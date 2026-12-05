@@ -17,6 +17,10 @@
 
 namespace logging {
     namespace {
+        // A file that keeps failing to rotate is truncated once `write()` would take it past this
+        // many times `max_size`.
+        constexpr std::size_t k_size_cap_factor = 4;
+
         auto open_append(const std::filesystem::path &path) -> HANDLE {
             auto *const file = CreateFileW(path.c_str(),
                                            FILE_APPEND_DATA,
@@ -76,8 +80,8 @@ namespace logging {
         if (m_handle.load(std::memory_order_acquire) == nullptr) {
             return;
         }
-        if (m_size > 0 && m_size + bytes.size() > m_max_size) {
-            rotate();
+        if (m_size > 0 && m_size + bytes.size() > m_next_rotation) {
+            rotate(m_size + bytes.size() > k_size_cap_factor * m_max_size);
         }
         auto *const file = m_handle.load(std::memory_order_acquire);
         if (file == nullptr) {
@@ -101,7 +105,7 @@ namespace logging {
         m_max_size  = max_size;
         m_max_files = max_files;
         if (size_on_disk(m_path) > 0) {
-            rotate();
+            rotate(true);
         } else {
             reopen();
         }
@@ -114,16 +118,26 @@ namespace logging {
         m_retired.reset();
     }
 
-    void RotatingFile::rotate() {
+    void RotatingFile::rotate(const bool truncate_on_failure) {
         // Windows refuses to rename onto a file that is still open, and the retired handle is open
         // on the first rotated file.
         m_retired.reset();
-        shift_or_truncate();
+        if (m_max_files == 0) {
+            truncate(m_path);
+        } else if (!shift()) {
+            if (!truncate_on_failure) {
+                // Retrying on every write would stall each logging thread on the renames and their
+                // retry sleep.
+                m_next_rotation = m_size + m_max_size;
+                return;
+            }
+            truncate(m_path);
+        }
         reopen();
     }
 
-    void RotatingFile::shift_or_truncate() const {
-        bool shifted = m_max_files > 0;
+    auto RotatingFile::shift() const -> bool {
+        bool shifted = true;
         for (auto i = m_max_files; shifted && i > 0; --i) {
             const auto src = rotated_name(m_path, i - 1);
             if (GetFileAttributesW(src.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -138,9 +152,7 @@ namespace logging {
                 shifted = MoveFileExW(src.c_str(), dst.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
             }
         }
-        if (!shifted) {
-            truncate(m_path);
-        }
+        return shifted;
     }
 
     void RotatingFile::reopen() {
@@ -148,5 +160,6 @@ namespace logging {
         auto *const replaced = m_handle.exchange(fresh, std::memory_order_acq_rel);
         m_retired            = win32::UniqueHandle<win32::NullInvalid>(replaced);
         m_size               = size_on_disk(m_path);
+        m_next_rotation      = m_max_size;
     }
 } // namespace logging
