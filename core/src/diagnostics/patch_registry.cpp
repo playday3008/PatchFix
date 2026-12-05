@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <mutex>
-#include <optional>
 #include <shared_mutex>
 #include <vector>
 
@@ -19,46 +18,6 @@ namespace diagnostics::patch_registry {
 #pragma clang diagnostic ignored "-Wglobal-constructors"
         std::vector<Entry> g_patches;
 #pragma clang diagnostic pop
-
-        auto find_locked(std::uintptr_t addr) -> std::optional<Entry> {
-            auto it = std::ranges::upper_bound(g_patches, addr, {}, &Entry::base);
-            if (it != g_patches.begin()) {
-                --it;
-                if (addr >= it->base && addr < it->base + it->size) {
-                    return *it;
-                }
-            }
-            return std::nullopt;
-        }
-
-        auto find_nearby_locked(std::uintptr_t addr, std::size_t threshold)
-            -> std::optional<Entry> {
-            auto it = std::ranges::lower_bound(g_patches, addr, {}, &Entry::base);
-
-            std::optional<Entry> best;
-            std::size_t          best_dist = threshold + 1;
-
-            if (it != g_patches.begin()) {
-                auto prev     = std::prev(it);
-                auto past_end = prev->base + prev->size;
-                if (addr >= past_end) {
-                    auto dist = addr - past_end;
-                    if (dist < best_dist) {
-                        best_dist = dist;
-                        best      = *prev;
-                    }
-                }
-            }
-
-            if (it != g_patches.end() && it->base > addr) {
-                auto dist = it->base - addr;
-                if (dist < best_dist) {
-                    best = *it;
-                }
-            }
-
-            return best;
-        }
     } // namespace
 
     void add(std::uintptr_t                base,
@@ -100,12 +59,32 @@ namespace diagnostics::patch_registry {
         if (!lock.owns_lock()) {
             return {.match = Match::busy, .entry = {}};
         }
-        if (auto entry = find_locked(addr)) {
-            return {.match = Match::contains, .entry = *entry};
+        // `next` is the first patch above `addr`; only the one before it can contain `addr`.
+        const auto   next = std::ranges::upper_bound(g_patches, addr, {}, &Entry::base);
+        const Entry *best = nullptr;
+        std::size_t  best_dist {};
+        if (next != g_patches.begin()) {
+            const auto &prev     = *std::prev(next);
+            const auto  past_end = prev.base + prev.size;
+            if (addr < past_end) {
+                return {.match = Match::contains, .entry = prev};
+            }
+            if (addr - past_end <= threshold) {
+                best      = &prev;
+                best_dist = addr - past_end;
+            }
         }
-        if (auto entry = find_nearby_locked(addr, threshold)) {
-            return {.match = Match::nearby, .entry = *entry};
+        if (next != g_patches.end()) {
+            const auto gap = next->base - addr;
+            // Strict `<`: a tie stays with the patch before.
+            if (gap <= threshold && (best == nullptr || gap < best_dist)) {
+                best      = &*next;
+                best_dist = gap;
+            }
         }
-        return {};
+        if (best == nullptr) {
+            return {};
+        }
+        return {.match = Match::nearby, .entry = *best, .distance = best_dist};
     }
 } // namespace diagnostics::patch_registry

@@ -118,7 +118,7 @@ TEST_CASE("A patch containing the fault is named with its original and current b
             },
     };
 
-    const auto text = logged([&] -> void { diagnostics::log_patch_attribution(match, base + 1); });
+    const auto text = logged([&] -> void { diagnostics::log_patch_attribution(match); });
 
     const auto header   = text.find(crash_line(
         std::format("VEH: >>> Address patched by hook 'FovScale' (mid_hook, 3 bytes at 0x{:X})",
@@ -145,7 +145,7 @@ TEST_CASE("A containing patch whose bytes cannot be read says so", "[crash_repor
             },
     };
 
-    const auto text = logged([&] -> void { diagnostics::log_patch_attribution(match, 0); });
+    const auto text = logged([&] -> void { diagnostics::log_patch_attribution(match); });
 
     CHECK(text.contains(
         crash_line("VEH: >>> Address patched by hook 'FPSUnlock' (byte_write, 2 bytes at 0x0)")));
@@ -163,30 +163,24 @@ TEST_CASE("A nearby patch is named as a suspect with its distance", "[crash_repo
                 .type      = patch_registry::Type::byte_write,
                 .hook_name = "FPSUnlock",
             },
+        .distance = 11,
     };
 
-    const auto text = logged([&] -> void {
-        diagnostics::log_patch_attribution(match, 0x1010);
-        diagnostics::log_patch_attribution(match, 0x0FF0);
-    });
+    const auto text = logged([&] -> void { diagnostics::log_patch_attribution(match); });
 
     CHECK(text.contains(crash_line(
         "VEH: >>> Suspect: address is 11 bytes from hook 'FPSUnlock' patch site (0x1000, 5 bytes)")));
-    CHECK(text.contains(crash_line(
-        "VEH: >>> Suspect: address is 16 bytes from hook 'FPSUnlock' patch site (0x1000, 5 bytes)")));
     CHECK_FALSE(text.contains("Original"));
 }
 
 TEST_CASE("A busy registry says attribution was skipped, no match says nothing", "[crash_report]") {
     const auto busy = logged([] -> void {
-        diagnostics::log_patch_attribution({.match = patch_registry::Match::busy, .entry = {}},
-                                           0x1000);
+        diagnostics::log_patch_attribution({.match = patch_registry::Match::busy, .entry = {}});
     });
     CHECK(busy.contains(crash_line("VEH: >>> Patch registry busy, attribution skipped")));
 
     const auto none = logged([] -> void {
-        diagnostics::log_patch_attribution({.match = patch_registry::Match::none, .entry = {}},
-                                           0x1000);
+        diagnostics::log_patch_attribution({.match = patch_registry::Match::none, .entry = {}});
     });
     CHECK_FALSE(none.contains("VEH:"));
 }
@@ -200,14 +194,30 @@ TEST_CASE("attribute prefers a containing patch, then the nearest one", "[patch_
     const auto inside = patch_registry::attribute(base + 4);
     CHECK(inside.match == patch_registry::Match::contains);
     CHECK(std::string {inside.entry.hook_name} == "Contained");
+    CHECK(inside.distance == 0);
 
     const auto after = patch_registry::attribute(base + 0x10);
     CHECK(after.match == patch_registry::Match::nearby);
     CHECK(std::string {after.entry.hook_name} == "Contained");
+    CHECK(after.distance == 8);
 
     const auto before = patch_registry::attribute(base + 0xF0);
     CHECK(before.match == patch_registry::Match::nearby);
     CHECK(std::string {before.entry.hook_name} == "Later");
+    CHECK(before.distance == 0x10);
 
     CHECK(patch_registry::attribute(base + 0x80, 16).match == patch_registry::Match::none);
+}
+
+TEST_CASE("attribute gives an equidistant address to the patch before, threshold inclusive",
+          "[patch_registry]") {
+    constexpr std::uintptr_t base = 0x6F00'0000;
+    patch_registry::add(base, 8, {}, "Contained", patch_registry::Type::byte_write);
+    patch_registry::add(base + 0x100, 8, {}, "Later", patch_registry::Type::byte_write);
+
+    // 0x7C past the end of the first patch and 0x7C before the start of the second.
+    const auto tie = patch_registry::attribute(base + 0x84, 0x7C);
+    CHECK(tie.match == patch_registry::Match::nearby);
+    CHECK(std::string {tie.entry.hook_name} == "Contained");
+    CHECK(tie.distance == 0x7C);
 }

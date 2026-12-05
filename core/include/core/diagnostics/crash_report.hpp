@@ -42,9 +42,9 @@ namespace diagnostics {
     /// takes the loader lock.
     void log_crash_report_lightweight(EXCEPTION_POINTERS *ep);
 
-    /// Logs the line naming the patch `match` found for the fault at `ip`: the hook whose patch
-    /// contains it, with that patch's original and current bytes, a patch nearby as a suspect with
-    /// its distance, or that the registry was busy. Logs nothing for `Match::none`. Goes through
-    /// `logger::crash()`, so no heap and no `spdlog` lock.
-    void log_patch_attribution(const patch_registry::Attribution &match, std::uintptr_t ip);
+    /// Logs the line naming the patch `match` found: the hook whose patch contains the fault, with
+    /// that patch's original and current bytes, a patch nearby as a suspect with
+    /// `Attribution::distance`, or that the registry was busy. Logs nothing for `Match::none`. Goes
+    /// through `logger::crash()`, so no heap and no `spdlog` lock.
+    void log_patch_attribution(const patch_registry::Attribution &match);
 } // namespace diagnostics
