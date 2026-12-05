@@ -5,7 +5,6 @@
 
 #include <array>
 #include <span>
-#include <string>
 
 #include <Windows.h>
 
@@ -14,15 +13,18 @@ namespace diagnostics {
     inline constexpr std::size_t k_max_frames = 64;
     /// Size of `StackFrame::symbol_name`, terminator included.
     inline constexpr std::size_t k_max_sym_len = 256;
+    /// Size of `StackFrame::module_name`, terminator included.
+    inline constexpr std::size_t k_max_module_name_len = 128;
 
     /// One frame of a captured stack, filled in stages: `capture_stack()` sets `address` (the
     /// faulting instruction for the first frame, return addresses after it), `resolve_modules()`
     /// the module fields, `resolve_symbols()` the symbol ones.
     struct StackFrame {
-        std::uintptr_t                  address {};       ///< Absolute code address.
-        std::uintptr_t                  module_base {};   ///< 0 when no module contains `address`.
-        std::uintptr_t                  module_offset {}; ///< `address - module_base`.
-        std::string                     module_name;      ///< File name only, UTF-8.
+        std::uintptr_t address {};       ///< Absolute code address.
+        std::uintptr_t module_base {};   ///< 0 when no module contains `address`.
+        std::uintptr_t module_offset {}; ///< `address - module_base`.
+        /// File name only, UTF-8, null-terminated. Empty when the name did not fit.
+        std::array<char, k_max_module_name_len> module_name {};
         std::array<char, k_max_sym_len> symbol_name {};   ///< Null-terminated, may be truncated.
         std::uintptr_t                  symbol_offset {}; ///< Bytes from the symbol to `address`.
         bool                            has_symbol {};    ///< Whether the symbol fields are valid.
@@ -42,7 +44,7 @@ namespace diagnostics {
     auto capture_stack(const CONTEXT *ctx, std::span<StackFrame> buf) -> std::span<StackFrame>;
 
     /// Fills the module fields of every frame whose address lies in a loaded module. Frames outside
-    /// any module keep `module_base` at 0.
+    /// any module keep `module_base` at 0. Does not allocate.
     void resolve_modules(std::span<StackFrame> frames);
 
     /// Looks up symbol names through dbghelp. Leaves every frame unresolved when `init_dbghelp()`

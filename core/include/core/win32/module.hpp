@@ -2,7 +2,9 @@
 
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include <Windows.h>
@@ -11,8 +13,12 @@ namespace win32::module {
     /// Full path of `hModule`, with no `MAX_PATH` limit. `nullptr` names the process
     /// executable. Returns an empty path on failure.
     auto path(HMODULE hModule) -> std::filesystem::path;
-    /// File name of `path(hModule)` as UTF-8, or an empty string on failure.
-    auto file_name(HMODULE hModule) -> std::string;
+
+    /// File name of `hModule` as UTF-8 in `out`, without allocating, so crash handlers can use it
+    /// on a corrupt heap. Returns the written prefix of `out`, or an empty view when the path
+    /// does not fit a fixed 1024-character buffer, the name does not fit `out`, or the lookup
+    /// fails; `out` may then hold part of the name.
+    auto base_name(HMODULE hModule, std::span<char> out) -> std::string_view;
 
     /// Strings read from a module's version resource by `version_info()`.
     struct VersionInfo {

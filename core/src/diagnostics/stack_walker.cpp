@@ -8,7 +8,6 @@
 #include <atomic>
 #include <mutex>
 #include <span>
-#include <string>
 
 #include <Windows.h>
 #include <DbgHelp.h>
@@ -305,7 +304,13 @@ namespace diagnostics {
             frame.module_base   = reinterpret_cast<std::uintptr_t>(hModule);
             frame.module_offset = frame.address - frame.module_base;
 
-            frame.module_name = win32::module::file_name(hModule);
+            // A name that does not fit may still have been written in part.
+            if (win32::module::base_name(
+                    hModule,
+                    std::span(frame.module_name).first(k_max_module_name_len - 1))
+                    .empty()) {
+                frame.module_name.front() = '\0';
+            }
         }
     }
 
