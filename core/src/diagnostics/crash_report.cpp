@@ -195,10 +195,31 @@ namespace diagnostics {
             }
         }
 
-        // Reporting allocates, takes the logger mutex and loads dbghelp. If the
-        // original fault happened inside the allocator or under the loader lock,
-        // doing any of that again on the same thread deadlocks or double-faults,
-        // and the report that would have explained the crash never appears.
+        // dbghelp allocates, so on a corrupt heap it can fault, and the x86 stack walk runs
+        // through it. Catching that here costs the walk or the symbols, not the rest of the
+        // report. A fault leaves dbghelp's mutex held, and every later walk or lookup then skips
+        // dbghelp instead of waiting on it.
+        auto capture_stack_guarded(const CONTEXT *ctx, std::span<StackFrame> buf)
+            -> std::span<StackFrame> {
+            __try {
+                return capture_stack(ctx, buf);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                buf.front().address = context_ip(ctx);
+                return buf.first(1);
+            }
+        }
+
+        void resolve_symbols_guarded(std::span<StackFrame> frames) {
+            __try {
+                resolve_symbols(frames);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+
+        // Symbol lookup and the minidump still allocate, and the report takes the loader lock.
+        // If the original fault happened inside the allocator or under the loader lock, doing
+        // that again on the same thread deadlocks or double-faults, and the report that would
+        // have explained the crash never appears.
         thread_local bool tl_in_fault_handler = false;
 
         auto fault_filter_impl(EXCEPTION_POINTERS *ep, std::string_view context) -> int {
@@ -281,9 +302,9 @@ namespace diagnostics {
         log_registers(ep->ContextRecord);
 
         std::array<StackFrame, k_max_frames> buf {};
-        auto                                 frames = capture_stack(ep->ContextRecord, buf);
+        auto                                 frames = capture_stack_guarded(ep->ContextRecord, buf);
         resolve_modules(frames);
-        resolve_symbols(frames);
+        resolve_symbols_guarded(frames);
         log_stack_trace(frames);
 
         crash_log.critical("=== END CRASH REPORT ===");
