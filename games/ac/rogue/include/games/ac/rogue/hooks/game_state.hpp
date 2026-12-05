@@ -32,13 +32,13 @@ namespace hooks {
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<>;
 
-        static constexpr auto required_patterns = std::array<PatternField, 2> {
+        static constexpr auto required_patterns = std::to_array<PatternField>({
             &Addrs::game_unpause,
             &Addrs::game_pause,
-        };
-        static constexpr auto optional_patterns = std::array<PatternField, 1> {
+        });
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
             &Addrs::game_pause2,
-        };
+        });
 
         using Config = empty_config;
 

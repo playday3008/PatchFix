@@ -37,13 +37,13 @@ namespace hooks {
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<games::ac::rogue::GameStateHook>;
 
-        static constexpr auto required_patterns = std::array<PatternField, 2> {
+        static constexpr auto required_patterns = std::to_array<PatternField>({
             &Addrs::viewport_ratio_load,
             &Addrs::viewport_ratio_mul,
-        };
-        static constexpr auto optional_patterns = std::array<PatternField, 1> {
+        });
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
             &Addrs::coord_transform,
-        };
+        });
 
         struct Config : config_base<Config> {
             ini_field<float, ratio_parser> aspect_ratio {"Display", "AspectRatio", 0.0F};

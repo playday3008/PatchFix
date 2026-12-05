@@ -71,15 +71,15 @@ namespace hooks {
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<>;
 
-        static constexpr auto required_patterns = std::array<PatternField, 2> {
+        static constexpr auto required_patterns = std::to_array<PatternField>({
             &Addrs::vo_menu_apply,
             &Addrs::settings_getter_call,
-        };
-        static constexpr auto optional_patterns = std::array<PatternField, 3> {
+        });
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
             &Addrs::vo_menu_row_lookup,
             &Addrs::vo_menu_list_check,
             &Addrs::vo_japanese_dir_flag,
-        };
+        });
 
         using Config = empty_config;
 
