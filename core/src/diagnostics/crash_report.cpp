@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <format>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -18,6 +17,7 @@
 #include "core/diagnostics/minidump.hpp"
 #include "core/diagnostics/patch_registry.hpp"
 #include "core/diagnostics/stack_walker.hpp"
+#include "core/util/format.hpp"
 #include "core/win32/module.hpp"
 
 namespace diagnostics {
@@ -312,37 +312,32 @@ namespace diagnostics {
     }
 
     auto format_fault_location(std::span<char> out, const FaultSummary &fault) -> std::string_view {
-        const auto size   = static_cast<std::ptrdiff_t>(out.size());
-        const auto result = fault.module_name.empty()
-                                ? std::format_to_n(out.data(),
-                                                   size,
-                                                   "VEH: {} (0x{:08X}) at 0x{:0{}X}",
-                                                   exception_code_name(fault.code),
-                                                   fault.code,
-                                                   fault.address,
-                                                   k_addr_digits)
-                                : std::format_to_n(out.data(),
-                                                   size,
-                                                   "VEH: {} (0x{:08X}) at {}+0x{:X}",
-                                                   exception_code_name(fault.code),
-                                                   fault.code,
-                                                   fault.module_name,
-                                                   fault.module_offset);
-        return {out.data(), result.out};
+        if (fault.module_name.empty()) {
+            return util::format_into(out,
+                                     "VEH: {} (0x{:08X}) at 0x{:0{}X}",
+                                     exception_code_name(fault.code),
+                                     fault.code,
+                                     fault.address,
+                                     k_addr_digits);
+        }
+        return util::format_into(out,
+                                 "VEH: {} (0x{:08X}) at {}+0x{:X}",
+                                 exception_code_name(fault.code),
+                                 fault.code,
+                                 fault.module_name,
+                                 fault.module_offset);
     }
 
     auto format_fault_registers(std::span<char> out, const FaultSummary &fault)
         -> std::string_view {
-        const auto result = std::format_to_n(out.data(),
-                                             static_cast<std::ptrdiff_t>(out.size()),
-                                             "VEH: IP={:0{}X} SP={:0{}X} FP={:0{}X}",
-                                             fault.ip,
-                                             k_addr_digits,
-                                             fault.sp,
-                                             k_addr_digits,
-                                             fault.fp,
-                                             k_addr_digits);
-        return {out.data(), result.out};
+        return util::format_into(out,
+                                 "VEH: IP={:0{}X} SP={:0{}X} FP={:0{}X}",
+                                 fault.ip,
+                                 k_addr_digits,
+                                 fault.sp,
+                                 k_addr_digits,
+                                 fault.fp,
+                                 k_addr_digits);
     }
 
     void log_crash_report_lightweight(EXCEPTION_POINTERS *ep) {
@@ -375,13 +370,8 @@ namespace diagnostics {
     auto format_hex(std::span<char> out, std::span<const std::uint8_t> bytes) -> std::string_view {
         std::size_t written = 0;
         for (const auto [i, value] : std::views::enumerate(bytes)) {
-            const auto rest   = out.subspan(written);
-            const auto result = std::format_to_n(rest.data(),
-                                                 static_cast<std::ptrdiff_t>(rest.size()),
-                                                 "{}{:02X}",
-                                                 i > 0 ? " " : "",
-                                                 value);
-            written += static_cast<std::size_t>(result.out - rest.data());
+            written +=
+                util::format_into(out.subspan(written), "{}{:02X}", i > 0 ? " " : "", value).size();
         }
         return {out.data(), written};
     }
@@ -389,42 +379,29 @@ namespace diagnostics {
     auto format_patch_match(std::span<char>                    out,
                             const patch_registry::Attribution &match,
                             std::uintptr_t                     ip) -> std::string_view {
-        const auto  size  = static_cast<std::ptrdiff_t>(out.size());
         const auto &patch = match.entry;
         switch (match.match) {
             case patch_registry::Match::contains:
-                return {out.data(),
-                        std::format_to_n(
-                            out.data(),
-                            size,
-                            "VEH: >>> Address patched by hook '{}' ({}, {} bytes at 0x{:X})",
-                            patch.hook_name,
-                            patch.type == patch_registry::Type::mid_hook ? "mid_hook"
-                                                                         : "byte_write",
-                            patch.size,
-                            patch.base)
-                            .out};
+                return util::format_into(
+                    out,
+                    "VEH: >>> Address patched by hook '{}' ({}, {} bytes at 0x{:X})",
+                    patch.hook_name,
+                    patch.type == patch_registry::Type::mid_hook ? "mid_hook" : "byte_write",
+                    patch.size,
+                    patch.base);
             case patch_registry::Match::nearby: {
                 const auto past_end = patch.base + patch.size;
                 const auto distance = ip >= past_end ? ip - past_end : patch.base - ip;
-                return {
-                    out.data(),
-                    std::format_to_n(out.data(),
-                                     size,
-                                     "VEH: >>> Suspect: address is {} bytes from hook '{}' patch "
-                                     "site (0x{:X}, {} bytes)",
-                                     distance,
-                                     patch.hook_name,
-                                     patch.base,
-                                     patch.size)
-                        .out};
+                return util::format_into(out,
+                                         "VEH: >>> Suspect: address is {} bytes from hook '{}' "
+                                         "patch site (0x{:X}, {} bytes)",
+                                         distance,
+                                         patch.hook_name,
+                                         patch.base,
+                                         patch.size);
             }
             case patch_registry::Match::busy:
-                return {out.data(),
-                        std::format_to_n(out.data(),
-                                         size,
-                                         "VEH: >>> Patch registry busy, attribution skipped")
-                            .out};
+                return util::format_into(out, "VEH: >>> Patch registry busy, attribution skipped");
             case patch_registry::Match::none:
             default:
                 return {};
@@ -449,12 +426,7 @@ namespace diagnostics {
                    hex {};
         const auto write_bytes = [&](std::string_view              label,
                                      std::span<const std::uint8_t> bytes) -> void {
-            const auto result = std::format_to_n(line.data(),
-                                                 static_cast<std::ptrdiff_t>(line.size()),
-                                                 "VEH: >>> {}{}",
-                                                 label,
-                                                 format_hex(hex, bytes));
-            logger::crash().critical("{}", std::string_view {line.data(), result.out});
+            logger::crash().critical("VEH: >>> {}{}", label, format_hex(hex, bytes));
         };
         write_bytes("Original: ", original);
 
