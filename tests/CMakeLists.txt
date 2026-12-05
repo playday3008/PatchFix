@@ -19,6 +19,7 @@ add_executable(PatchFix.Tests
     test_registry_install.cpp
     test_wide_paths.cpp
     test_crash_report.cpp
+    test_minidump.cpp
     test_crash_line.cpp
     test_rotating_file.cpp
     "${CMAKE_SOURCE_DIR}/core/src/config/file_watcher.cpp"

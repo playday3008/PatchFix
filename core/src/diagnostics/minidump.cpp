@@ -6,16 +6,16 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <format>
+#include <filesystem>
 #include <span>
 #include <string_view>
-#include <utility>
 
 #include <Windows.h>
 #include <DbgHelp.h>
 
 #include "core/logger.hpp"
 
+#include "core/util/format.hpp"
 #include "core/win32/module.hpp"
 #include "core/win32/utf8.hpp"
 
@@ -23,53 +23,22 @@ namespace diagnostics::minidump {
     namespace {
         using MiniDumpWriteDump_t = decltype(MiniDumpWriteDump);
 
+        constexpr std::size_t k_prefix_size = 1024;
+        // Room for ".YYYYMMDD_HHMMSS.mmm_<tid>.dmp" with a 10-digit thread id (35 characters).
+        constexpr std::size_t k_suffix_size = 40;
+
+        // Written by init() before the release store of g_write_dump and read only after write()'s
+        // acquire load returns non-null. Moving those writes after the store is a data race.
+        struct DumpPrefix {
+            std::array<wchar_t, k_prefix_size> path {};
+            std::size_t                        path_len = 0;
+            // The prefix's file name in UTF-8, for the log line.
+            std::array<char, k_prefix_size * win32::utf8::k_max_bytes_per_unit> name {};
+            std::size_t                                                         name_len = 0;
+        };
+
+        constinit DumpPrefix               g_prefix {};
         std::atomic<MiniDumpWriteDump_t *> g_write_dump {nullptr};
-
-        constexpr std::size_t k_path_size = 1024;
-
-        // <plugin dir>\<plugin name>.<timestamp>.dmp, or patchfix_crash.<timestamp>.dmp in the
-        // working directory when the plugin's own path is unavailable. Built in `out` rather than
-        // on the heap, since a crash handler calls this. Empty when the path does not fit.
-        auto build_dump_path(std::span<wchar_t, k_path_size> out) -> std::wstring_view {
-            std::size_t       stem_len = 0;
-            std::wstring_view full;
-            HMODULE           self = nullptr;
-            if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                       GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                   reinterpret_cast<LPCWSTR>(&build_dump_path),
-                                   &self) != FALSE) {
-                full = win32::module::path(self, out);
-            }
-            if (!full.empty()) {
-                const auto name_start = full.find_last_of(L"\\/") + 1;
-                const auto dot        = full.rfind(L'.');
-                stem_len = dot != std::wstring_view::npos && dot > name_start ? dot : full.size();
-            } else {
-                constexpr std::wstring_view k_fallback = L"patchfix_crash";
-                stem_len = static_cast<std::size_t>(std::ranges::copy(k_fallback, out.begin()).out -
-                                                    out.begin());
-            }
-
-            SYSTEMTIME st {};
-            GetLocalTime(&st);
-            // The stem is already in `out`; the timestamp goes after it. One unit stays free for
-            // the terminator CreateFileW needs.
-            const auto rest   = out.subspan(stem_len);
-            const auto result = std::format_to_n(rest.data(),
-                                                 static_cast<std::ptrdiff_t>(rest.size() - 1),
-                                                 L".{:04}{:02}{:02}_{:02}{:02}{:02}.dmp",
-                                                 st.wYear,
-                                                 st.wMonth,
-                                                 st.wDay,
-                                                 st.wHour,
-                                                 st.wMinute,
-                                                 st.wSecond);
-            if (std::cmp_greater_equal(result.size, rest.size())) {
-                return {};
-            }
-            *result.out = L'\0';
-            return {out.data(), result.out};
-        }
 
         // MiniDumpWriteDump allocates and reads all over the process. A fault in it costs the
         // dump, not the crash report around it.
@@ -95,41 +64,65 @@ namespace diagnostics::minidump {
         }
     } // namespace
 
-    void init() {
-        auto *h = LoadLibraryA("dbghelp.dll");
-        if (h == nullptr) {
+    void init(const std::filesystem::path &prefix) {
+        const std::wstring_view path = prefix.native();
+        if (path.size() > k_prefix_size) {
+            logger::get()->warn("Minidump: dump path too long, dumps disabled");
             return;
         }
-        g_write_dump.store(win32::module::proc<MiniDumpWriteDump_t>(h, "MiniDumpWriteDump"),
-                           std::memory_order_release);
+        auto *const h  = LoadLibraryA("dbghelp.dll");
+        auto *const fn = h != nullptr
+                             ? win32::module::proc<MiniDumpWriteDump_t>(h, "MiniDumpWriteDump")
+                             : nullptr;
+        if (fn == nullptr) {
+            logger::get()->warn("Minidump: dbghelp.dll not available, dumps disabled");
+            return;
+        }
+        std::ranges::copy(path, g_prefix.path.begin());
+        g_prefix.path_len = path.size();
+        g_prefix.name_len =
+            win32::utf8::from_wide(prefix.filename().native(), g_prefix.name).size();
+        g_write_dump.store(fn, std::memory_order_release);
     }
 
     void write(EXCEPTION_POINTERS *ep) {
         auto *fn = g_write_dump.load(std::memory_order_acquire);
         if (fn == nullptr) {
-            logger::crash().warn("Minidump: dbghelp.dll not available");
+            logger::crash().warn("Minidump: not available");
             return;
         }
 
-        std::array<wchar_t, k_path_size> path_buf {};
-        const auto                       dump_path = build_dump_path(path_buf);
-        if (dump_path.empty()) {
-            logger::crash().warn("Minidump: dump path too long");
-            return;
-        }
-        std::array<char, k_path_size * win32::utf8::k_max_bytes_per_unit> name_buf {};
-        const auto dump_name = win32::utf8::from_wide(dump_path, name_buf);
+        SYSTEMTIME st {};
+        GetLocalTime(&st);
+        std::array<char, k_suffix_size> suffix_buf {};
+        const auto suffix = util::format_into(suffix_buf,
+                                              ".{:04}{:02}{:02}_{:02}{:02}{:02}.{:03}_{}.dmp",
+                                              st.wYear,
+                                              st.wMonth,
+                                              st.wDay,
+                                              st.wHour,
+                                              st.wMinute,
+                                              st.wSecond,
+                                              st.wMilliseconds,
+                                              GetCurrentThreadId());
+        const std::string_view name {g_prefix.name.data(), g_prefix.name_len};
 
-        // build_dump_path() terminated the path in path_buf.
-        auto *const hFile = CreateFileW(path_buf.data(),
+        // The prefix, then the ASCII suffix widened unit by unit. The buffer is zero-filled and has
+        // a unit to spare, so the path keeps the terminator CreateFileW needs.
+        const auto prefix = std::span {g_prefix.path}.first(g_prefix.path_len);
+        std::array<wchar_t, k_prefix_size + k_suffix_size + 1> path {};
+        std::ranges::copy(suffix, std::ranges::copy(prefix, path.begin()).out);
+
+        auto *const hFile = CreateFileW(path.data(),
                                         GENERIC_WRITE,
                                         0,
                                         nullptr,
-                                        CREATE_ALWAYS,
+                                        CREATE_NEW,
                                         FILE_ATTRIBUTE_NORMAL,
                                         nullptr);
         if (hFile == INVALID_HANDLE_VALUE) {
-            logger::crash().warn("Minidump: failed to create {}", dump_name);
+            const auto error = GetLastError();
+            logger::crash().warn("Minidump: failed to create {}{} (error {})", name, suffix, error);
             return;
         }
 
@@ -149,7 +142,7 @@ namespace diagnostics::minidump {
 
         switch (result) {
             case DumpResult::written:
-                logger::crash().critical("Minidump written: {}", dump_name);
+                logger::crash().critical("Minidump written: {}{}", name, suffix);
                 break;
             case DumpResult::failed:
                 logger::crash().warn("Minidump: MiniDumpWriteDump failed (error {})", error);
