@@ -184,7 +184,7 @@ namespace games {
         logger::get()->info("{} v{} initializing for {}", log_name, version, exe_name);
 
         diagnostics::init_dbghelp();
-        diagnostics::minidump::init();
+        diagnostics::minidump::init(win32::module::path(hModule).replace_extension());
 
         if (diagnostics::unhandled_filter::install([](EXCEPTION_POINTERS *ep) -> void {
                 if (!diagnostics::try_begin_report()) {
