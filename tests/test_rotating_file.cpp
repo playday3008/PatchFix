@@ -151,3 +151,30 @@ TEST_CASE("A log that cannot be renamed while open backs off, then is truncated 
     CHECK(read_file(path) == "9999\n");
     CHECK_FALSE(std::filesystem::exists(rotated));
 }
+
+TEST_CASE("A log that cannot be renamed never grows past 4x its limit", "[logging]") {
+    const test::TempDir dir(L"PatchFix rotating");
+    const auto          path = dir.path() / L"test.log";
+
+    RotatingFile          file(path, 10, 2);
+    win32::UniqueHandle<> holder(CreateFileW(path.c_str(),
+                                             GENERIC_READ,
+                                             FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                             nullptr,
+                                             OPEN_EXISTING,
+                                             FILE_ATTRIBUTE_NORMAL,
+                                             nullptr));
+    REQUIRE(holder);
+
+    // 3-byte lines do not divide the limit, so the retries fall at 12, 21, 30 and 39.
+    for (int i = 0; i < 13; ++i) {
+        file.write("ab\n");
+    }
+    CHECK(read_file(path).size() == 39);
+
+    file.write("cd\n"); // 42 is past 40, so the file is truncated.
+    file.close();
+    holder.reset();
+
+    CHECK(read_file(path) == "cd\n");
+}

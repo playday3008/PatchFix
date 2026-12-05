@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <string>
@@ -128,7 +129,7 @@ namespace logging {
             if (!truncate_on_failure) {
                 // Retrying on every write would stall each logging thread on the renames and their
                 // retry sleep.
-                m_next_rotation = m_size + m_max_size;
+                m_next_rotation = std::min(m_size + m_max_size, k_size_cap_factor * m_max_size);
                 return;
             }
             truncate(m_path);

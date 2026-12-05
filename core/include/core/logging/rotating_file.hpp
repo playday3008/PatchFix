@@ -53,7 +53,7 @@ namespace logging {
         /// Closes the retired handle, shifts the files up by one (or truncates `path` when no
         /// rotated files are kept) and calls `reopen()`. When the shift fails, truncates `path` and
         /// reopens if `truncate_on_failure`, else leaves the current file open and moves
-        /// `m_next_rotation` `max_size` bytes further.
+        /// `m_next_rotation` `max_size` bytes further, but no further than `4 * max_size`.
         void rotate(bool truncate_on_failure);
         /// Shifts `path` and the rotated files up by one; false when a rename fails.
         [[nodiscard]] auto shift() const -> bool;
