@@ -58,7 +58,8 @@ TEST_CASE("start_lifetime_as views PE headers as their bytes", "[mem]") {
 
     const auto       &image = img;
     const auto *const view  = mem::start_lifetime_as<IMAGE_DOS_HEADER>(image.data());
-    STATIC_CHECK(std::is_same_v<decltype(view), const IMAGE_DOS_HEADER *const>);
+    STATIC_CHECK(std::is_same_v<decltype(mem::start_lifetime_as<IMAGE_DOS_HEADER>(image.data())),
+                                const IMAGE_DOS_HEADER *>);
     CHECK(static_cast<const void *>(view) == image.data());
     const auto dos_copy = copy_out<IMAGE_DOS_HEADER>(img, 0);
     CHECK(view->e_magic == dos_copy.e_magic);
@@ -67,6 +68,8 @@ TEST_CASE("start_lifetime_as views PE headers as their bytes", "[mem]") {
     const auto        base    = reinterpret_cast<std::uintptr_t>(image.data());
     const auto *const nt_view = mem::start_lifetime_as<const IMAGE_NT_HEADERS>(base + nt);
     const auto        nt_copy = copy_out<IMAGE_NT_HEADERS>(img, nt);
+    STATIC_CHECK(std::is_same_v<decltype(mem::start_lifetime_as<const IMAGE_NT_HEADERS>(base + nt)),
+                                const IMAGE_NT_HEADERS *>);
     CHECK(nt_view->Signature == nt_copy.Signature);
     CHECK(nt_view->FileHeader.NumberOfSections == nt_copy.FileHeader.NumberOfSections);
     CHECK(nt_view->FileHeader.TimeDateStamp == nt_copy.FileHeader.TimeDateStamp);
