@@ -16,7 +16,7 @@
 
 #include <Windows.h>
 
-#include "core/mem/write.hpp"
+#include "core/mem/lifetime.hpp"
 
 namespace win32::pe {
     namespace {
@@ -43,19 +43,19 @@ namespace win32::pe {
         auto base = reinterpret_cast<std::uintptr_t>(
             hModule != nullptr ? hModule : GetModuleHandleA(nullptr));
 
-        const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+        const auto *dos = mem::start_lifetime_as<const IMAGE_DOS_HEADER>(base);
         if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
             return {};
         }
-        const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(
+        const auto *nt = mem::start_lifetime_as<const IMAGE_NT_HEADERS>(
             base + static_cast<std::uintptr_t>(dos->e_lfanew));
         if (nt->Signature != IMAGE_NT_SIGNATURE) {
             return {};
         }
 
-        const auto headers = mem::span_at<const IMAGE_SECTION_HEADER>(
-            reinterpret_cast<std::uintptr_t>(IMAGE_FIRST_SECTION(nt)),
-            nt->FileHeader.NumberOfSections);
+        const auto headers =
+            mem::start_lifetime_as_array<IMAGE_SECTION_HEADER>(IMAGE_FIRST_SECTION(nt),
+                                                               nt->FileHeader.NumberOfSections);
 
         std::vector<Section> result;
         result.reserve(headers.size());

@@ -6,6 +6,8 @@
 
 #include <Windows.h>
 
+#include "core/mem/lifetime.hpp"
+
 namespace diagnostics::address_registry {
     namespace {
         std::atomic<std::uintptr_t> g_module_base {0};
@@ -14,11 +16,11 @@ namespace diagnostics::address_registry {
 
     void register_plugin_module(HMODULE hModule) {
         auto        base = reinterpret_cast<std::uintptr_t>(hModule);
-        const auto *dos  = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+        const auto *dos  = mem::start_lifetime_as<const IMAGE_DOS_HEADER>(base);
         if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
             return;
         }
-        const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(
+        const auto *nt = mem::start_lifetime_as<const IMAGE_NT_HEADERS>(
             base + static_cast<std::uintptr_t>(dos->e_lfanew));
         if (nt->Signature != IMAGE_NT_SIGNATURE) {
             return;
