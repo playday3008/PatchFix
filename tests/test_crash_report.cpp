@@ -282,7 +282,7 @@ TEST_CASE("While one thread reports, a fault on another gets the lightweight rep
 
 TEST_CASE("A patch containing the fault is named with its original and current bytes",
           "[crash_report]") {
-    const std::array<std::uint8_t, 3> live {0x90, 0x0A, 0xFF};
+    const auto                        live = std::to_array<std::uint8_t>({0x90, 0x0A, 0xFF});
     const auto                        base = reinterpret_cast<std::uintptr_t>(live.data());
     const patch_registry::Attribution match {
         .match = patch_registry::Match::contains,
