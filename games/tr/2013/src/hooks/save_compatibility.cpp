@@ -94,8 +94,7 @@ namespace hooks {
         Uncompress g_uncompress = nullptr;
 
         auto stack_arg(std::uintptr_t esp, std::size_t index) -> std::uintptr_t {
-            return *reinterpret_cast<const std::uintptr_t *>(esp +
-                                                             (index * sizeof(std::uintptr_t)));
+            return mem::read<std::uintptr_t>(esp + (index * sizeof(std::uintptr_t)));
         }
 
         // Runs right after the inflate call in the local-save worker, with its
