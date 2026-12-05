@@ -18,7 +18,6 @@
 #include "core/diagnostics/patch_registry.hpp"
 #include "core/diagnostics/stack_walker.hpp"
 #include "core/util/format.hpp"
-#include "core/win32/module.hpp"
 
 namespace diagnostics {
     namespace {
@@ -317,17 +316,11 @@ namespace diagnostics {
         const auto  code    = static_cast<std::uint32_t>(rec->ExceptionCode);
         const auto  address = reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress);
 
-        std::array<char, k_max_module_name_len> name_buf {};
-        std::string_view                        module_name;
-        HMODULE                                 hModule = nullptr;
-        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                               reinterpret_cast<LPCSTR>(address),
-                               &hModule) != FALSE) {
-            module_name = win32::module::base_name(hModule, name_buf);
-        }
+        // The fault address is frame 0 of a stack, so it resolves like one.
+        StackFrame frame {.address = address};
+        resolve_modules({&frame, 1});
 
-        if (module_name.empty()) {
+        if (frame.module().empty()) {
             logger::crash().critical("VEH: {} (0x{:08X}) at 0x{:0{}X}",
                                      exception_code_name(code),
                                      code,
@@ -337,8 +330,8 @@ namespace diagnostics {
             logger::crash().critical("VEH: {} (0x{:08X}) at {}+0x{:X}",
                                      exception_code_name(code),
                                      code,
-                                     module_name,
-                                     address - reinterpret_cast<std::uintptr_t>(hModule));
+                                     frame.module(),
+                                     frame.module_offset);
         }
         logger::crash().critical("VEH: IP={:0{}X} SP={:0{}X} FP={:0{}X}",
                                  context_ip(ctx),
