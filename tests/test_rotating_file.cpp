@@ -108,3 +108,46 @@ TEST_CASE("A closed log ignores writes and appends, even past its size limit", "
     CHECK(read_file(path) == "open\n");
     CHECK_FALSE(std::filesystem::exists(dir.path() / L"test.1.log"));
 }
+
+TEST_CASE("A log that cannot be renamed while open backs off, then is truncated past 4x its limit",
+          "[logging]") {
+    const test::TempDir dir(L"PatchFix rotating");
+    const auto          path    = dir.path() / L"test.log";
+    const auto          rotated = dir.path() / L"test.1.log";
+
+    RotatingFile          file(path, 10, 2);
+    win32::UniqueHandle<> holder(CreateFileW(path.c_str(),
+                                             GENERIC_READ,
+                                             FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                             nullptr,
+                                             OPEN_EXISTING,
+                                             FILE_ATTRIBUTE_NORMAL,
+                                             nullptr));
+    REQUIRE(holder);
+
+    file.write("1111\n");
+    file.write("2222\n");
+    file.write("3333\n"); // Past 10: the rename fails, the next try waits for 20.
+    file.append("crash\n");
+
+    // Every retry first shifts test.1.log to test.2.log, so this file shows whether one ran.
+    std::ofstream(rotated) << "sentinel";
+    file.write("4444\n");
+    CHECK(read_file(rotated) == "sentinel");
+
+    file.write("5555\n"); // Past 20: retried and failed again, the next try waits for 30.
+    CHECK_FALSE(std::filesystem::exists(rotated));
+    CHECK(read_file(dir.path() / L"test.2.log") == "sentinel");
+
+    file.write("6666\n");
+    file.write("7777\n"); // Past 30: retried, the next try waits for 40.
+    file.write("8888\n");
+    CHECK(read_file(path) == "1111\n2222\n3333\ncrash\n4444\n5555\n6666\n7777\n8888\n");
+
+    file.write("9999\n"); // Past 40: the rename still fails, so the file is truncated.
+    file.close();
+    holder.reset();
+
+    CHECK(read_file(path) == "9999\n");
+    CHECK_FALSE(std::filesystem::exists(rotated));
+}
