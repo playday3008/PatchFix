@@ -1,0 +1,52 @@
+#pragma once
+
+#include <cstdint>
+
+#include <array>
+#include <optional>
+#include <string_view>
+
+#include "games/game_data.hpp"
+
+namespace games::nfs {
+    /// Game tag for Need for Speed Rivals, the 64-bit `NFS14.exe` (v1.4.0.0).
+    struct Rivals {};
+} // namespace games::nfs
+
+namespace games {
+    template<>
+    struct game_data<nfs::Rivals> {
+        static constexpr std::string_view name     = "Need for Speed Rivals"; ///< Display name.
+        static constexpr std::string_view exe_name = "NFS14.exe";             ///< Host executable.
+
+        /// EA's DRM wrapper decrypts `.text` and the data sections at runtime, before the original
+        /// entry point runs.
+        static constexpr bool drm_encrypted = true;
+
+        /// Code addresses resolved from `scan_entries` at startup, one per signature.
+        struct ResolvedAddresses {
+            /// In the SettingsManager's apply-from-Lua function, the `mov rcx, rax` right after
+            /// the settings object's `getType()` call, with the TypeInfo in `rax` and the object
+            /// in `rsi`, just before the reflection applier runs. The function's merge point
+            /// after the apply lies at `+0x67` from here.
+            std::optional<std::uintptr_t> settings_apply_typed;
+            /// `lea rdx, ClientSettings TypeInfo; mov rcx, [SettingsManager]; call getter;
+            /// mov [cache], rax`.
+            std::optional<std::uintptr_t> client_settings_ref;
+            /// The same four instructions for GameTimeSettings.
+            std::optional<std::uintptr_t> gametime_settings_ref;
+            /// `mov rcx, [SettingsManager]; lea rdx, DxDisplaySettings TypeInfo; call getter;
+            /// mov [cache], rax`; the settings registered as `RenderDevice`.
+            std::optional<std::uintptr_t> renderdevice_settings_ref;
+        };
+
+        // clang-format off
+        static constexpr auto scan_entries = std::to_array<ScanEntry<ResolvedAddresses>>({
+            {.name="SETTINGS_APPLY_TYPED",      .field=&ResolvedAddresses::settings_apply_typed,      .offset=0x15, .bytes="48 8B 72 08 48 8B 7C 24 60 48 83 E7 FC 48 8B 06 48 8B CE FF 10 48 8B C8 45 33 C9 4C 8B C7 48 8B D6 E8 ? ? ? ? EB"},
+            {.name="CLIENT_SETTINGS_REF",       .field=&ResolvedAddresses::client_settings_ref,       .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 38 98 CA 00 00 00"},
+            {.name="GAMETIME_SETTINGS_REF",     .field=&ResolvedAddresses::gametime_settings_ref,     .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? B9 FF 7F 00 00"},
+            {.name="RENDERDEVICE_SETTINGS_REF", .field=&ResolvedAddresses::renderdevice_settings_ref, .offset=0x00, .bytes="48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 45 33 C0 48 8D 15"},
+        });
+        // clang-format on
+    };
+} // namespace games
