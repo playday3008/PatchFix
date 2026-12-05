@@ -168,30 +168,24 @@ namespace diagnostics {
 #endif
         }
 
-        void log_stack_trace(std::span<const StackFrame> frames) {
-            logger::crash().critical("  Stack trace ({} frames):", frames.size());
-            for (const auto [i, frame] : std::views::enumerate(frames)) {
-                const auto module = frame.module();
-                if (!module.empty()) {
-                    if (frame.has_symbol) {
-                        logger::crash().critical("    #{:02d}  {}+0x{:X} ({} +0x{:X})",
-                                                 i,
-                                                 module,
-                                                 frame.module_offset,
-                                                 frame.symbol_name.data(),
-                                                 frame.symbol_offset);
-                    } else {
-                        logger::crash().critical("    #{:02d}  {}+0x{:X}",
-                                                 i,
-                                                 module,
-                                                 frame.module_offset);
-                    }
-                } else {
-                    logger::crash().critical("    #{:02d}  0x{:0{}X}",
-                                             i,
-                                             frame.address,
-                                             k_addr_digits);
-                }
+        void log_frame(std::size_t index, const StackFrame &frame) {
+            if (frame.module.empty()) {
+                logger::crash().critical("    #{:02d}  0x{:0{}X}",
+                                         index,
+                                         frame.address,
+                                         k_addr_digits);
+            } else if (frame.symbol.empty()) {
+                logger::crash().critical("    #{:02d}  {}+0x{:X}",
+                                         index,
+                                         frame.module,
+                                         frame.module_offset);
+            } else {
+                logger::crash().critical("    #{:02d}  {}+0x{:X} ({} +0x{:X})",
+                                         index,
+                                         frame.module,
+                                         frame.module_offset,
+                                         frame.symbol,
+                                         frame.symbol_offset);
             }
         }
 
@@ -280,11 +274,10 @@ namespace diagnostics {
 
         log_registers(ep->ContextRecord);
 
-        std::array<StackFrame, k_max_frames> buf {};
-        auto                                 frames = capture_stack(ep->ContextRecord, buf);
-        resolve_modules(frames);
-        resolve_symbols(frames);
-        log_stack_trace(frames);
+        std::array<std::uintptr_t, k_max_frames> buf {};
+        const auto                               frames = capture_stack(ep->ContextRecord, buf);
+        crash_log.critical("  Stack trace ({} frames):", frames.size());
+        resolve_frames(frames, log_frame);
 
         crash_log.critical("=== END CRASH REPORT ===");
     }
@@ -296,10 +289,10 @@ namespace diagnostics {
         const auto  address = reinterpret_cast<std::uintptr_t>(rec->ExceptionAddress);
 
         // The fault address is frame 0 of a stack, so it resolves like one.
-        StackFrame frame {.address = address};
-        resolve_modules({&frame, 1});
+        std::array<char, k_max_module_name_len> name {};
+        const auto                              frame = resolve_module(address, name);
 
-        if (frame.module().empty()) {
+        if (frame.module.empty()) {
             logger::crash().critical("VEH: {} (0x{:08X}) at 0x{:0{}X}",
                                      exception_code_name(code),
                                      code,
@@ -309,7 +302,7 @@ namespace diagnostics {
             logger::crash().critical("VEH: {} (0x{:08X}) at {}+0x{:X}",
                                      exception_code_name(code),
                                      code,
-                                     frame.module(),
+                                     frame.module,
                                      frame.module_offset);
         }
         logger::crash().critical("VEH: IP={:0{}X} SP={:0{}X} FP={:0{}X}",
