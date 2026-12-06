@@ -160,6 +160,67 @@ namespace games::nfs::rivals {
         return std::abs(dot(quat_from_rows(a), quat_from_rows(b))) < k_teleport_min_dot;
     }
 
+    /// `local` placed in `parent`, both rigid: its rows turned by `parent`'s rotation and its
+    /// translation then moved to `parent`'s (row vectors, so `world = local * parent`). The
+    /// fourth lanes are kept from `local`.
+    [[nodiscard]] inline auto multiply(const LinearTransform &local, const LinearTransform &parent)
+        -> LinearTransform {
+        const auto turn = [&parent](const std::array<float, 4> &row) -> std::array<float, 4> {
+            std::array<float, 4> out = row;
+            for (std::size_t i = 0; i < 3; ++i) {
+                out.at(i) = (row.at(0) * parent.right.at(i)) + (row.at(1) * parent.up.at(i)) +
+                            (row.at(2) * parent.forward.at(i));
+            }
+            return out;
+        };
+        LinearTransform out = local;
+        out.right           = turn(local.right);
+        out.up              = turn(local.up);
+        out.forward         = turn(local.forward);
+        out.trans           = turn(local.trans);
+        for (std::size_t i = 0; i < 3; ++i) {
+            out.trans.at(i) += parent.trans.at(i);
+        }
+        return out;
+    }
+
+    /// Inverse of the rigid transform `t`: its rotation transposed, and its translation undone.
+    [[nodiscard]] inline auto rigid_inverse(const LinearTransform &t) -> LinearTransform {
+        const std::array rows {t.right, t.up, t.forward};
+        LinearTransform  out = t;
+        for (std::size_t i = 0; i < 3; ++i) {
+            out.right.at(i)   = rows.at(i).at(0);
+            out.up.at(i)      = rows.at(i).at(1);
+            out.forward.at(i) = rows.at(i).at(2);
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            out.trans.at(i) = -((t.trans.at(0) * out.right.at(i)) + (t.trans.at(1) * out.up.at(i)) +
+                                (t.trans.at(2) * out.forward.at(i)));
+        }
+        return out;
+    }
+
+    /// `t` expressed in the rigid transform `parent`: the inverse of `multiply(local, parent)`
+    /// for `local`. The translations are subtracted before the rotation, so far from the origin
+    /// the large coordinates cancel exactly instead of through the rotated inverse translation.
+    [[nodiscard]] inline auto relative(const LinearTransform &t, const LinearTransform &parent)
+        -> LinearTransform {
+        LinearTransform inverse = rigid_inverse(parent);
+        inverse.trans           = {0.0F, 0.0F, 0.0F, inverse.trans.at(3)};
+        LinearTransform shifted = t;
+        for (std::size_t i = 0; i < 3; ++i) {
+            shifted.trans.at(i) -= parent.trans.at(i);
+        }
+        return multiply(shifted, inverse);
+    }
+
+    /// `t`, which rides on the rigid transform `from`, moved along as `from` becomes `to`.
+    [[nodiscard]] inline auto
+        rebase(const LinearTransform &t, const LinearTransform &from, const LinearTransform &to)
+            -> LinearTransform {
+        return multiply(relative(t, from), to);
+    }
+
     /// The last two simulated poses of one vehicle, from which a pose for any point between
     /// ticks is drawn. Not thread-safe.
     class VehiclePose {
@@ -310,6 +371,20 @@ namespace games::nfs::rivals {
             tick_   = tick;
             valid_  = true;
             paired_ = !snap;
+        }
+
+        /// When the latest shot is a cut, starts it from where its subject is drawn: the shot was
+        /// taken of a subject at `from`, but the subject is drawn from `to` at the start of the
+        /// tick and only reaches `from` at its end, so the shot blends from itself carried along
+        /// from `from` to `to`. Without this a camera that follows the subject holds still while
+        /// the subject slides into its frame. Nothing changes when the latest shot is blended or
+        /// the subject jumped between the two. Returns whether the shot was moved.
+        auto anchor(const LinearTransform &from, const LinearTransform &to) -> bool {
+            if (!valid_ || paired_ || is_teleport(to, from)) {
+                return false;
+            }
+            prev_.transform = rebase(curr_.transform, from, to);
+            return true;
         }
 
         /// Whether the latest shot is shown without blending.

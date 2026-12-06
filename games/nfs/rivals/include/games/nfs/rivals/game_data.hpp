@@ -82,6 +82,8 @@ namespace games {
             std::optional<std::uintptr_t> cinebot_destructor;
             /// Entry of `CinebotCamera::postFrameUpdate(camera, info)`.
             std::optional<std::uintptr_t> cinebot_post_frame;
+            /// Entry of the Cinebot lookup from a mode handle to its mode entity, or null.
+            std::optional<std::uintptr_t> cinebot_find_mode;
             /// At the end of the client tick, `jmp` to the camera views' post-sim update.
             std::optional<std::uintptr_t> camera_views_post_sim_jump;
             /// In the loose-part hinge update, where the wobble amplitude (xmm10) is known; the
@@ -157,6 +159,7 @@ namespace games {
             {.name="LIGHT_COMPONENT_VTABLE",    .field=&ResolvedAddresses::light_component_vtable_ref,     .offset=0x00,  .bytes="48 8D 05 ? ? ? ? 49 89 45 00 49 8D 95 90 01 00 00 48 89 4A 08"},
             {.name="CINEBOT_VTABLE_REF",        .field=&ResolvedAddresses::cinebot_vtable_ref,             .offset=0x0C,  .bytes="48 8B DA 48 8B F9 E8 ? ? ? ? 90 48 8D 05 ? ? ? ? 48 89 07 33 C0 88 84 24 C8 00 00 00"},
             {.name="CINEBOT_DESTRUCTOR",        .field=&ResolvedAddresses::cinebot_destructor,             .offset=0x00,  .bytes="48 89 4C 24 08 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 8B D9 48 8D 05 ? ? ? ? 48 89 01 E8 ? ? ? ? 48 8B 8B 70 05 00 00"},
+            {.name="CINEBOT_FIND_MODE",         .field=&ResolvedAddresses::cinebot_find_mode,              .offset=0x00,  .bytes="48 83 EC 18 4C 8B 01 8B 41 08 33 D2 45 8B 48 10 4D 8B 50 08 41 F7 F1 49 8B 04 D2"},
             {.name="CINEBOT_POST_FRAME",        .field=&ResolvedAddresses::cinebot_post_frame,             .offset=0x00,  .bytes="48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9 E8 ? ? ? ? 80 7F 10 00 75 ? 48 83 BB 78 05 00 00 00"},
             {.name="CAMERA_VIEWS_POST_SIM_JUMP",.field=&ResolvedAddresses::camera_views_post_sim_jump,     .offset=0x16,  .bytes="F3 0F 10 57 0C F3 0F 10 0F 45 33 C9 48 8B 74 24 48 48 83 C4 30 5F E9"},
             {.name="GINSU_SLEW_RESTART",        .field=&ResolvedAddresses::ginsu_slew_restart,             .offset=0x1B,  .bytes="0F 2E 83 20 02 00 00 F3 0F 59 D9 74 1C 8B 83 24 02 00 00 F3 0F 11 9B 18 02 00 00 F3 0F 11 83 20 02 00 00 89 83 1C 02 00 00"},

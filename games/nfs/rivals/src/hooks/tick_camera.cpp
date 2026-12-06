@@ -16,6 +16,7 @@
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/transform_interp.hpp"
 
@@ -30,7 +31,10 @@ namespace games::nfs::rivals {
 
         // Everything below runs on the main thread: the views' post-sim update at the end of
         // each client tick, and their post-frame update once per frame.
-        PostFrame      g_post_frame = nullptr;
+        PostFrame g_post_frame = nullptr;
+        /// The Cinebot lookup from a mode handle to its mode entity, or null.
+        using FindMode              = std::uintptr_t (*)(std::uintptr_t);
+        FindMode       g_find_mode  = nullptr;
         std::uintptr_t g_return     = 0; ///< A `ret` a skipped evaluation returns through.
         std::uint64_t  g_tick       = 0; ///< Post-sim updates of the views so far.
         bool           g_evaluating = false;
@@ -72,6 +76,27 @@ namespace games::nfs::rivals {
             return reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get();
         }
 
+        // The camera's newest mode state, or 0.
+        auto newest_mode(std::uintptr_t camera) -> std::uintptr_t {
+            const auto list = camera + k_cinebot_modes;
+            const auto tail = mem::read<std::uintptr_t>(list + k_cinebot_modes_tail);
+            return tail == 0 || tail == list
+                       ? 0
+                       : mem::read<std::uintptr_t>(tail + k_cinebot_mode_node_state);
+        }
+
+        // Whether the mode the camera's newest mode state leads to is an insert shot.
+        auto insert_shot(std::uintptr_t camera) -> bool {
+            const auto state = newest_mode(camera);
+            if (g_find_mode == nullptr || state == 0) {
+                return false;
+            }
+            const auto mode = g_find_mode(state + k_cinebot_mode_target_handle);
+            const auto data =
+                mode != 0 ? mem::read<std::uintptr_t>(mode + k_cinebot_mode_entity_data) : 0;
+            return data != 0 && mem::read<std::uint8_t>(data + k_cinebot_mode_insert_shot) != 0;
+        }
+
         /// The newest Cinebot mode state of a camera after a tick's evaluation, for the trace.
         struct Blend {
             std::uintptr_t state {};
@@ -85,6 +110,8 @@ namespace games::nfs::rivals {
             float          delay {-1.0F};
             float          time {-1.0F};
             std::uint32_t  type {};
+            bool           insert {};
+            bool           anchored {};
         };
 
         auto read_blend(std::uintptr_t camera) -> Blend {
@@ -93,6 +120,7 @@ namespace games::nfs::rivals {
             const auto tail = mem::read<std::uintptr_t>(list + k_cinebot_modes_tail);
             b.states        = mem::read<std::uint32_t>(camera + k_cinebot_modes_size);
             b.blending      = mem::read<std::uint8_t>(camera + k_cinebot_blending) != 0;
+            b.insert        = insert_shot(camera);
             if (tail == 0 || tail == list) {
                 return b;
             }
@@ -135,8 +163,12 @@ namespace games::nfs::rivals {
         const auto g_event_epoch = std::chrono::steady_clock::now();
 #pragma clang diagnostic pop
 
-        void record_event(
-            char kind, std::uintptr_t camera, CutHint hint, bool snapped, float factor) {
+        void record_event(char           kind,
+                          std::uintptr_t camera,
+                          CutHint        hint,
+                          bool           snapped,
+                          float          factor,
+                          bool           anchored = false) {
             if (!tracing()) {
                 return;
             }
@@ -155,8 +187,9 @@ namespace games::nfs::rivals {
                 .fwd     = {t.forward.at(0), t.forward.at(1), t.forward.at(2)},
                 .blend   = kind == 'T' ? read_blend(camera) : Blend {},
             };
-            g_event_next  = (g_event_next + 1) % k_camera_events;
-            g_event_count = std::min(g_event_count + 1, k_camera_events);
+            g_events.at(g_event_next).blend.anchored = anchored;
+            g_event_next                             = (g_event_next + 1) % k_camera_events;
+            g_event_count                            = std::min(g_event_count + 1, k_camera_events);
         }
 
         void write_shot(std::uintptr_t camera, const CameraShot &shot) {
@@ -230,7 +263,13 @@ namespace games::nfs::rivals {
                                   mem::read<LinearTransform>(camera + k_camera_transform),
                                   mem::read<float>(camera + k_camera_fov),
                                   hint);
-            record_event('T', camera, hint, state.history.snapped(), 0.0F);
+            bool anchored = false;
+            if (state.history.snapped() && !insert_shot(camera)) {
+                if (const auto step = player_vehicle_step()) {
+                    anchored = state.history.anchor(step->latest, step->before);
+                }
+            }
+            record_event('T', camera, hint, state.history.snapped(), 0.0F, anchored);
             if (state.history.snapped()) {
                 state.shown.reset();
             } else if (state.shown) {
@@ -301,7 +340,7 @@ namespace games::nfs::rivals {
                 const auto &b = e.blend;
                 logger::get()->info("[Trace]   mode state={:#x} target={:#x} states={} status={} "
                                     "progress={:.3f} elapsed={:.3f} jumped={} blending={} "
-                                    "delay={:.3f} time={:.3f} type={}",
+                                    "delay={:.3f} time={:.3f} type={} insert={} anchored={}",
                                     b.state,
                                     b.target,
                                     b.states,
@@ -312,7 +351,9 @@ namespace games::nfs::rivals {
                                     b.blending ? 1 : 0,
                                     b.delay,
                                     b.time,
-                                    b.type);
+                                    b.type,
+                                    b.insert ? 1 : 0,
+                                    b.anchored ? 1 : 0);
             }
         }
         g_event_count = 0;
@@ -340,6 +381,12 @@ namespace hooks {
         }
         nr::g_return     = stub;
         nr::g_post_frame = reinterpret_cast<nr::PostFrame>(post_frame);
+        if (addrs.cinebot_find_mode) {
+            nr::g_find_mode = reinterpret_cast<nr::FindMode>(*addrs.cinebot_find_mode);
+        } else {
+            logger::get()->warn("NFSRivals TickCameraHook: Cinebot mode lookup not found, insert "
+                                "shots anchored to the car on cuts");
+        }
 
         if (!nr::install_one<nr::ForgetCamera>(nr::g_destroy_hook,
                                                addrs.cinebot_destructor.value()) ||

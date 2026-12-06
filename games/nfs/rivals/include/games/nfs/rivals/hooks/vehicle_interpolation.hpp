@@ -15,6 +15,7 @@
 
 #include "games/nfs/rivals/game_data.hpp"
 #include "games/nfs/rivals/hooks/settings_override.hpp"
+#include "games/nfs/rivals/transform_interp.hpp"
 
 namespace games::nfs::rivals {
     /// `ClientRaceVehicleComponent` -> its `ClientRaceVehicleEntity`, through the component
@@ -70,6 +71,17 @@ namespace games::nfs::rivals {
     /// characters such as the driver at the tick's pose, a tick ahead of the drawn car, so this
     /// runs it on those frames too, with no time passing.
     struct VehicleInterpolationHook {};
+
+    /// Where a vehicle was simulated on the latest tick and on the one before it.
+    struct VehicleStep {
+        LinearTransform latest;
+        LinearTransform before;
+    };
+
+    /// The player's car's latest step while vehicles are drawn between ticks, or `std::nullopt`
+    /// when they are not or the player's car is not known yet. Meant for the end of a tick, when
+    /// the car is drawn from `before` towards `latest` until the next one. Main thread only.
+    [[nodiscard]] auto player_vehicle_step() -> std::optional<VehicleStep>;
 } // namespace games::nfs::rivals
 
 namespace hooks {

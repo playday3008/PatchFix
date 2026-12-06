@@ -123,3 +123,56 @@ TEST_CASE("CameraHistory has nothing to show once the camera stops ticking",
     history.on_tick(8, pose(1.0F), 60.0F);
     CHECK_FALSE(history.frame(9, 0.5F).has_value());
 }
+
+TEST_CASE("CameraHistory starts a cut from where its subject is drawn",
+          "[nfs-rivals][tick-camera]") {
+    // The shot was taken with the car at x = 10; the car is drawn from x = 8 at the start of the
+    // tick, so the shot starts 2 m back and reaches its own place as the car does.
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(8, pose(13.0F), 60.0F, CutHint::certain);
+    CHECK(history.anchor(pose(10.0F), pose(8.0F)));
+    CHECK(shot_at(history, 8, 0.0F).transform.trans.at(0) == Approx(11.0F));
+    CHECK(shot_at(history, 8, 0.5F).transform.trans.at(0) == Approx(12.0F));
+    CHECK(shot_at(history, 8, 1.0F).transform.trans.at(0) == Approx(13.0F));
+}
+
+TEST_CASE("CameraHistory turns an anchored cut with its subject", "[nfs-rivals][tick-camera]") {
+    CameraHistory         history;
+    const LinearTransform from = pose(10.0F, 0.3F);
+    const LinearTransform to   = pose(9.0F, 0.1F);
+    history.on_tick(8, pose(12.0F, 0.5F), 60.0F, CutHint::certain);
+    history.anchor(from, to);
+    const LinearTransform expected = games::nfs::rivals::rebase(pose(12.0F, 0.5F), from, to);
+    const LinearTransform start    = shot_at(history, 8, 0.0F).transform;
+    CHECK(start.trans.at(0) == Approx(expected.trans.at(0)).margin(1e-4));
+    CHECK(start.trans.at(2) == Approx(expected.trans.at(2)).margin(1e-4));
+    CHECK(start.forward.at(0) == Approx(expected.forward.at(0)).margin(1e-5));
+    CHECK(start.forward.at(2) == Approx(expected.forward.at(2)).margin(1e-5));
+}
+
+TEST_CASE("CameraHistory continues from an anchored cut into the next tick",
+          "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(8, pose(13.0F), 60.0F, CutHint::certain);
+    history.anchor(pose(10.0F), pose(8.0F));
+    history.on_tick(9, pose(15.0F), 60.0F);
+    CHECK(shot_at(history, 9, 0.0F).transform.trans.at(0) == Approx(13.0F));
+    CHECK(shot_at(history, 9, 0.5F).transform.trans.at(0) == Approx(14.0F));
+}
+
+TEST_CASE("CameraHistory only anchors a cut", "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(8, pose(2.0F), 60.0F);
+    CHECK_FALSE(history.anchor(pose(10.0F), pose(8.0F)));
+    CHECK(shot_at(history, 8, 0.0F).transform.trans.at(0) == Approx(0.0F));
+}
+
+TEST_CASE("CameraHistory does not anchor a cut on a subject that jumped",
+          "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(8, pose(13.0F), 60.0F, CutHint::certain);
+    CHECK_FALSE(history.anchor(pose(40.0F), pose(8.0F)));
+    CHECK(shot_at(history, 8, 0.0F).transform.trans.at(0) == Approx(13.0F));
+}

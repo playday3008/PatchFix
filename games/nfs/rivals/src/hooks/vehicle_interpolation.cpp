@@ -406,7 +406,15 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
-                vehicles().erase(regs.rcx);
+                // The player's car is looked up by entity: forget it, or the camera cuts would
+                // anchor to a car that is gone.
+                const auto found = vehicles().find(regs.rcx);
+                if (found != vehicles().end()) {
+                    if (found->second.entity == g_player_entity) {
+                        g_player_entity = 0;
+                    }
+                    vehicles().erase(found);
+                }
             }
         };
 
@@ -630,6 +638,15 @@ namespace games::nfs::rivals {
             return true;
         }
     } // namespace
+
+    auto player_vehicle_step() -> std::optional<VehicleStep> {
+        const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+        const Vehicle *const v = active() ? find_by_entity(g_player_entity) : nullptr;
+        if (v == nullptr || !v->pose.valid()) {
+            return std::nullopt;
+        }
+        return VehicleStep {.latest = read_root(v->entity), .before = v->pose.sim()};
+    }
 } // namespace games::nfs::rivals
 
 namespace hooks {

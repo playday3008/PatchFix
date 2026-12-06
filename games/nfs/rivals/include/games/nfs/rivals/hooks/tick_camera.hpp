@@ -34,6 +34,12 @@ namespace games::nfs::rivals {
     /// went straight from waiting to done without blending, i.e. a cut.
     inline constexpr std::size_t k_cinebot_mode_target = 0x88;
     inline constexpr std::size_t k_cinebot_mode_jumped = 0x60;
+    /// Cinebot mode state: the handle of the mode its transition leads to, which the mode lookup
+    /// resolves to the mode entity. The entity's data, and its `IsInsertShot` flag, set on modes
+    /// that cut away from the car to a shot of their own.
+    inline constexpr std::size_t k_cinebot_mode_target_handle = 0x80;
+    inline constexpr std::size_t k_cinebot_mode_entity_data   = 0x28;
+    inline constexpr std::size_t k_cinebot_mode_insert_shot   = 0x5E;
     /// Traced only: the size of the mode-state list, and a byte set while the newest started
     /// state is still blending.
     inline constexpr std::size_t k_cinebot_modes_size = 0x470;
@@ -58,8 +64,10 @@ namespace games::nfs::rivals {
     /// each frame shows it between its last two shots, the way vehicles are drawn between their
     /// last two poses. Activation, jumps and view switches are shown without blending; a mode
     /// change the game marks as unblended only counts as a switch when it moves or turns the
-    /// camera off its path, since many leave it where it was. Between a tick and the next frame's
-    /// blend the camera keeps the shot on screen.
+    /// camera off its path, since many leave it where it was. A cut shot was taken of the car where
+    /// the tick left it, ahead of where the car is drawn, so unless the new mode is an insert shot
+    /// of its own the cut starts from the shot carried back with the car. Between a tick and the
+    /// next frame's blend the camera keeps the shot on screen.
     struct TickCameraHook {};
 
     /// Writes the camera events recorded while tracing to the log and starts over. Called with
@@ -84,7 +92,9 @@ namespace hooks {
             &Addrs::cinebot_post_frame,
             &Addrs::camera_views_post_sim_jump,
         });
-        static constexpr auto optional_patterns = std::array<PatternField, 0> {};
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
+            &Addrs::cinebot_find_mode,
+        });
 
         using Config = empty_config;
 
