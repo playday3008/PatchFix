@@ -81,6 +81,9 @@ namespace games {
             /// In the loose-part hinge update, where the wobble amplitude (xmm10) is known; the
             /// update's frame time is in xmm6.
             std::optional<std::uintptr_t> loose_part_wobble_amplitude;
+            /// In the Ginsu player's render, `movss [rbx+220h], xmm0` storing a changed target
+            /// frequency, right after the slew restarted; player in `rbx`, slew length in `xmm3`.
+            std::optional<std::uintptr_t> ginsu_slew_restart;
             /// In the UI movie slot update, `mov rcx, [rdi+8]` reading the slot's player after the
             /// slot's critical section is released; slot in `rdi`.
             std::optional<std::uintptr_t> movie_poll_player;
@@ -133,6 +136,7 @@ namespace games {
             {.name="CINEBOT_DESTRUCTOR",        .field=&ResolvedAddresses::cinebot_destructor,             .offset=0x00,  .bytes="48 89 4C 24 08 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 8B D9 48 8D 05 ? ? ? ? 48 89 01 E8 ? ? ? ? 48 8B 8B 70 05 00 00"},
             {.name="CINEBOT_POST_FRAME",        .field=&ResolvedAddresses::cinebot_post_frame,             .offset=0x00,  .bytes="48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9 E8 ? ? ? ? 80 7F 10 00 75 ? 48 83 BB 78 05 00 00 00"},
             {.name="CAMERA_VIEWS_POST_SIM_JUMP",.field=&ResolvedAddresses::camera_views_post_sim_jump,     .offset=0x16,  .bytes="F3 0F 10 57 0C F3 0F 10 0F 45 33 C9 48 8B 74 24 48 48 83 C4 30 5F E9"},
+            {.name="GINSU_SLEW_RESTART",        .field=&ResolvedAddresses::ginsu_slew_restart,             .offset=0x1B,  .bytes="0F 2E 83 20 02 00 00 F3 0F 59 D9 74 1C 8B 83 24 02 00 00 F3 0F 11 9B 18 02 00 00 F3 0F 11 83 20 02 00 00 89 83 1C 02 00 00"},
             {.name="LOOSE_PART_WOBBLE_AMP",     .field=&ResolvedAddresses::loose_part_wobble_amplitude,    .offset=0x00,  .bytes="48 8B 57 60 44 8B 4A FC 41 83 F9 02 73 ? 45 85"},
             {.name="AREA_ENTRY_LOAD",           .field=&ResolvedAddresses::area_entry_load,                .offset=0x00,  .bytes="49 8B 46 20 F3 0F 10 50 14 F3 41 0F 59 D0"},
             {.name="MOVIE_POLL_PLAYER",         .field=&ResolvedAddresses::movie_poll_player,              .offset=0x00,  .bytes="48 8B 4F 08 48 85 C9 74 40 E8 ? ? ? ? 84 C0 75 37 48 8B 4F 08 E8"},

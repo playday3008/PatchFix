@@ -2,6 +2,7 @@
 
 #include "core/hooks/registry/registry.hpp"
 
+#include "games/nfs/rivals/hooks/engine_sound.hpp"
 #include "games/nfs/rivals/hooks/loose_part_wobble.hpp"
 #include "games/nfs/rivals/hooks/movie_player_lock.hpp"
 #include "games/nfs/rivals/hooks/pause.hpp"
@@ -16,6 +17,7 @@ namespace games::nfs::rivals {
                                       VehicleInterpolationHook,
                                       TickCameraHook,
                                       LoosePartWobbleHook,
+                                      EngineSoundHook,
                                       MoviePlayerLockHook,
                                       PauseHook,
                                       TraceHook>;
