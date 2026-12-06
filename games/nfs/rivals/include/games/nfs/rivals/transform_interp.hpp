@@ -183,6 +183,9 @@ namespace games::nfs::rivals {
         /// The latest simulated pose.
         [[nodiscard]] auto sim() const -> const LinearTransform & { return curr_; }
 
+        /// The pose blending starts from: the previous tick's, or the latest after a jump.
+        [[nodiscard]] auto prev() const -> const LinearTransform & { return prev_; }
+
         /// Whether a pose has been recorded since construction or the last `reset`.
         [[nodiscard]] auto valid() const -> bool { return valid_; }
 

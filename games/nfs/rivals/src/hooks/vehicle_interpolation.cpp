@@ -1,13 +1,18 @@
 #include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
 
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
+#include <array>
 #include <chrono>
 #include <mutex>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include <Windows.h>
 
 #include "core/logger.hpp"
 
@@ -46,6 +51,7 @@ namespace games::nfs::rivals {
             Vector4         velocity_now;        ///< Velocity blended for this frame.
             Vector4         acceleration_now;    ///< Acceleration blended for this frame.
             bool            overwritten {false}; ///< Root holds an interpolated pose.
+            bool            snapped {false};     ///< The latest tick was a jump, not blended.
         };
 
         // Every callback runs on the client's main thread except possibly the destructor hook,
@@ -90,13 +96,108 @@ namespace games::nfs::rivals {
         std::chrono::steady_clock::time_point g_prev_frame {};
         std::chrono::steady_clock::time_point g_last_trace {};
 
+        auto tracing() -> bool {
+            auto &reg = registry();
+            return reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get();
+        }
+
+        // Frame recorder for the player's vehicle (the one the HUD sway follows): the last
+        // k_record_frames frames, written to the log when F10 is pressed while tracing.
+        constexpr std::size_t k_record_frames = 600;
+
+        struct FrameRecord {
+            double               ms {};
+            float                factor {};
+            int                  ticks {};
+            bool                 snapped {};
+            std::array<float, 3> sim {};
+            std::array<float, 3> prev {};
+            std::array<float, 3> shown {};
+            float                camera_drift {-1.0F}; ///< Root moved off `shown` before cameras.
+        };
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+#pragma clang diagnostic ignored "-Wglobal-constructors"
+        std::array<FrameRecord, k_record_frames> g_records {};
+        std::chrono::steady_clock::time_point    g_record_epoch = std::chrono::steady_clock::now();
+#pragma clang diagnostic pop
+        std::size_t    g_record_next   = 0;
+        std::size_t    g_record_count  = 0;
+        std::uintptr_t g_player_entity = 0;
+        bool           g_dump_key_down = false;
+
+        auto xyz(const LinearTransform &t) -> std::array<float, 3> {
+            return {t.trans.at(0), t.trans.at(1), t.trans.at(2)};
+        }
+
+        void record_player(int ticks, float factor) {
+            const Vehicle *v = nullptr;
+            for (const auto &[component, vehicle] : vehicles()) {
+                if (vehicle.entity == g_player_entity) {
+                    v = &vehicle;
+                }
+            }
+            if (v == nullptr) {
+                return;
+            }
+            g_records.at(g_record_next) = FrameRecord {
+                .ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                                g_record_epoch)
+                          .count(),
+                .factor       = factor,
+                .ticks        = ticks,
+                .snapped      = v->snapped,
+                .sim          = xyz(v->pose.sim()),
+                .prev         = xyz(v->pose.prev()),
+                .shown        = xyz(v->shown),
+                .camera_drift = -1.0F,
+            };
+            g_record_next  = (g_record_next + 1) % k_record_frames;
+            g_record_count = std::min(g_record_count + 1, k_record_frames);
+        }
+
+        void dump_records() {
+            logger::get()->info("[Trace] frame dump: last {} frames of vehicle {:#x}",
+                                g_record_count,
+                                g_player_entity);
+            for (std::size_t i = 0; i < g_record_count; ++i) {
+                const auto &r = g_records.at(
+                    (g_record_next + k_record_frames - g_record_count + i) % k_record_frames);
+                logger::get()->info(
+                    "[Trace] f {:.1f} t={} k={:.3f} snap={} sim=({:.2f},{:.2f},{:.2f}) "
+                    "prev=({:.2f},{:.2f},{:.2f}) shown=({:.2f},{:.2f},{:.2f}) drift={:.3f}",
+                    r.ms,
+                    r.ticks,
+                    r.factor,
+                    r.snapped ? 1 : 0,
+                    r.sim.at(0),
+                    r.sim.at(1),
+                    r.sim.at(2),
+                    r.prev.at(0),
+                    r.prev.at(1),
+                    r.prev.at(2),
+                    r.shown.at(0),
+                    r.shown.at(1),
+                    r.shown.at(2),
+                    r.camera_drift);
+            }
+            g_record_count = 0;
+        }
+
+        void poll_dump_key() {
+            const bool down = (static_cast<unsigned>(GetAsyncKeyState(VK_F10)) & 0x8000U) != 0;
+            if (down && !g_dump_key_down) {
+                dump_records();
+            }
+            g_dump_key_down = down;
+        }
+
         void trace_frame(int ticks, float factor) {
             const auto now = std::chrono::steady_clock::now();
             const auto dt  = std::chrono::duration<double, std::milli>(now - g_prev_frame).count();
             const bool odd = ticks >= 2 || (ticks == 0 && factor < g_prev_factor - 0.02F);
-            auto      &reg = registry();
-            if (odd && reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get() &&
-                now - g_last_trace >= std::chrono::milliseconds(100)) {
+            if (odd && tracing() && now - g_last_trace >= std::chrono::milliseconds(100)) {
                 g_last_trace = now;
                 logger::get()->info(
                     "[Trace] interp frame dt={:.2f}ms ticks={} factor={:.3f} prev={:.3f}",
@@ -225,6 +326,7 @@ namespace games::nfs::rivals {
                                            .velocity_now     = {},
                                            .acceleration_now = {},
                                            .overwritten      = false,
+                                           .snapped          = false,
                                        });
                 }
             }
@@ -283,7 +385,9 @@ namespace games::nfs::rivals {
                 trace_frame(ticks, factor);
                 for_each_vehicle([ticked, factor](std::uintptr_t component, Vehicle &v) -> void {
                     if (ticked || !v.pose.valid()) {
-                        v.pose.on_tick(read_root(v.entity));
+                        const LinearTransform root = read_root(v.entity);
+                        v.snapped = v.pose.valid() && is_teleport(v.pose.sim(), root);
+                        v.pose.on_tick(root);
                         v.cache_pose.on_tick(read_cache(component));
                         record_motion(v);
                     }
@@ -298,6 +402,10 @@ namespace games::nfs::rivals {
                     write_cache(component, transform);
                     v.overwritten = true;
                 });
+                if (tracing()) {
+                    record_player(ticks, factor);
+                    poll_dump_key();
+                }
             }
         };
 
@@ -318,7 +426,8 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
-                const Vehicle                               *v = find_by_entity(regs.rdi);
+                g_player_entity        = regs.rdi;
+                const Vehicle *const v = find_by_entity(regs.rdi);
                 if (v != nullptr && v->overwritten && v->velocity.valid()) {
                     regs.rax = reinterpret_cast<std::uintptr_t>(&v->velocity_now);
                 }
@@ -364,7 +473,15 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
                 const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
-                for_each_vehicle([](std::uintptr_t component, Vehicle & /*v*/) -> void {
+                for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
+                    if (v.entity == g_player_entity && v.overwritten && g_record_count > 0) {
+                        const auto now = xyz(read_root(v.entity));
+                        const auto was = xyz(v.shown);
+                        g_records.at((g_record_next + k_record_frames - 1) % k_record_frames)
+                            .camera_drift = std::hypot(now.at(0) - was.at(0),
+                                                       now.at(1) - was.at(1),
+                                                       now.at(2) - was.at(2));
+                    }
                     reassert_root(component);
                 });
             }
