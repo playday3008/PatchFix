@@ -58,9 +58,6 @@ namespace games {
             /// factor, after the frame's ticks and before the frame-interpolation pass, the
             /// PostFrame update pass and the camera update.
             std::optional<std::uintptr_t> client_frame_factor;
-            /// In the client update, the `call` of the frame-interpolation update the client makes
-            /// on frames without a tick, after `cmp [r14+0Ch], 0` checks the frame's tick count.
-            std::optional<std::uintptr_t> client_frame_interpolation_call;
             /// In `ClientRaceVehicleComponent::onFrameInterpolationUpdate`, the
             /// `test byte [rbx+28h], 10h` right after the call that resets the entity root to the
             /// raw physics pose, with the component in `rbx`.
@@ -173,7 +170,6 @@ namespace games {
             {.name="HUD_SWAY_VELOCITY",         .field=&ResolvedAddresses::hud_sway_velocity,              .offset=0x00,  .bytes="44 0F 28 4C 24 20 44 0F 28 05 ? ? ? ? 48 8B 4B 40"},
             {.name="HUD_SWAY_ACCELERATION",     .field=&ResolvedAddresses::hud_sway_acceleration,          .offset=0x07,  .bytes="0F 28 9F 50 23 00 00 48 8B 4B 48 41 0F 28 D0 41 0F 28 C9"},
             {.name="CLIENT_FRAME_FACTOR",       .field=&ResolvedAddresses::client_frame_factor,            .offset=0x0F,  .bytes="F3 41 0F 10 46 10 E8 ? ? ? ? 48 8B 4B 78 F3 0F 10 7D CF 48 85 C9 0F 84"},
-            {.name="CLIENT_FRAME_INTERP_CALL",  .field=&ResolvedAddresses::client_frame_interpolation_call, .offset=0x38,  .bytes="41 83 7E 0C 00 75 ? F3 41 0F 10 46 08 0F 2F C6 76 ? 80 7D 98 00 74 ? F3 0F 11 45 ? F3 0F 11 7D ? F3 0F 10 45 ? F3 0F 11 45 ? 49 8D 46 20 48 89 45 ? 48 8D 55 ? E8"},
             {.name="FX_GROUP_UPDATE",           .field=&ResolvedAddresses::fx_group_update,                .offset=0x00,  .bytes="40 55 41 54 41 55 41 56 41 57 48 8D AC 24 00 E7 FF FF B8 00 1A 00 00 E8 ? ? ? ? 48 2B E0 48 C7 45 88 FE FF FF FF"},
             {.name="LIGHT_COMPONENT_VTABLE",    .field=&ResolvedAddresses::light_component_vtable_ref,     .offset=0x00,  .bytes="48 8D 05 ? ? ? ? 49 89 45 00 49 8D 95 90 01 00 00 48 89 4A 08"},
             {.name="CINEBOT_VTABLE_REF",        .field=&ResolvedAddresses::cinebot_vtable_ref,             .offset=0x0C,  .bytes="48 8B DA 48 8B F9 E8 ? ? ? ? 90 48 8D 05 ? ? ? ? 48 89 07 33 C0 88 84 24 C8 00 00 00"},
