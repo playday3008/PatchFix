@@ -1,5 +1,6 @@
 #include "games/nfs/rivals/hooks/trace.hpp"
 
+#include <cstddef>
 #include <cstdint>
 
 #include <atomic>
@@ -20,6 +21,7 @@
 #include "core/mem/hook.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/hooks/movie_player_lock.hpp"
 #include "games/nfs/rivals/registry.hpp"
 
 namespace games::nfs::rivals {
@@ -37,6 +39,7 @@ namespace games::nfs::rivals {
         mem::MidHook g_dispatch_hook;
         mem::MidHook g_shown_hook;
         mem::MidHook g_tab_hook;
+        mem::MidHook g_area_hook;
         std::mutex   g_types_mutex;
         std::jthread g_watchdog;
 #pragma clang diagnostic pop
@@ -215,6 +218,67 @@ namespace games::nfs::rivals {
             }
         };
 
+        /// Bytes of a stale area entry logged, covering its bounding box (+0xE8) and tree node
+        /// (+0x100).
+        constexpr std::size_t k_area_entry_dump = 0x120;
+        /// Area entry: the object holding the area's data, read at +0x14 by the rebuild.
+        constexpr std::size_t k_area_entry_object = 0x20;
+        /// Area tree: number of entry slots.
+        constexpr std::size_t k_area_tree_count = 0x24;
+
+        constexpr auto hex_digit(unsigned value) -> char {
+            return static_cast<char>(value < 10 ? '0' + value : 'a' + (value - 10));
+        }
+
+        auto hex_bytes(std::uintptr_t addr, std::size_t size) -> std::string {
+            std::string out;
+            out.reserve(size * 3);
+            for (std::size_t i = 0; i < size; ++i) {
+                const auto byte = mem::read<std::uint8_t>(addr + i);
+                if (i != 0) {
+                    out.push_back(i % 16 == 0 ? '|' : ' ');
+                }
+                out.push_back(hex_digit(byte >> 4U));
+                out.push_back(hex_digit(byte & 0xFU));
+            }
+            return out;
+        }
+
+        // NavPower area tree rebuild, before reading the object of the area entry in r14. Logs the
+        // entry, once per entry, when that object is no longer committed: the game is about to
+        // fault on it.
+        struct AreaEntryLoad {
+            [[maybe_unused]] static constexpr std::string_view name = "Trace";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                static std::atomic<std::uintptr_t> last_entry {0};
+                const std::uintptr_t               entry = regs.r14;
+                const auto object = mem::read<std::uintptr_t>(entry + k_area_entry_object);
+                if (!tracing() || readable(object, 0x18) ||
+                    last_entry.exchange(entry, std::memory_order_relaxed) == entry) {
+                    return;
+                }
+                const auto image  = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+                const auto vtable = mem::read<std::uintptr_t>(entry);
+                logger::get()->warn(
+                    "[Trace] stale area entry {:#x} (slot {} of {} in tree {:#x}, tid={}): object "
+                    "{:#x} not committed, vtable {:#x} (exe+{:#x})",
+                    entry,
+                    static_cast<std::uint32_t>(regs.rbx),
+                    mem::read<std::int32_t>(regs.rdi + k_area_tree_count),
+                    regs.rdi,
+                    GetCurrentThreadId(),
+                    object,
+                    vtable,
+                    vtable - image);
+                if (readable(entry, k_area_entry_dump)) {
+                    logger::get()->warn("[Trace] stale area entry bytes: {}",
+                                        hex_bytes(entry, k_area_entry_dump));
+                }
+                logger::get()->flush();
+            }
+        };
+
         // Writes one minidump of every thread when the main update, counted by the pause hook,
         // stops advancing for k_stall_limit while tracing, and logs when it moves again.
         void watch_main_update(const std::stop_token &stop) {
@@ -246,11 +310,25 @@ namespace games::nfs::rivals {
                                     "minidump of all threads",
                                     k_stall_limit.count(),
                                     frames);
+                log_movie_poll_state();
                 logger::get()->flush();
                 diagnostics::minidump::write(nullptr);
             }
         }
     } // namespace
+
+    auto readable(std::uintptr_t addr, std::size_t size) -> bool {
+        MEMORY_BASIC_INFORMATION info {};
+        if (VirtualQuery(reinterpret_cast<const void *>(addr), &info, sizeof(info)) == 0) {
+            return false;
+        }
+        constexpr DWORD k_readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+                                     PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                                     PAGE_EXECUTE_WRITECOPY;
+        const auto      end = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
+        return info.State == MEM_COMMIT && (info.Protect & k_readable) != 0 &&
+               (info.Protect & PAGE_GUARD) == 0 && addr + size <= end;
+    }
 } // namespace games::nfs::rivals
 
 namespace hooks {
@@ -273,7 +351,15 @@ namespace hooks {
         }
         nr::g_shown_hook = std::move(*shown);
         nr::g_tab_hook   = std::move(*tab);
-        nr::g_watchdog   = std::jthread(nr::watch_main_update);
+        if (addrs.area_entry_load) {
+            auto area = mem::hook::make<nr::AreaEntryLoad>(*addrs.area_entry_load);
+            if (area) {
+                nr::g_area_hook = std::move(*area);
+            } else {
+                logger::get()->warn("NFSRivals TraceHook: area entry probe: {}", area.error());
+            }
+        }
+        nr::g_watchdog = std::jthread(nr::watch_main_update);
         logger::get()->info("NFSRivals TraceHook: installed ({})",
                             nr::registry().config<nr::TraceHook>().trace.get() ? "tracing"
                                                                                : "idle");

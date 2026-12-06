@@ -21,9 +21,14 @@ namespace games::nfs::rivals {
     /// other message type the first time it is dispatched, the main object's local server about
     /// once a second, the in-game menu root's state when it changes, every UI widget shown or
     /// hidden and every menu tab selected, to find how the pause menu announces itself; also
-    /// writes a minidump of every thread when the main update stalls. Off by default; research
-    /// only.
+    /// logs the UI movie poll's lock state and writes a minidump of every thread when the main
+    /// update stalls, and logs a NavPower area entry whose object is no longer committed just
+    /// before the game reads it. Off by default; research only.
     struct TraceHook {};
+
+    /// Whether `size` bytes at `addr` lie in one committed, readable region. For research logging
+    /// that may read freed memory.
+    [[nodiscard]] auto readable(std::uintptr_t addr, std::size_t size) -> bool;
 } // namespace games::nfs::rivals
 
 namespace hooks {
@@ -43,7 +48,9 @@ namespace hooks {
             &Addrs::widget_set_shown,
             &Addrs::menu_select_tab,
         });
-        static constexpr auto optional_patterns = std::array<PatternField, 0> {};
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
+            &Addrs::area_entry_load,
+        });
 
         struct Config : config_base<Config> {
             ini_field<bool> trace {"Debug", "Trace", false};

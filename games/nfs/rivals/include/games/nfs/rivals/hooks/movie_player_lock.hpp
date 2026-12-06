@@ -16,10 +16,17 @@
 namespace games::nfs::rivals {
     /// UI movie slot: the movie player playing in it, or 0.
     inline constexpr std::size_t k_movie_slot_player = 0x08;
+    /// Movie player: its critical section, taken by every player method.
+    inline constexpr std::size_t k_movie_player_cs = 0x10;
     /// `DxThreadOwnershipCs` vtable slots: `lock()` and `unlock()` of its recursive critical
     /// section.
     inline constexpr std::size_t k_dx_lock_slot   = 0x30;
     inline constexpr std::size_t k_dx_unlock_slot = 0x38;
+    /// `DxThreadOwnershipCs`: the engine thread object holding it, its recursion depth and its
+    /// critical section.
+    inline constexpr std::size_t k_dx_owner = 0x80;
+    inline constexpr std::size_t k_dx_depth = 0x88;
+    inline constexpr std::size_t k_dx_cs    = 0x90;
 
     /// Fixes the title screen hanging when a video ends. Each frame the main thread's UI update
     /// polls the movie player of every UI movie slot, taking the player's critical section. A
@@ -31,6 +38,11 @@ namespace games::nfs::rivals {
     /// stop holds the renderer's device lock (`DxThreadOwnershipCs`), so the poll now holds it too
     /// while a player exists, and so sees either a live player throughout or none.
     struct MoviePlayerLockHook {};
+
+    /// Logs the movie player the main thread's UI movie poll is using, if any, with the state of
+    /// its critical section and of the device lock's. Called by the trace watchdog when the main
+    /// update stalls.
+    void log_movie_poll_state();
 } // namespace games::nfs::rivals
 
 namespace hooks {
@@ -51,6 +63,7 @@ namespace hooks {
         });
         static constexpr auto optional_patterns = std::to_array<PatternField>({
             &Addrs::movie_stop,
+            &Addrs::movie_player_free,
         });
 
         using Config = empty_config;
