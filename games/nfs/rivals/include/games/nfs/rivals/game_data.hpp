@@ -78,6 +78,9 @@ namespace games {
             std::optional<std::uintptr_t> cinebot_post_frame;
             /// At the end of the client tick, `jmp` to the camera views' post-sim update.
             std::optional<std::uintptr_t> camera_views_post_sim_jump;
+            /// In the loose-part hinge update, where the wobble amplitude (xmm10) is known; the
+            /// update's frame time is in xmm6.
+            std::optional<std::uintptr_t> loose_part_wobble_amplitude;
             /// `Entity::setTransform(entity, transform, notifyPhysics)`.
             std::optional<std::uintptr_t> entity_set_transform;
             /// `ProxyPropertyWriter<LinearTransform>::operator=(writer, value)`.
@@ -114,6 +117,7 @@ namespace games {
             {.name="CINEBOT_DESTRUCTOR",        .field=&ResolvedAddresses::cinebot_destructor,             .offset=0x00,  .bytes="48 89 4C 24 08 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 8B D9 48 8D 05 ? ? ? ? 48 89 01 E8 ? ? ? ? 48 8B 8B 70 05 00 00"},
             {.name="CINEBOT_POST_FRAME",        .field=&ResolvedAddresses::cinebot_post_frame,             .offset=0x00,  .bytes="48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9 E8 ? ? ? ? 80 7F 10 00 75 ? 48 83 BB 78 05 00 00 00"},
             {.name="CAMERA_VIEWS_POST_SIM_JUMP",.field=&ResolvedAddresses::camera_views_post_sim_jump,     .offset=0x16,  .bytes="F3 0F 10 57 0C F3 0F 10 0F 45 33 C9 48 8B 74 24 48 48 83 C4 30 5F E9"},
+            {.name="LOOSE_PART_WOBBLE_AMP",     .field=&ResolvedAddresses::loose_part_wobble_amplitude,    .offset=0x00,  .bytes="48 8B 57 60 44 8B 4A FC 41 83 F9 02 73 ? 45 85"},
             {.name="RVC_AFTER_ROOT_RESET",      .field=&ResolvedAddresses::rvc_after_root_reset,           .offset=0x1E,  .bytes="40 53 48 83 EC 20 48 8B D9 48 8B 89 80 06 00 00 48 8B 01 FF 50 38 48 8B CB E8 ? ? ? ? F6 43 28 10"},
             {.name="TRANSFORM_PROPERTY_ASSIGN", .field=&ResolvedAddresses::transform_property_assign,      .offset=0x00,  .bytes="48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 0F 28 02 48 8B F1 48 8B FA 0F 29 41"},
             {.name="MESSAGE_DISPATCH",          .field=&ResolvedAddresses::message_dispatch,               .offset=-0x06, .bytes="48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 68 48 89 6C 24 70 48 89 74 24 78 4C 8B F2 48"},
