@@ -2,6 +2,9 @@
 
 #include <cstdint>
 
+#include <algorithm>
+#include <array>
+#include <chrono>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
@@ -62,6 +65,52 @@ namespace games::nfs::rivals {
             auto &reg = registry();
             return reg.enabled<TickCameraHook>() && reg.enabled<SettingsOverrideHook>() &&
                    reg.config<SettingsOverrideHook>().unlock.get();
+        }
+
+        auto tracing() -> bool {
+            auto &reg = registry();
+            return reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get();
+        }
+
+        /// What happened to a camera: evaluated on a tick (`T`), shown between ticks on a frame
+        /// (`F`), or left to evaluate itself on a frame for want of a shot from this tick (`R`).
+        struct CameraEvent {
+            double               ms {};
+            std::uintptr_t       camera {};
+            std::uint64_t        tick {};
+            char                 kind {};
+            bool                 cut {};
+            float                factor {};
+            std::array<float, 3> pos {};
+        };
+
+        constexpr std::size_t                    k_camera_events = 2000;
+        std::array<CameraEvent, k_camera_events> g_events {};
+        std::size_t                              g_event_next  = 0;
+        std::size_t                              g_event_count = 0;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wglobal-constructors"
+        const auto g_event_epoch = std::chrono::steady_clock::now();
+#pragma clang diagnostic pop
+
+        void record_event(char kind, std::uintptr_t camera, bool cut, float factor) {
+            if (!tracing()) {
+                return;
+            }
+            const auto t              = mem::read<LinearTransform>(camera + k_camera_transform);
+            g_events.at(g_event_next) = CameraEvent {
+                .ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
+                                                                g_event_epoch)
+                          .count(),
+                .camera = camera,
+                .tick   = g_tick,
+                .kind   = kind,
+                .cut    = cut,
+                .factor = factor,
+                .pos    = {t.trans.at(0), t.trans.at(1), t.trans.at(2)},
+            };
+            g_event_next  = (g_event_next + 1) % k_camera_events;
+            g_event_count = std::min(g_event_count + 1, k_camera_events);
         }
 
         void write_shot(std::uintptr_t camera, const CameraShot &shot) {
@@ -126,6 +175,7 @@ namespace games::nfs::rivals {
             }
             auto      &state = cameras()[camera];
             const bool cut   = evaluated_cut(camera, state);
+            record_event('T', camera, cut, 0.0F);
             state.history.on_tick(g_tick,
                                   mem::read<LinearTransform>(camera + k_camera_transform),
                                   mem::read<float>(camera + k_camera_fov),
@@ -151,13 +201,15 @@ namespace games::nfs::rivals {
                 if (it == cameras().end()) {
                     return;
                 }
-                auto &state = it->second;
-                state.shown =
-                    state.history.frame(g_tick, mem::read<float>(regs.rdx + k_camera_info_factor));
+                auto      &state  = it->second;
+                const auto factor = mem::read<float>(regs.rdx + k_camera_info_factor);
+                state.shown       = state.history.frame(g_tick, factor);
                 if (!state.shown) {
+                    record_event('R', regs.rcx, false, factor);
                     return;
                 }
                 write_shot(regs.rcx, *state.shown);
+                record_event('F', regs.rcx, false, factor);
                 regs.rip = g_return;
             }
         };
@@ -173,6 +225,26 @@ namespace games::nfs::rivals {
             return true;
         }
     } // namespace
+
+    void dump_camera_events() {
+        logger::get()->info("[Trace] camera dump: last {} events", g_event_count);
+        for (std::size_t i = 0; i < g_event_count; ++i) {
+            const auto &e =
+                g_events.at((g_event_next + k_camera_events - g_event_count + i) % k_camera_events);
+            logger::get()->info("[Trace] c {:.1f} {} cam={:#x} tick={} cut={} k={:.3f} "
+                                "pos=({:.2f},{:.2f},{:.2f})",
+                                e.ms,
+                                e.kind,
+                                e.camera,
+                                e.tick,
+                                e.cut ? 1 : 0,
+                                e.factor,
+                                e.pos.at(0),
+                                e.pos.at(1),
+                                e.pos.at(2));
+        }
+        g_event_count = 0;
+    }
 } // namespace games::nfs::rivals
 
 namespace hooks {

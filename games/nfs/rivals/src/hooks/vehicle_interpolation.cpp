@@ -21,6 +21,7 @@
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/hooks/tick_camera.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/transform_interp.hpp"
 
@@ -191,6 +192,7 @@ namespace games::nfs::rivals {
                     r.camera_drift);
             }
             g_record_count = 0;
+            dump_camera_events();
         }
 
         void poll_dump_key() {

@@ -45,6 +45,10 @@ namespace games::nfs::rivals {
     /// last two poses. Cuts (activation, view switches) and jumps are shown without blending, and
     /// between a tick and the next frame's blend the camera keeps the shot on screen.
     struct TickCameraHook {};
+
+    /// Writes the camera events recorded while tracing to the log and starts over. Called with
+    /// the F10 frame dump.
+    void dump_camera_events();
 } // namespace games::nfs::rivals
 
 namespace hooks {
