@@ -9,6 +9,7 @@
 using Catch::Approx;
 using games::nfs::rivals::CameraHistory;
 using games::nfs::rivals::CameraShot;
+using games::nfs::rivals::CutHint;
 using games::nfs::rivals::LinearTransform;
 
 namespace {
@@ -75,10 +76,44 @@ TEST_CASE("CameraHistory snaps across a cut", "[nfs-rivals][tick-camera]") {
 TEST_CASE("CameraHistory snaps when told the shot is a cut", "[nfs-rivals][tick-camera]") {
     CameraHistory history;
     history.on_tick(7, pose(0.0F), 60.0F);
-    history.on_tick(8, pose(2.0F), 70.0F, true);
-    const CameraShot shot = shot_at(history, 8, 0.25F);
+    history.on_tick(8, pose(1.0F), 60.0F);
+    history.on_tick(9, pose(2.0F), 70.0F, CutHint::certain);
+    const CameraShot shot = shot_at(history, 9, 0.25F);
     CHECK(shot.transform.trans.at(0) == Approx(2.0F));
     CHECK(shot.fov == Approx(70.0F));
+}
+
+TEST_CASE("CameraHistory blends a possible cut that continues the camera's path",
+          "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(8, pose(1.0F), 60.0F);
+    history.on_tick(9, pose(2.03F), 60.0F, CutHint::possible);
+    CHECK(shot_at(history, 9, 0.25F).transform.trans.at(0) == Approx(1.2575F));
+}
+
+TEST_CASE("CameraHistory snaps a possible cut that moves the camera off its path",
+          "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(8, pose(1.0F), 60.0F);
+    history.on_tick(9, pose(3.5F), 60.0F, CutHint::possible);
+    CHECK(shot_at(history, 9, 0.25F).transform.trans.at(0) == Approx(3.5F));
+}
+
+TEST_CASE("CameraHistory snaps a possible cut that turns the camera", "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(8, pose(1.0F), 60.0F);
+    history.on_tick(9, pose(2.0F, 0.35F), 60.0F, CutHint::possible);
+    CHECK(shot_at(history, 9, 0.25F).transform.forward.at(0) == Approx(std::sin(0.35F)));
+}
+
+TEST_CASE("CameraHistory snaps a possible cut it cannot judge", "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(8, pose(1.0F), 60.0F, CutHint::possible);
+    CHECK(shot_at(history, 8, 0.25F).transform.trans.at(0) == Approx(1.0F));
 }
 
 TEST_CASE("CameraHistory has nothing to show once the camera stops ticking",

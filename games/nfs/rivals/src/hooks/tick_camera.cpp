@@ -79,7 +79,8 @@ namespace games::nfs::rivals {
             std::uintptr_t       camera {};
             std::uint64_t        tick {};
             char                 kind {};
-            bool                 cut {};
+            CutHint              hint {};
+            bool                 snapped {};
             float                factor {};
             std::array<float, 3> pos {};
         };
@@ -93,7 +94,8 @@ namespace games::nfs::rivals {
         const auto g_event_epoch = std::chrono::steady_clock::now();
 #pragma clang diagnostic pop
 
-        void record_event(char kind, std::uintptr_t camera, bool cut, float factor) {
+        void record_event(
+            char kind, std::uintptr_t camera, CutHint hint, bool snapped, float factor) {
             if (!tracing()) {
                 return;
             }
@@ -102,12 +104,13 @@ namespace games::nfs::rivals {
                 .ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
                                                                 g_event_epoch)
                           .count(),
-                .camera = camera,
-                .tick   = g_tick,
-                .kind   = kind,
-                .cut    = cut,
-                .factor = factor,
-                .pos    = {t.trans.at(0), t.trans.at(1), t.trans.at(2)},
+                .camera  = camera,
+                .tick    = g_tick,
+                .kind    = kind,
+                .hint    = hint,
+                .snapped = snapped,
+                .factor  = factor,
+                .pos     = {t.trans.at(0), t.trans.at(1), t.trans.at(2)},
             };
             g_event_next  = (g_event_next + 1) % k_camera_events;
             g_event_count = std::min(g_event_count + 1, k_camera_events);
@@ -118,28 +121,33 @@ namespace games::nfs::rivals {
             mem::span_at<float>(camera + k_camera_fov, 1).front()                 = shot.fov;
         }
 
-        // Whether the shot the camera just evaluated is a cut: the camera was just activated, or
-        // the newest of its mode states finished its transition without blending (a view switch,
-        // which changes the mode of the same camera). Updates what `state` remembers.
-        auto evaluated_cut(std::uintptr_t camera, CameraState &state) -> bool {
+        // What the game says about the shot the camera just evaluated: a certain cut when the
+        // camera was just activated, a possible cut when the newest of its mode states finished its
+        // transition without blending (a view switch, which changes the mode of the same camera,
+        // but also mode changes that leave the camera where it was). Updates what `state`
+        // remembers.
+        auto evaluated_cut(std::uintptr_t camera, CameraState &state) -> CutHint {
             const bool is_active = mem::read<std::uint8_t>(camera + k_cinebot_active) != 0;
-            bool       cut       = is_active && !state.was_active;
+            const bool activated = is_active && !state.was_active;
             state.was_active     = is_active;
+            const CutHint base   = activated ? CutHint::certain : CutHint::none;
 
             const auto list = camera + k_cinebot_modes;
             const auto tail = mem::read<std::uintptr_t>(list + k_cinebot_modes_tail);
             if (tail == 0 || tail == list) {
-                return cut;
+                return base;
             }
             const auto mode   = mem::read<std::uintptr_t>(tail + k_cinebot_mode_node_state);
             const auto target = mem::read<std::uintptr_t>(mode + k_cinebot_mode_target);
             const bool jumped = mem::read<std::uint8_t>(mode + k_cinebot_mode_jumped) != 0;
             const bool seen   = mode == state.mode && target == state.mode_target && state.mode_cut;
-            cut               = cut || (jumped && !seen);
             state.mode        = mode;
             state.mode_target = target;
             state.mode_cut    = jumped;
-            return cut;
+            if (base == CutHint::none && jumped && !seen) {
+                return CutHint::possible;
+            }
+            return base;
         }
 
         // Camera views' post-sim update entry, once at the end of every client tick.
@@ -173,14 +181,14 @@ namespace games::nfs::rivals {
             if (cameras().size() > k_max_tracked_cameras) {
                 cameras().clear();
             }
-            auto      &state = cameras()[camera];
-            const bool cut   = evaluated_cut(camera, state);
-            record_event('T', camera, cut, 0.0F);
+            auto         &state = cameras()[camera];
+            const CutHint hint  = evaluated_cut(camera, state);
             state.history.on_tick(g_tick,
                                   mem::read<LinearTransform>(camera + k_camera_transform),
                                   mem::read<float>(camera + k_camera_fov),
-                                  cut);
-            if (cut) {
+                                  hint);
+            record_event('T', camera, hint, state.history.snapped(), 0.0F);
+            if (state.history.snapped()) {
                 state.shown.reset();
             } else if (state.shown) {
                 write_shot(camera, *state.shown);
@@ -205,11 +213,11 @@ namespace games::nfs::rivals {
                 const auto factor = mem::read<float>(regs.rdx + k_camera_info_factor);
                 state.shown       = state.history.frame(g_tick, factor);
                 if (!state.shown) {
-                    record_event('R', regs.rcx, false, factor);
+                    record_event('R', regs.rcx, CutHint::none, false, factor);
                     return;
                 }
                 write_shot(regs.rcx, *state.shown);
-                record_event('F', regs.rcx, false, factor);
+                record_event('F', regs.rcx, CutHint::none, false, factor);
                 regs.rip = g_return;
             }
         };
@@ -231,13 +239,14 @@ namespace games::nfs::rivals {
         for (std::size_t i = 0; i < g_event_count; ++i) {
             const auto &e =
                 g_events.at((g_event_next + k_camera_events - g_event_count + i) % k_camera_events);
-            logger::get()->info("[Trace] c {:.1f} {} cam={:#x} tick={} cut={} k={:.3f} "
+            logger::get()->info("[Trace] c {:.1f} {} cam={:#x} tick={} hint={} snap={} k={:.3f} "
                                 "pos=({:.2f},{:.2f},{:.2f})",
                                 e.ms,
                                 e.kind,
                                 e.camera,
                                 e.tick,
-                                e.cut ? 1 : 0,
+                                std::to_underlying(e.hint),
+                                e.snapped ? 1 : 0,
                                 e.factor,
                                 e.pos.at(0),
                                 e.pos.at(1),

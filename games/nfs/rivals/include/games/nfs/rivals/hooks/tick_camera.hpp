@@ -42,8 +42,10 @@ namespace games::nfs::rivals {
     /// several times faster and its push-back and field of view wobbled at 30 Hz. This evaluates
     /// each Cinebot camera once per sim tick instead, from the camera's own post-sim update, and
     /// each frame shows it between its last two shots, the way vehicles are drawn between their
-    /// last two poses. Cuts (activation, view switches) and jumps are shown without blending, and
-    /// between a tick and the next frame's blend the camera keeps the shot on screen.
+    /// last two poses. Activation, jumps and view switches are shown without blending; a mode
+    /// change the game marks as unblended only counts as a switch when it moves or turns the
+    /// camera off its path, since many leave it where it was. Between a tick and the next frame's
+    /// blend the camera keeps the shot on screen.
     struct TickCameraHook {};
 
     /// Writes the camera events recorded while tracing to the log and starts over. Called with

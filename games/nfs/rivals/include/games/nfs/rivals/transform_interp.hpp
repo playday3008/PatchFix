@@ -248,6 +248,38 @@ namespace games::nfs::rivals {
         float           fov {};
     };
 
+    /// What the game says about a camera's new shot: nothing, that its mode changed without
+    /// blending, which may or may not move the camera (`possible`), or that the camera was just
+    /// activated (`certain`).
+    enum class CutHint : std::uint8_t {
+        none,
+        possible,
+        certain,
+    };
+
+    /// Distance from where the camera's last two shots say it should be beyond which a possible
+    /// cut is taken as one. Following a car, the camera ends within a few centimetres of that
+    /// line; switching views moves it by a metre or more.
+    inline constexpr float k_cut_path_distance = 0.5F;
+    /// `|dot|` of two shots' rotations below which a possible cut is taken as one, cos(5
+    /// degrees): a turn of more than 10 degrees in one tick.
+    inline constexpr float k_cut_min_dot = 0.9961947F;
+
+    /// Whether `next` leaves the path of a camera that showed `prev` and then `curr` on the two
+    /// ticks before it: it is far from where moving on as before would take it, or turned
+    /// sharply.
+    [[nodiscard]] inline auto leaves_path(const LinearTransform &prev,
+                                          const LinearTransform &curr,
+                                          const LinearTransform &next) -> bool {
+        const float dx = next.trans.at(0) - ((2.0F * curr.trans.at(0)) - prev.trans.at(0));
+        const float dy = next.trans.at(1) - ((2.0F * curr.trans.at(1)) - prev.trans.at(1));
+        const float dz = next.trans.at(2) - ((2.0F * curr.trans.at(2)) - prev.trans.at(2));
+        if ((dx * dx) + (dy * dy) + (dz * dz) > k_cut_path_distance * k_cut_path_distance) {
+            return true;
+        }
+        return std::abs(dot(quat_from_rows(curr), quat_from_rows(next))) < k_cut_min_dot;
+    }
+
     /// The shots one camera produced on its last two ticks, from which the shot for any point
     /// between ticks is drawn. Ticks are numbered by the caller; a camera is only blended while it
     /// ticks every tick. Not thread-safe.
@@ -256,23 +288,32 @@ namespace games::nfs::rivals {
         CameraShot    curr_;
         std::uint64_t tick_ {};
         bool          valid_ {false};
+        bool          paired_ {false}; ///< `prev_` and `curr_` are blended shots of two ticks.
 
       public:
         /// Records the shot the camera produced on tick `tick`. The first shot, one that follows a
-        /// missed tick, one the camera `cut` to, and one far from the last also become the
+        /// missed tick, one far from the last, a certain cut and a possible cut that leaves the
+        /// camera's path, or that comes before there is a path to judge it by, also become the
         /// previous shot, so they are shown without blending.
         void on_tick(std::uint64_t          tick,
                      const LinearTransform &transform,
                      float                  fov,
-                     bool                   cut = false) {
+                     CutHint                cut = CutHint::none) {
             const CameraShot shot {.transform = transform, .fov = fov};
-            const bool       follows = !cut && valid_ && tick == tick_ + 1 &&
-                                       !is_teleport(curr_.transform, transform);
-            prev_                    = follows ? curr_ : shot;
-            curr_                    = shot;
-            tick_                    = tick;
-            valid_                   = true;
+            bool             snap = !valid_ || tick != tick_ + 1 || cut == CutHint::certain ||
+                                    is_teleport(curr_.transform, transform);
+            if (!snap && cut == CutHint::possible) {
+                snap = !paired_ || leaves_path(prev_.transform, curr_.transform, transform);
+            }
+            prev_   = snap ? shot : curr_;
+            curr_   = shot;
+            tick_   = tick;
+            valid_  = true;
+            paired_ = !snap;
         }
+
+        /// Whether the latest shot is shown without blending.
+        [[nodiscard]] auto snapped() const -> bool { return !paired_; }
 
         /// Shot `t` of the way from the previous tick to the latest one, or `std::nullopt` unless
         /// the camera ticked on tick `tick`, the latest one.
