@@ -23,6 +23,17 @@ namespace games::nfs::rivals {
     /// Main object: local server (pointer), null when the game is a client of another host.
     inline constexpr std::size_t k_main_server = 0x50;
 
+    /// `ClientUIMenuRootWidgetEntity`, the in-game tabbed menu (map, settings) shown both as the
+    /// free-roam pause menu and in hideouts: its entity data, shown flag, tab index and current
+    /// submenu. The game keeps the live one in a global, set while the menu exists.
+    inline constexpr std::size_t k_menu_root_data    = 0x28;
+    inline constexpr std::size_t k_widget_shown      = 0x128;
+    inline constexpr std::size_t k_menu_root_tab     = 0x1C0;
+    inline constexpr std::size_t k_menu_root_submenu = 0x1C8;
+    /// `UIMenuRootWidgetEntityData::IsInGarage` (bool): the hideout's menu rather than the pause
+    /// menu.
+    inline constexpr std::size_t k_menu_data_in_garage = 0xC0;
+
     /// Decides the writes to the engine's paused flag so the plugin only ever clears a pause it
     /// set, and never fights the engine. Not thread-safe.
     class PauseLatch {
@@ -67,17 +78,17 @@ namespace games::nfs::rivals {
     /// Thread that runs the main update, as seen by the pause hook, or 0 before its first frame.
     [[nodiscard]] auto main_thread_id() -> std::uint32_t;
 
-    /// Records the audio manager global that `SoundPauseEntity::onEvent` at `sound_pause_event`
-    /// loads. Every hook that reads game audio state calls it at install; repeat calls are fine.
-    void resolve_audio_manager(std::uintptr_t sound_pause_event);
+    /// Records the menu root global, from the `mov [menuRoot], 0` 0x10 bytes past
+    /// `menu_root_clear`. Every hook that reads the menu calls it at install; repeat calls are
+    /// fine.
+    void resolve_menu_root(std::uintptr_t menu_root_clear);
 
-    /// How many `SoundPauseEntity` pauses currently hold game audio paused, or `std::nullopt`
-    /// while the audio system, or the audio manager global, is not known yet.
-    [[nodiscard]] auto game_audio_pause_count() -> std::optional<std::int32_t>;
+    /// The live in-game menu root widget, or 0 when no menu is open or the global is unknown.
+    [[nodiscard]] auto menu_root() -> std::uintptr_t;
 
-    /// Whether a `SoundPauseEntity` currently holds game audio paused, which the pause menu does.
-    /// False until the audio system exists.
-    [[nodiscard]] auto game_audio_paused() -> bool;
+    /// Whether the free-roam pause menu is open: the menu root exists, is shown and is not the
+    /// hideout's menu.
+    [[nodiscard]] auto pause_menu_open() -> bool;
 
     struct PauseHook {};
 } // namespace games::nfs::rivals
@@ -95,12 +106,12 @@ namespace hooks {
 
         static constexpr auto required_patterns = std::to_array<PatternField>({
             &Addrs::main_pause_scale,
-            &Addrs::sound_pause_event,
+            &Addrs::menu_root_clear,
         });
         static constexpr auto optional_patterns = std::array<PatternField, 0> {};
 
         struct Config : config_base<Config> {
-            ini_field<bool> pause_in_menu {"Gameplay", "PauseInMenu", true};
+            ini_field<bool> pause_in_menu {"Gameplay", "PauseInMenu", false};
 
             static constexpr std::size_t field_count = 1;
             static constexpr auto        field_ptrs  = std::tuple {&Config::pause_in_menu};

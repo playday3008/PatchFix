@@ -28,13 +28,6 @@ namespace games::nfs::rivals {
         constexpr std::int64_t k_ui_message_period_ms = 250;
         /// Gap between two lines reporting the main object's local server.
         constexpr std::int64_t k_server_period_ms = 1000;
-        /// `ClientUIMenuRootWidgetEntity`: entity data (`IsInGarage` at +0xC0), shown flag, tab
-        /// index and current submenu.
-        constexpr std::uintptr_t k_menu_root_data      = 0x28;
-        constexpr std::uintptr_t k_menu_data_in_garage = 0xC0;
-        constexpr std::uintptr_t k_widget_shown        = 0x128;
-        constexpr std::uintptr_t k_menu_root_tab       = 0x1C0;
-        constexpr std::uintptr_t k_menu_root_submenu   = 0x1C8;
         /// How long the main update may make no progress before the watchdog writes a dump.
         constexpr auto k_stall_limit = std::chrono::seconds(15);
 
@@ -49,9 +42,6 @@ namespace games::nfs::rivals {
 #pragma clang diagnostic pop
 
         std::atomic<std::int64_t> g_server_last {0};
-
-        /// Global holding the live menu root widget, or 0 when there is none.
-        std::uintptr_t g_menu_root_global = 0;
 
         auto now_ms() -> std::int64_t {
             return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -105,12 +95,12 @@ namespace games::nfs::rivals {
             };
             const std::scoped_lock<std::mutex> lock(g_types_mutex);
             static State                       last;
-            State now {.root = mem::read<std::uintptr_t>(g_menu_root_global)};
+            State                              now {.root = menu_root()};
             if (now.root != 0) {
-                now.shown  = mem::read<std::uint8_t>(now.root + k_widget_shown);
-                now.garage = mem::read<std::uint8_t>(
-                    mem::read<std::uintptr_t>(now.root + k_menu_root_data) + k_menu_data_in_garage);
-                now.tab = mem::read<std::uint32_t>(now.root + k_menu_root_tab);
+                now.shown       = mem::read<std::uint8_t>(now.root + k_widget_shown);
+                const auto data = mem::read<std::uintptr_t>(now.root + k_menu_root_data);
+                now.garage = data != 0 ? mem::read<std::uint8_t>(data + k_menu_data_in_garage) : 0;
+                now.tab    = mem::read<std::uint32_t>(now.root + k_menu_root_tab);
             }
             if (now == last) {
                 return;
@@ -273,10 +263,7 @@ namespace hooks {
         }
         nr::g_dispatch_hook = std::move(*result);
 
-        // mov [menuRoot], 0 at +0x10 is 11 bytes, its disp32 at +0x13.
-        const auto clear = addrs.menu_root_clear.value();
-        nr::g_menu_root_global =
-            clear + 0x1B + static_cast<std::uintptr_t>(mem::read<std::int32_t>(clear + 0x13));
+        nr::resolve_menu_root(addrs.menu_root_clear.value());
         auto shown = mem::hook::make<nr::WidgetShown>(addrs.widget_set_shown.value());
         auto tab   = mem::hook::make<nr::MenuSelectTab>(addrs.menu_select_tab.value());
         if (!shown || !tab) {

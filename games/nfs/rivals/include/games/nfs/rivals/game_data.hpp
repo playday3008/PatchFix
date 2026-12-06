@@ -41,9 +41,6 @@ namespace games {
             /// In the main update, the `movsd xmm8, 1.0` just before `cmp [rsi+22h], r14b` picks
             /// the simulation timer's scale from the paused flag, with the main object in `rsi`.
             std::optional<std::uintptr_t> main_pause_scale;
-            /// Entry of `SoundPauseEntity::onEvent(entity, event)`, which loads the audio manager
-            /// global at `+9`.
-            std::optional<std::uintptr_t> sound_pause_event;
             /// Entry of `ClientRaceVehicleComponent::onPostPhysicsUpdateSync(component, info)`, run
             /// once per sim tick per race vehicle.
             std::optional<std::uintptr_t> rvc_post_physics_update;
@@ -92,7 +89,6 @@ namespace games {
             {.name="GAMETIME_SETTINGS_REF",     .field=&ResolvedAddresses::gametime_settings_ref,     .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? B9 FF 7F 00 00"},
             {.name="RENDERDEVICE_SETTINGS_REF", .field=&ResolvedAddresses::renderdevice_settings_ref, .offset=0x00, .bytes="48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 45 33 C0 48 8D 15"},
             {.name="MAIN_PAUSE_SCALE",          .field=&ResolvedAddresses::main_pause_scale,          .offset=0x00, .bytes="F2 44 0F 10 05 ? ? ? ? 44 38 76 22 74 ? 0F 57 C0 EB ? 41 0F 28 C0 48 8B 05 ? ? ? ?"},
-            {.name="SOUND_PAUSE_EVENT",         .field=&ResolvedAddresses::sound_pause_event,         .offset=0x00, .bytes="40 57 48 83 EC 20 48 8B F9 48 8B 0D ? ? ? ?"},
             {.name="RVC_POST_PHYSICS_UPDATE",   .field=&ResolvedAddresses::rvc_post_physics_update,        .offset=0x00,  .bytes="40 55 53 41 54 48 8D 6C 24 B0 48 81 EC 50 01 00 00"},
             {.name="RVC_DESTRUCTOR",            .field=&ResolvedAddresses::rvc_destructor,                 .offset=-0x24, .bytes="48 8D 05 ? ? ? ? 48 89 01 48 8D 05 ? ? ? ? 48 89 41 70 48 8D 05 ? ? ? ? 48 89 81 10"},
             {.name="CLIENT_TICK",               .field=&ResolvedAddresses::client_tick,                    .offset=0x00,  .bytes="48 89 74 24 10 57 48 83 EC 30 F3 0F 10 0A 41 B0 01"},
