@@ -70,14 +70,15 @@ namespace config {
 
         while (!token.stop_requested()) {
             ResetEvent(overlapped.hEvent);
-            const BOOL ok = ReadDirectoryChangesW(dir_handle.get(),
-                                                  buffer.data(),
-                                                  static_cast<DWORD>(buffer.size()),
-                                                  FALSE,
-                                                  FILE_NOTIFY_CHANGE_LAST_WRITE,
-                                                  nullptr,
-                                                  &overlapped,
-                                                  nullptr);
+            const BOOL ok =
+                ReadDirectoryChangesW(dir_handle.get(),
+                                      buffer.data(),
+                                      static_cast<DWORD>(buffer.size()),
+                                      FALSE,
+                                      FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME,
+                                      nullptr,
+                                      &overlapped,
+                                      nullptr);
             if (ok == FALSE) {
                 logger::get()->warn("FileWatcher: ReadDirectoryChangesW failed");
                 break;
@@ -135,14 +136,18 @@ namespace config {
                 return false;
             }
 
+            // The file's old name going away, or the file being deleted, is not a new version to
+            // read; the rename or write that puts one in place has its own record.
+            const bool gone = info->Action == FILE_ACTION_REMOVED ||
+                              info->Action == FILE_ACTION_RENAMED_OLD_NAME;
             try {
                 const std::wstring_view name(static_cast<LPCWCH>(info->FileName),
                                              info->FileNameLength / sizeof(WCHAR));
-                if (CompareStringOrdinal(name.data(),
-                                         static_cast<int>(name.size()),
-                                         wanted.data(),
-                                         static_cast<int>(wanted.size()),
-                                         TRUE) == CSTR_EQUAL) {
+                if (!gone && CompareStringOrdinal(name.data(),
+                                                  static_cast<int>(name.size()),
+                                                  wanted.data(),
+                                                  static_cast<int>(wanted.size()),
+                                                  TRUE) == CSTR_EQUAL) {
                     logger::get()->trace("FileWatcher: change detected for {}",
                                          win32::utf8::from_wide(name));
                     return true;

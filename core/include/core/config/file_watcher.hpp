@@ -12,8 +12,8 @@ namespace config {
     ///
     /// After a change it waits 100 ms before calling, so the callback usually sees the finished
     /// file. Writes that land during that wait are reported again afterwards, so one save can
-    /// produce more than one call. Only last-write changes are watched, so a save that renames a
-    /// temporary file over the original may go unnoticed.
+    /// produce more than one call. Writes to the file and renames onto it are reported, so saves
+    /// that write a temporary file and rename it over the original are seen too.
     class FileWatcher {
       public:
         /// Called on the watcher thread with no arguments. Move-only, so it may capture move-only
@@ -40,7 +40,7 @@ namespace config {
         void stop();
 
       private:
-        /// Body of `m_thread`: waits for last-write notifications in `m_dir_path` and calls
+        /// Body of `m_thread`: waits for write and rename notifications in `m_dir_path` and calls
         /// `m_on_change` after the debounce when `detail::records_name_file()` matches
         /// `m_file_name`. Returns on a stop request, or with a warning when opening the directory,
         /// `ReadDirectoryChangesW` or the wait fails.

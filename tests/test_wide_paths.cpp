@@ -89,3 +89,34 @@ TEST_CASE("FileWatcher reports a write to a file in a non-ASCII directory",
     }
     CHECK(fired);
 }
+
+TEST_CASE("FileWatcher reports a save that renames a new file over its file",
+          "[config][watcher][path]") {
+    const test::TempDir dir(k_dir_prefix);
+    const auto          file  = dir.path() / L"PatchFix.ini";
+    const auto          saved = dir.path() / L"PatchFix.ini.tmp";
+    std::ofstream(file) << "[Hooks]\n";
+
+    std::mutex              mutex;
+    std::condition_variable changed;
+    bool                    fired = false;
+
+    const config::FileWatcher watcher(file, [&] -> void {
+        const std::scoped_lock<std::mutex> lock(mutex);
+        fired = true;
+        changed.notify_all();
+    });
+
+    // Saves the way sed -i and many editors do, writing the new contents under another name and
+    // renaming that over the file, until the watcher reports one or the deadline passes.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    std::unique_lock<std::mutex> lock(mutex);
+    while (!fired && std::chrono::steady_clock::now() < deadline) {
+        lock.unlock();
+        std::ofstream(saved) << "[Hooks]\n; saved\n";
+        REQUIRE(MoveFileExW(saved.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE);
+        lock.lock();
+        changed.wait_for(lock, std::chrono::milliseconds(250), [&] -> bool { return fired; });
+    }
+    CHECK(fired);
+}
