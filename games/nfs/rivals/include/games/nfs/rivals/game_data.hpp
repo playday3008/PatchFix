@@ -92,6 +92,16 @@ namespace games {
             /// In the Ginsu player's render, `movss [rbx+220h], xmm0` storing a changed target
             /// frequency, right after the slew restarted; player in `rbx`, slew length in `xmm3`.
             std::optional<std::uintptr_t> ginsu_slew_restart;
+            /// Entry of the client's per-frame update.
+            std::optional<std::uintptr_t> client_update;
+            /// In the rigid mesh renderer's primitive build, the two `addss xmm2, [rsi+8Ch]` that
+            /// add the wind step to a mesh's animation phase.
+            std::optional<std::uintptr_t> wind_rigid_step;
+            std::optional<std::uintptr_t> wind_rigid_step_2;
+            /// The same in the static mesh renderer: `addss xmm5, [rsi+134h]` and
+            /// `addss xmm2, [rsi+134h]`.
+            std::optional<std::uintptr_t> wind_static_step;
+            std::optional<std::uintptr_t> wind_static_step_2;
             /// In the map widget update, `movaps xmm0, xmm7` before the cursor velocity is scaled
             /// by `xmm7 = 1 - FrictionalForce`; frame time in `xmm10`, widget data in `rsi`.
             std::optional<std::uintptr_t> map_cursor_decay;
@@ -163,6 +173,11 @@ namespace games {
             {.name="CINEBOT_POST_FRAME",        .field=&ResolvedAddresses::cinebot_post_frame,             .offset=0x00,  .bytes="48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9 E8 ? ? ? ? 80 7F 10 00 75 ? 48 83 BB 78 05 00 00 00"},
             {.name="CAMERA_VIEWS_POST_SIM_JUMP",.field=&ResolvedAddresses::camera_views_post_sim_jump,     .offset=0x16,  .bytes="F3 0F 10 57 0C F3 0F 10 0F 45 33 C9 48 8B 74 24 48 48 83 C4 30 5F E9"},
             {.name="GINSU_SLEW_RESTART",        .field=&ResolvedAddresses::ginsu_slew_restart,             .offset=0x1B,  .bytes="0F 2E 83 20 02 00 00 F3 0F 59 D9 74 1C 8B 83 24 02 00 00 F3 0F 11 9B 18 02 00 00 F3 0F 11 83 20 02 00 00 89 83 1C 02 00 00"},
+            {.name="CLIENT_UPDATE",             .field=&ResolvedAddresses::client_update,                  .offset=0x00,  .bytes="48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC C0 00 00 00 48 C7 45 C7 FE FF FF FF"},
+            {.name="WIND_RIGID_STEP",           .field=&ResolvedAddresses::wind_rigid_step,                .offset=0x49,  .bytes="0F 28 4C 24 40 F3 0F 10 58 10 0F 59 C9 F3 41 0F 59 DE 66 0F 70 C1 00 66 0F 70 D1 55 66 0F 70 C9 AA 0F 58 D0 F3 41 0F 58 DC 0F 57 C0 F3 41 0F 59 DF 0F 58 D1 F3 0F 51 C2 F3 41 0F 59 C5 F3 0F 58 C3 0F 28 D0 F3 41 0F 58 C4 F3 0F 58 96 8C 00 00 00"},
+            {.name="WIND_RIGID_STEP_2",         .field=&ResolvedAddresses::wind_rigid_step_2,              .offset=0x49,  .bytes="0F 28 4C 24 30 F3 0F 10 58 10 0F 59 C9 F3 41 0F 59 DE 66 0F 70 C1 00 66 0F 70 D1 55 66 0F 70 C9 AA 0F 58 D0 F3 41 0F 58 DC 0F 57 C0 F3 41 0F 59 DF 0F 58 D1 F3 0F 51 C2 F3 41 0F 59 C5 F3 0F 58 C3 0F 28 D0 F3 41 0F 58 C4 F3 0F 58 96 8C 00 00 00"},
+            {.name="WIND_STATIC_STEP",          .field=&ResolvedAddresses::wind_static_step,               .offset=0x1E,  .bytes="F3 0F 51 CA F3 41 0F 59 CE F3 41 0F 59 DF F3 41 0F 58 DC F3 0F 59 DE F3 0F 58 CB 0F 28 E9 F3 0F 58 AE 34 01 00 00"},
+            {.name="WIND_STATIC_STEP_2",        .field=&ResolvedAddresses::wind_static_step_2,             .offset=0x1E,  .bytes="F3 0F 51 CA F3 41 0F 59 CE F3 41 0F 59 DF F3 41 0F 58 DC F3 0F 59 DE F3 0F 58 CB 0F 28 D1 F3 0F 58 96 34 01 00 00"},
             {.name="MAP_CURSOR_DECAY",          .field=&ResolvedAddresses::map_cursor_decay,               .offset=0x08,  .bytes="F3 0F 5C BE 08 01 00 00 0F 28 C7 0F C6 C0 00 0F 59 83 00 02 00 00 0F 29 83 00 02 00 00"},
             {.name="MAP_CURSOR_IMPULSE",        .field=&ResolvedAddresses::map_cursor_impulse,             .offset=0x07,  .bytes="0F 14 D1 0F C6 C0 00 0F 59 D0 0F 58 93 00 02 00 00 0F 29 93 00 02 00 00"},
             {.name="MAP_CURSOR_MOVE",           .field=&ResolvedAddresses::map_cursor_move,                .offset=0x07,  .bytes="0F 59 8B 00 02 00 00 0F 59 C8 0F 58 8B D0 01 00 00 0F 29 8B D0 01 00 00"},

@@ -12,6 +12,7 @@
 #include "games/nfs/rivals/hooks/tick_camera.hpp"
 #include "games/nfs/rivals/hooks/trace.hpp"
 #include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
+#include "games/nfs/rivals/hooks/wind_animation.hpp"
 
 namespace games::nfs::rivals {
     /// Every Need for Speed Rivals hook, in the order the registry holds them.
@@ -21,6 +22,7 @@ namespace games::nfs::rivals {
                                       LoosePartWobbleHook,
                                       EngineSoundHook,
                                       MapCursorHook,
+                                      WindAnimationHook,
                                       MoviePlayerLockHook,
                                       NavMeshUnloadHook,
                                       PauseHook,
