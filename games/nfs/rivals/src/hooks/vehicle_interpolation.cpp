@@ -59,7 +59,7 @@ namespace games::nfs::rivals {
             Vector4         velocity_now;        ///< Velocity blended for this frame.
             Vector4         acceleration_now;    ///< Acceleration blended for this frame.
             bool            overwritten {false}; ///< Root holds an interpolated pose.
-            bool            snapped {false};     ///< The latest tick was a jump, not blended.
+            bool            snapped {false};     ///< A tick this frame was a jump, not blended.
             std::vector<std::uintptr_t> lights;  ///< Its `ClientRaceLightComponent`s.
         };
 
@@ -249,6 +249,15 @@ namespace games::nfs::rivals {
             v.acceleration.on_tick(mem::read<Vector4>(v.entity + k_vehicle_entity_acceleration));
         }
 
+        // Records the state the latest sim tick left on the vehicle, noting whether it jumped.
+        void record_tick(std::uintptr_t component, Vehicle &v) {
+            const LinearTransform root = read_root(v.entity);
+            v.snapped = v.snapped || (v.pose.valid() && is_teleport(v.pose.sim(), root));
+            v.pose.on_tick(root);
+            v.cache_pose.on_tick(read_cache(component));
+            record_motion(v);
+        }
+
         // The cache is a plain field the vehicle UI reads every frame to place its markers.
         void write_cache(std::uintptr_t component, const LinearTransform &t) {
             mem::span_at<LinearTransform>(component + k_rvc_transform_cache, 1).front() = t;
@@ -371,6 +380,17 @@ namespace games::nfs::rivals {
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
                 const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
                 restore_all();
+                // A frame can run several ticks, and each one advances the history so that the
+                // frame blends from the second-to-last tick rather than from the last frame's.
+                // The roots now hold what the previous tick of this frame left; FrameStart
+                // records the last tick.
+                if (g_ticks > 0 && active()) {
+                    for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
+                        if (v.pose.valid()) {
+                            record_tick(component, v);
+                        }
+                    });
+                }
                 ++g_ticks;
             }
         };
@@ -407,11 +427,7 @@ namespace games::nfs::rivals {
                 trace_frame(ticks, factor);
                 for_each_vehicle([ticked, factor](std::uintptr_t component, Vehicle &v) -> void {
                     if (ticked || !v.pose.valid()) {
-                        const LinearTransform root = read_root(v.entity);
-                        v.snapped = v.pose.valid() && is_teleport(v.pose.sim(), root);
-                        v.pose.on_tick(root);
-                        v.cache_pose.on_tick(read_cache(component));
-                        record_motion(v);
+                        record_tick(component, v);
                     }
                     v.velocity_now             = v.velocity.frame(factor);
                     v.acceleration_now         = v.acceleration.frame(factor);
@@ -428,6 +444,9 @@ namespace games::nfs::rivals {
                 if (tracing()) {
                     record_player(ticks, factor);
                     poll_dump_key();
+                }
+                for (auto &[component, vehicle] : vehicles()) {
+                    vehicle.snapped = false;
                 }
             }
         };
