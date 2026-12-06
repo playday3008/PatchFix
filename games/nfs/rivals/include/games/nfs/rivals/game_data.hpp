@@ -110,6 +110,11 @@ namespace games {
             /// In the NavPower area tree rebuild, `mov rax, [r14+20h]` loading the object of the
             /// area entry in `r14` (tree in `rdi`, slot index in `ebx`) just before reading it.
             std::optional<std::uintptr_t> area_entry_load;
+            /// In the navmesh manager's unregister, `lea rdx, [rbx+10h]` before the found entry
+            /// (in `rbx`) is queued for removal.
+            std::optional<std::uintptr_t> navmesh_unregister_queue;
+            /// `bfx::RemoveResource(handle)` on the default space.
+            std::optional<std::uintptr_t> navpower_remove_resource;
             /// `Entity::setTransform(entity, transform, notifyPhysics)`.
             std::optional<std::uintptr_t> entity_set_transform;
             /// `ProxyPropertyWriter<LinearTransform>::operator=(writer, value)`.
@@ -153,6 +158,8 @@ namespace games {
             {.name="MAP_ZOOM_STEP",             .field=&ResolvedAddresses::map_zoom_step,                  .offset=0x03,  .bytes="0F 28 D1 F3 0F 59 91 F4 04 00 00 F3 0F 59 D1"},
             {.name="LOOSE_PART_WOBBLE_AMP",     .field=&ResolvedAddresses::loose_part_wobble_amplitude,    .offset=0x00,  .bytes="48 8B 57 60 44 8B 4A FC 41 83 F9 02 73 ? 45 85"},
             {.name="AREA_ENTRY_LOAD",           .field=&ResolvedAddresses::area_entry_load,                .offset=0x00,  .bytes="49 8B 46 20 F3 0F 10 50 14 F3 41 0F 59 D0"},
+            {.name="NAVMESH_UNREGISTER_QUEUE",  .field=&ResolvedAddresses::navmesh_unregister_queue,       .offset=0x05,  .bytes="48 3B DF 74 47 48 8D 53 10 48 83 C1 48 E8"},
+            {.name="NAVPOWER_REMOVE_RESOURCE",  .field=&ResolvedAddresses::navpower_remove_resource,       .offset=0x00,  .bytes="40 53 48 83 EC 20 48 8B D9 48 8B 0D ? ? ? ? E8 ? ? ? ? 84 C0 74 0C 48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 8B D3 48 8B C8 48 83 C4 20 5B E9"},
             {.name="MOVIE_POLL_PLAYER",         .field=&ResolvedAddresses::movie_poll_player,              .offset=0x00,  .bytes="48 8B 4F 08 48 85 C9 74 40 E8 ? ? ? ? 84 C0 75 37 48 8B 4F 08 E8"},
             {.name="MOVIE_POLL_EXIT",           .field=&ResolvedAddresses::movie_poll_exit,                .offset=0x04,  .bytes="C6 47 11 00 48 8B 5C 24 48 48 83 C4 30 5F C3"},
             {.name="MOVIE_STOP",                .field=&ResolvedAddresses::movie_stop,                     .offset=0x00,  .bytes="48 8B C4 48 89 48 08 57 48 81 EC 80 00 00 00 48 C7 40 D8 FE FF FF FF 48 89 58 10 0F 29 70 E8 48 8B D9 84 D2 74 07 C6 81 98 00 00 00 00 B8 01 00 00 00 F0 0F C1 01"},
