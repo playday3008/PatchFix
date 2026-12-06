@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <mutex>
@@ -41,6 +42,12 @@ namespace games::nfs::rivals {
         SetProperty  g_set_property  = nullptr;
         GetVelocity  g_get_velocity  = nullptr;
 
+        /// `ClientRaceLightComponent::onPostPhysicsUpdateSync(light, updateInfo)`.
+        using LightUpdate = void (*)(std::uintptr_t, const void *);
+
+        std::uintptr_t g_light_vtable = 0;       ///< Light component vtable, once patched.
+        LightUpdate    g_light_update = nullptr; ///< The game's light update the slot held.
+
         struct Vehicle {
             std::uintptr_t  entity {};
             VehiclePose     pose;                ///< Root and body transform.
@@ -52,6 +59,7 @@ namespace games::nfs::rivals {
             Vector4         acceleration_now;    ///< Acceleration blended for this frame.
             bool            overwritten {false}; ///< Root holds an interpolated pose.
             bool            snapped {false};     ///< The latest tick was a jump, not blended.
+            std::vector<std::uintptr_t> lights;  ///< Its `ClientRaceLightComponent`s.
         };
 
         // Every callback runs on the client's main thread except possibly the destructor hook,
@@ -287,6 +295,17 @@ namespace games::nfs::rivals {
             }
         }
 
+        // Publishes `body` to the vehicle's lights, dropping any that no longer belong to it.
+        void write_lights(std::uintptr_t component, Vehicle &v, const LinearTransform &body) {
+            std::erase_if(v.lights, [component](std::uintptr_t light) -> bool {
+                return mem::read<std::uintptr_t>(light) != g_light_vtable ||
+                       mem::read<std::uintptr_t>(light + k_light_vehicle_component) != component;
+            });
+            for (const std::uintptr_t light : v.lights) {
+                write_property(light + k_light_body_property, body);
+            }
+        }
+
         void restore_all() {
             for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
                 if (v.overwritten) {
@@ -327,6 +346,7 @@ namespace games::nfs::rivals {
                                            .acceleration_now = {},
                                            .overwritten      = false,
                                            .snapped          = false,
+                                           .lights           = {},
                                        });
                 }
             }
@@ -397,6 +417,7 @@ namespace games::nfs::rivals {
                     write_root(v.entity, body);
                     v.shown = body;
                     write_property(component + k_rvc_body_property, body);
+                    write_lights(component, v, body);
                     const LinearTransform transform = v.cache_pose.frame(factor);
                     write_property(component + k_rvc_transform_property, transform);
                     write_cache(component, transform);
@@ -487,6 +508,47 @@ namespace games::nfs::rivals {
             }
         };
 
+        // Light component's post-physics update, once per sim tick: runs the game's, then notes
+        // the light under its vehicle so that every frame FrameStart publishes the drawn pose over
+        // the simulated one this just published.
+        void light_post_physics(std::uintptr_t light, const void *const update_info) {
+            g_light_update(light, update_info);
+            const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+            if (!active()) {
+                return;
+            }
+            const auto it =
+                vehicles().find(mem::read<std::uintptr_t>(light + k_light_vehicle_component));
+            if (it != vehicles().end() &&
+                std::ranges::find(it->second.lights, light) == it->second.lights.end()) {
+                it->second.lights.push_back(light);
+            }
+        }
+
+        // Wraps the light component's post-physics update with the function above, after checking
+        // the slot still holds the update this was written against (`push rbp; push rbx; push
+        // rdi`).
+        void patch_light_component(std::uintptr_t vtable_ref) {
+            const auto     vtable   = mem::insn::read_rel(vtable_ref + 3);
+            const auto     original = mem::read<std::uintptr_t>(vtable + k_light_slot_post_physics);
+            constexpr auto k_prologue = std::to_array<std::uint8_t>({0x40, 0x55, 0x53, 0x57});
+            if (!std::ranges::equal(mem::span_at<const std::uint8_t>(original, k_prologue.size()),
+                                    k_prologue)) {
+                logger::get()->warn("NFSRivals VehicleInterpolationHook: light component vtable "
+                                    "0x{:X} is not as expected, headlights left at the tick rate",
+                                    vtable);
+                return;
+            }
+            g_light_update = reinterpret_cast<LightUpdate>(original);
+            g_light_vtable = vtable;
+            if (!mem::write(vtable + k_light_slot_post_physics,
+                            reinterpret_cast<std::uintptr_t>(&light_post_physics))) {
+                g_light_vtable = 0;
+                logger::get()->warn("NFSRivals VehicleInterpolationHook: could not patch the light "
+                                    "component vtable, headlights left at the tick rate");
+            }
+        }
+
         template<typename Functor>
         auto install_one(mem::MidHook &slot, std::uintptr_t addr) -> bool {
             auto result = mem::hook::make<Functor>(addr);
@@ -548,6 +610,13 @@ namespace hooks {
             logger::get()->warn(
                 "NFSRivals VehicleInterpolationHook: HUD sway sites not found, left "
                 "unsmoothed, and camera cuts lose anchoring to the player's car");
+        }
+        if (addrs.light_component_vtable_ref) {
+            nr::patch_light_component(*addrs.light_component_vtable_ref);
+        } else {
+            logger::get()->warn(
+                "NFSRivals VehicleInterpolationHook: light component not found, headlights left at "
+                "the tick rate");
         }
         logger::get()->info("NFSRivals VehicleInterpolationHook: installed (frame start at 0x{:X})",
                             addrs.client_frame_factor.value());

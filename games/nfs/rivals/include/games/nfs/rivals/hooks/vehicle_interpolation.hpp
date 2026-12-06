@@ -37,6 +37,13 @@ namespace games::nfs::rivals {
     /// its acceleration.
     inline constexpr std::size_t k_vehicle_entity_body         = 0x3E8;
     inline constexpr std::size_t k_vehicle_entity_acceleration = 0x2350;
+    /// `ClientRaceLightComponent`: its `ClientRaceVehicleComponent`, and the writer of the body
+    /// transform its lights (headlight beams among them) follow, published only on sim ticks.
+    inline constexpr std::size_t k_light_vehicle_component = 0x180;
+    inline constexpr std::size_t k_light_body_property     = 0x2C0;
+    /// `ClientRaceLightComponent` vtable slot of `onPostPhysicsUpdateSync(updateInfo)`, run once
+    /// per sim tick, which reads the vehicle's physics pose and publishes it.
+    inline constexpr std::size_t k_light_slot_post_physics = 0x160;
 
     /// Draws race vehicles, and the cameras that follow them, between simulation ticks. The game
     /// simulates at 30 Hz and, each tick, sets every vehicle's root transform and publishes its
@@ -75,6 +82,7 @@ namespace hooks {
         static constexpr auto optional_patterns = std::to_array<PatternField>({
             &Addrs::hud_sway_velocity,
             &Addrs::hud_sway_acceleration,
+            &Addrs::light_component_vtable_ref,
         });
 
         struct Config : config_base<Config> {

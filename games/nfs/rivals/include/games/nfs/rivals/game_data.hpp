@@ -66,6 +66,9 @@ namespace games {
             /// In the same update, right after `movaps xmm3, [rdi+2350h]` loads the vehicle's
             /// acceleration.
             std::optional<std::uintptr_t> hud_sway_acceleration;
+            /// In the `ClientRaceLightComponent` constructor, `lea rax, [vtable]` before it is
+            /// stored to the object.
+            std::optional<std::uintptr_t> light_component_vtable_ref;
             /// `Entity::setTransform(entity, transform, notifyPhysics)`.
             std::optional<std::uintptr_t> entity_set_transform;
             /// `ProxyPropertyWriter<LinearTransform>::operator=(writer, value)`.
@@ -97,6 +100,7 @@ namespace games {
             {.name="HUD_SWAY_VELOCITY",         .field=&ResolvedAddresses::hud_sway_velocity,              .offset=0x00,  .bytes="44 0F 28 4C 24 20 44 0F 28 05 ? ? ? ? 48 8B 4B 40"},
             {.name="HUD_SWAY_ACCELERATION",     .field=&ResolvedAddresses::hud_sway_acceleration,          .offset=0x07,  .bytes="0F 28 9F 50 23 00 00 48 8B 4B 48 41 0F 28 D0 41 0F 28 C9"},
             {.name="CLIENT_FRAME_FACTOR",       .field=&ResolvedAddresses::client_frame_factor,            .offset=0x0F,  .bytes="F3 41 0F 10 46 10 E8 ? ? ? ? 48 8B 4B 78 F3 0F 10 7D CF 48 85 C9 0F 84"},
+            {.name="LIGHT_COMPONENT_VTABLE",    .field=&ResolvedAddresses::light_component_vtable_ref,     .offset=0x00,  .bytes="48 8D 05 ? ? ? ? 49 89 45 00 49 8D 95 90 01 00 00 48 89 4A 08"},
             {.name="RVC_AFTER_ROOT_RESET",      .field=&ResolvedAddresses::rvc_after_root_reset,           .offset=0x1E,  .bytes="40 53 48 83 EC 20 48 8B D9 48 8B 89 80 06 00 00 48 8B 01 FF 50 38 48 8B CB E8 ? ? ? ? F6 43 28 10"},
             {.name="TRANSFORM_PROPERTY_ASSIGN", .field=&ResolvedAddresses::transform_property_assign,      .offset=0x00,  .bytes="48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 0F 28 02 48 8B F1 48 8B FA 0F 29 41"},
             {.name="MESSAGE_DISPATCH",          .field=&ResolvedAddresses::message_dispatch,               .offset=-0x06, .bytes="48 83 EC 40 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 68 48 89 6C 24 70 48 89 74 24 78 4C 8B F2 48"},
