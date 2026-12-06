@@ -106,6 +106,10 @@ namespace games {
             /// `addss xmm2, [rsi+134h]`.
             std::optional<std::uintptr_t> wind_static_step;
             std::optional<std::uintptr_t> wind_static_step_2;
+            /// In `WheelNFS::getFrameInterpolationState(wheel, out, previous, latest, factor)`,
+            /// the `movsxd rax, [rcx+22Ch]` after the spin quaternion is loaded into `xmm9` and the
+            /// factor into `xmm11`; states in `r8` and `r9`.
+            std::optional<std::uintptr_t> wheel_interpolation_spin;
             /// In the map widget update, `movaps xmm0, xmm7` before the cursor velocity is scaled
             /// by `xmm7 = 1 - FrictionalForce`; frame time in `xmm10`, widget data in `rsi`.
             std::optional<std::uintptr_t> map_cursor_decay;
@@ -183,6 +187,7 @@ namespace games {
             {.name="WIND_RIGID_STEP_2",         .field=&ResolvedAddresses::wind_rigid_step_2,              .offset=0x49,  .bytes="0F 28 4C 24 30 F3 0F 10 58 10 0F 59 C9 F3 41 0F 59 DE 66 0F 70 C1 00 66 0F 70 D1 55 66 0F 70 C9 AA 0F 58 D0 F3 41 0F 58 DC 0F 57 C0 F3 41 0F 59 DF 0F 58 D1 F3 0F 51 C2 F3 41 0F 59 C5 F3 0F 58 C3 0F 28 D0 F3 41 0F 58 C4 F3 0F 58 96 8C 00 00 00"},
             {.name="WIND_STATIC_STEP",          .field=&ResolvedAddresses::wind_static_step,               .offset=0x1E,  .bytes="F3 0F 51 CA F3 41 0F 59 CE F3 41 0F 59 DF F3 41 0F 58 DC F3 0F 59 DE F3 0F 58 CB 0F 28 E9 F3 0F 58 AE 34 01 00 00"},
             {.name="WIND_STATIC_STEP_2",        .field=&ResolvedAddresses::wind_static_step_2,             .offset=0x1E,  .bytes="F3 0F 51 CA F3 41 0F 59 CE F3 41 0F 59 DF F3 41 0F 58 DC F3 0F 59 DE F3 0F 58 CB 0F 28 D1 F3 0F 58 96 34 01 00 00"},
+            {.name="WHEEL_INTERP_SPIN",         .field=&ResolvedAddresses::wheel_interpolation_spin,       .offset=0x13,  .bytes="F3 44 0F 10 9C 24 F0 00 00 00 F3 44 0F 10 25 ? ? ? ? 48 63 81 2C 02 00 00 45 0F 57 ED"},
             {.name="MAP_CURSOR_DECAY",          .field=&ResolvedAddresses::map_cursor_decay,               .offset=0x08,  .bytes="F3 0F 5C BE 08 01 00 00 0F 28 C7 0F C6 C0 00 0F 59 83 00 02 00 00 0F 29 83 00 02 00 00"},
             {.name="MAP_CURSOR_IMPULSE",        .field=&ResolvedAddresses::map_cursor_impulse,             .offset=0x07,  .bytes="0F 14 D1 0F C6 C0 00 0F 59 D0 0F 58 93 00 02 00 00 0F 29 93 00 02 00 00"},
             {.name="MAP_CURSOR_MOVE",           .field=&ResolvedAddresses::map_cursor_move,                .offset=0x07,  .bytes="0F 59 8B 00 02 00 00 0F 59 C8 0F 58 8B D0 01 00 00 0F 29 8B D0 01 00 00"},

@@ -12,6 +12,7 @@
 #include "games/nfs/rivals/hooks/tick_camera.hpp"
 #include "games/nfs/rivals/hooks/trace.hpp"
 #include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
+#include "games/nfs/rivals/hooks/wheel_spin.hpp"
 #include "games/nfs/rivals/hooks/wind_animation.hpp"
 
 namespace games::nfs::rivals {
@@ -19,6 +20,7 @@ namespace games::nfs::rivals {
     using AllHooks = hooks::hook_list<SettingsOverrideHook,
                                       VehicleInterpolationHook,
                                       TickCameraHook,
+                                      WheelSpinHook,
                                       LoosePartWobbleHook,
                                       EngineSoundHook,
                                       MapCursorHook,
