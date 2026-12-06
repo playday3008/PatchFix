@@ -1,0 +1,90 @@
+#include <cmath>
+#include <cstdint>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include "games/nfs/rivals/transform_interp.hpp"
+
+using Catch::Approx;
+using games::nfs::rivals::CameraHistory;
+using games::nfs::rivals::CameraShot;
+using games::nfs::rivals::LinearTransform;
+
+namespace {
+    // Rotation of `angle` radians about the up (Y) axis, translated to (x, 0, 0).
+    auto pose(float x, float angle = 0.0F) -> LinearTransform {
+        const float     c = std::cos(angle);
+        const float     s = std::sin(angle);
+        LinearTransform t {};
+        t.right   = {c, 0.0F, -s, 0.0F};
+        t.up      = {0.0F, 1.0F, 0.0F, 0.0F};
+        t.forward = {s, 0.0F, c, 0.0F};
+        t.trans   = {x, 0.0F, 0.0F, 1.0F};
+        return t;
+    }
+
+    // The shot `history` shows on tick `tick` at `t`, which must exist.
+    auto shot_at(const CameraHistory &history, std::uint64_t tick, float t) -> CameraShot {
+        const auto shot = history.frame(tick, t);
+        REQUIRE(shot.has_value());
+        return shot.value_or(CameraShot {});
+    }
+} // namespace
+
+TEST_CASE("CameraHistory has nothing to show before a tick", "[nfs-rivals][tick-camera]") {
+    const CameraHistory history;
+    CHECK_FALSE(history.frame(0, 0.5F).has_value());
+}
+
+TEST_CASE("CameraHistory shows the only shot it has", "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(2.0F), 60.0F);
+    const CameraShot shot = shot_at(history, 7, 0.5F);
+    CHECK(shot.transform.trans.at(0) == Approx(2.0F));
+    CHECK(shot.fov == Approx(60.0F));
+}
+
+TEST_CASE("CameraHistory blends the shots of two consecutive ticks", "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(8, pose(2.0F, 0.2F), 70.0F);
+    const CameraShot shot = shot_at(history, 8, 0.25F);
+    CHECK(shot.transform.trans.at(0) == Approx(0.5F));
+    CHECK(shot.transform.forward.at(0) == Approx(std::sin(0.05F)).margin(1e-5));
+    CHECK(shot.fov == Approx(62.5F));
+}
+
+TEST_CASE("CameraHistory snaps when the camera missed a tick", "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(9, pose(2.0F), 70.0F);
+    const CameraShot shot = shot_at(history, 9, 0.25F);
+    CHECK(shot.transform.trans.at(0) == Approx(2.0F));
+    CHECK(shot.fov == Approx(70.0F));
+}
+
+TEST_CASE("CameraHistory snaps across a cut", "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(8, pose(50.0F), 60.0F);
+    const CameraShot shot = shot_at(history, 8, 0.25F);
+    CHECK(shot.transform.trans.at(0) == Approx(50.0F));
+}
+
+TEST_CASE("CameraHistory snaps when told the shot is a cut", "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(8, pose(2.0F), 70.0F, true);
+    const CameraShot shot = shot_at(history, 8, 0.25F);
+    CHECK(shot.transform.trans.at(0) == Approx(2.0F));
+    CHECK(shot.fov == Approx(70.0F));
+}
+
+TEST_CASE("CameraHistory has nothing to show once the camera stops ticking",
+          "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, pose(0.0F), 60.0F);
+    history.on_tick(8, pose(1.0F), 60.0F);
+    CHECK_FALSE(history.frame(9, 0.5F).has_value());
+}

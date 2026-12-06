@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 namespace games::nfs::rivals {
     /// Frostbite `LinearTransform`: three basis rows (right, up, forward) and a translation row,
@@ -239,5 +240,51 @@ namespace games::nfs::rivals {
 
         /// Forgets both values.
         void reset() { valid_ = false; }
+    };
+
+    /// What a camera shows: its world transform and field of view.
+    struct CameraShot {
+        LinearTransform transform;
+        float           fov {};
+    };
+
+    /// The shots one camera produced on its last two ticks, from which the shot for any point
+    /// between ticks is drawn. Ticks are numbered by the caller; a camera is only blended while it
+    /// ticks every tick. Not thread-safe.
+    class CameraHistory {
+        CameraShot    prev_;
+        CameraShot    curr_;
+        std::uint64_t tick_ {};
+        bool          valid_ {false};
+
+      public:
+        /// Records the shot the camera produced on tick `tick`. The first shot, one that follows a
+        /// missed tick, one the camera `cut` to, and one far from the last also become the
+        /// previous shot, so they are shown without blending.
+        void on_tick(std::uint64_t          tick,
+                     const LinearTransform &transform,
+                     float                  fov,
+                     bool                   cut = false) {
+            const CameraShot shot {.transform = transform, .fov = fov};
+            const bool       follows = !cut && valid_ && tick == tick_ + 1 &&
+                                       !is_teleport(curr_.transform, transform);
+            prev_                    = follows ? curr_ : shot;
+            curr_                    = shot;
+            tick_                    = tick;
+            valid_                   = true;
+        }
+
+        /// Shot `t` of the way from the previous tick to the latest one, or `std::nullopt` unless
+        /// the camera ticked on tick `tick`, the latest one.
+        [[nodiscard]] auto frame(std::uint64_t tick, float t) const -> std::optional<CameraShot> {
+            if (!valid_ || tick != tick_) {
+                return std::nullopt;
+            }
+            const float k = std::isnan(t) ? 1.0F : std::clamp(t, 0.0F, 1.0F);
+            return CameraShot {
+                .transform = interpolate(prev_.transform, curr_.transform, t),
+                .fov       = prev_.fov + ((curr_.fov - prev_.fov) * k),
+            };
+        }
     };
 } // namespace games::nfs::rivals

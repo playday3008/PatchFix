@@ -1,0 +1,73 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include <array>
+#include <optional>
+#include <string_view>
+
+#include "core/hooks/registry/config_base.hpp"
+#include "core/hooks/registry/dep_list.hpp"
+#include "core/hooks/registry/hook_traits.hpp"
+
+#include "games/nfs/rivals/game_data.hpp"
+#include "games/nfs/rivals/hooks/settings_override.hpp"
+
+namespace games::nfs::rivals {
+    /// `CinebotCamera` vtable slots: `postSimUpdate(info)`, an empty stub the camera view manager
+    /// calls once per sim tick, and `postFrameUpdate(info)`, which evaluates the camera's shot.
+    inline constexpr std::size_t k_cinebot_slot_post_sim   = 0x78;
+    inline constexpr std::size_t k_cinebot_slot_post_frame = 0x80;
+    /// Camera: world transform (`LinearTransform`) and field of view.
+    inline constexpr std::size_t k_camera_transform = 0x10;
+    inline constexpr std::size_t k_camera_fov       = 0xB0;
+    /// `CameraUpdateInfo` the views pass to `postFrameUpdate`: the frame's interpolation factor.
+    inline constexpr std::size_t k_camera_info_factor = 0x04;
+    /// `CinebotCamera`: active flag (byte), set on activation, and the list of its mode states
+    /// (head node; the tail, the newest state, is at `+0x08`; a node holds its state at `+0x10`).
+    inline constexpr std::size_t k_cinebot_active          = 0x640;
+    inline constexpr std::size_t k_cinebot_modes           = 0x460;
+    inline constexpr std::size_t k_cinebot_modes_tail      = 0x08;
+    inline constexpr std::size_t k_cinebot_mode_node_state = 0x10;
+    /// Cinebot mode state: the mode its transition leads to, and a byte set when the transition
+    /// went straight from waiting to done without blending, i.e. a cut.
+    inline constexpr std::size_t k_cinebot_mode_target = 0x88;
+    inline constexpr std::size_t k_cinebot_mode_jumped = 0x60;
+
+    /// Runs the race cameras at the simulation's rate. Cinebot, the camera system behind the chase
+    /// camera, evaluates its shot every frame, and much of it steps once per evaluation rather than
+    /// with elapsed time: its shakes draw random offsets and kicks, and it estimates the car's
+    /// acceleration from the last four evaluations. With the frame rate unlocked the camera shook
+    /// several times faster and its push-back and field of view wobbled at 30 Hz. This evaluates
+    /// each Cinebot camera once per sim tick instead, from the camera's own post-sim update, and
+    /// each frame shows it between its last two shots, the way vehicles are drawn between their
+    /// last two poses. Cuts (activation, view switches) and jumps are shown without blending, and
+    /// between a tick and the next frame's blend the camera keeps the shot on screen.
+    struct TickCameraHook {};
+} // namespace games::nfs::rivals
+
+namespace hooks {
+    template<>
+    struct HookTraits<games::nfs::rivals::TickCameraHook> {
+        using Addrs        = games::game_data<games::nfs::Rivals>::ResolvedAddresses;
+        using PatternField = std::optional<std::uintptr_t> Addrs::*;
+
+        static constexpr std::string_view name = "TickCamera";
+
+        using hard_deps = dep_list<games::nfs::rivals::SettingsOverrideHook>;
+        using soft_deps = dep_list<>;
+
+        static constexpr auto required_patterns = std::to_array<PatternField>({
+            &Addrs::cinebot_vtable_ref,
+            &Addrs::cinebot_destructor,
+            &Addrs::cinebot_post_frame,
+            &Addrs::camera_views_post_sim_jump,
+        });
+        static constexpr auto optional_patterns = std::array<PatternField, 0> {};
+
+        using Config = empty_config;
+
+        static auto install(const Addrs &addrs) -> bool;
+    };
+} // namespace hooks
