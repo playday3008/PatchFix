@@ -38,6 +38,9 @@ namespace games {
             /// `mov rcx, [SettingsManager]; lea rdx, DxDisplaySettings TypeInfo; call getter;
             /// mov [cache], rax`; the settings registered as `RenderDevice`.
             std::optional<std::uintptr_t> renderdevice_settings_ref;
+            /// `lea rdx, AntSettings TypeInfo`; `mov rcx, [SettingsManager]`; `call getByType`,
+            /// followed by a read of `InterpolatePoses`.
+            std::optional<std::uintptr_t> ant_settings_ref;
             /// In the main update, the `movsd xmm8, 1.0` just before `cmp [rsi+22h], r14b` picks
             /// the simulation timer's scale from the paused flag, with the main object in `rsi`.
             std::optional<std::uintptr_t> main_pause_scale;
@@ -55,6 +58,9 @@ namespace games {
             /// factor, after the frame's ticks and before the frame-interpolation pass, the
             /// PostFrame update pass and the camera update.
             std::optional<std::uintptr_t> client_frame_factor;
+            /// In the client update, the `call` of the frame-interpolation update the client makes
+            /// on frames without a tick, after `cmp [r14+0Ch], 0` checks the frame's tick count.
+            std::optional<std::uintptr_t> client_frame_interpolation_call;
             /// In `ClientRaceVehicleComponent::onFrameInterpolationUpdate`, the
             /// `test byte [rbx+28h], 10h` right after the call that resets the entity root to the
             /// raw physics pose, with the component in `rbx`.
@@ -136,6 +142,7 @@ namespace games {
             {.name="SETTINGS_APPLY_TYPED",      .field=&ResolvedAddresses::settings_apply_typed,      .offset=0x15, .bytes="48 8B 72 08 48 8B 7C 24 60 48 83 E7 FC 48 8B 06 48 8B CE FF 10 48 8B C8 45 33 C9 4C 8B C7 48 8B D6 E8 ? ? ? ? EB"},
             {.name="CLIENT_SETTINGS_REF",       .field=&ResolvedAddresses::client_settings_ref,       .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 38 98 CA 00 00 00"},
             {.name="GAMETIME_SETTINGS_REF",     .field=&ResolvedAddresses::gametime_settings_ref,     .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? B9 FF 7F 00 00"},
+            {.name="ANT_SETTINGS_REF",          .field=&ResolvedAddresses::ant_settings_ref,          .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 80 78 47 00 B8 01 00 00 00"},
             {.name="RENDERDEVICE_SETTINGS_REF", .field=&ResolvedAddresses::renderdevice_settings_ref, .offset=0x00, .bytes="48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 45 33 C0 48 8D 15"},
             {.name="MAIN_PAUSE_SCALE",          .field=&ResolvedAddresses::main_pause_scale,          .offset=0x00, .bytes="F2 44 0F 10 05 ? ? ? ? 44 38 76 22 74 ? 0F 57 C0 EB ? 41 0F 28 C0 48 8B 05 ? ? ? ?"},
             {.name="RVC_POST_PHYSICS_UPDATE",   .field=&ResolvedAddresses::rvc_post_physics_update,        .offset=0x00,  .bytes="40 55 53 41 54 48 8D 6C 24 B0 48 81 EC 50 01 00 00"},
@@ -146,6 +153,7 @@ namespace games {
             {.name="HUD_SWAY_VELOCITY",         .field=&ResolvedAddresses::hud_sway_velocity,              .offset=0x00,  .bytes="44 0F 28 4C 24 20 44 0F 28 05 ? ? ? ? 48 8B 4B 40"},
             {.name="HUD_SWAY_ACCELERATION",     .field=&ResolvedAddresses::hud_sway_acceleration,          .offset=0x07,  .bytes="0F 28 9F 50 23 00 00 48 8B 4B 48 41 0F 28 D0 41 0F 28 C9"},
             {.name="CLIENT_FRAME_FACTOR",       .field=&ResolvedAddresses::client_frame_factor,            .offset=0x0F,  .bytes="F3 41 0F 10 46 10 E8 ? ? ? ? 48 8B 4B 78 F3 0F 10 7D CF 48 85 C9 0F 84"},
+            {.name="CLIENT_FRAME_INTERP_CALL",  .field=&ResolvedAddresses::client_frame_interpolation_call, .offset=0x38,  .bytes="41 83 7E 0C 00 75 ? F3 41 0F 10 46 08 0F 2F C6 76 ? 80 7D 98 00 74 ? F3 0F 11 45 ? F3 0F 11 7D ? F3 0F 10 45 ? F3 0F 11 45 ? 49 8D 46 20 48 89 45 ? 48 8D 55 ? E8"},
             {.name="LIGHT_COMPONENT_VTABLE",    .field=&ResolvedAddresses::light_component_vtable_ref,     .offset=0x00,  .bytes="48 8D 05 ? ? ? ? 49 89 45 00 49 8D 95 90 01 00 00 48 89 4A 08"},
             {.name="CINEBOT_VTABLE_REF",        .field=&ResolvedAddresses::cinebot_vtable_ref,             .offset=0x0C,  .bytes="48 8B DA 48 8B F9 E8 ? ? ? ? 90 48 8D 05 ? ? ? ? 48 89 07 33 C0 88 84 24 C8 00 00 00"},
             {.name="CINEBOT_DESTRUCTOR",        .field=&ResolvedAddresses::cinebot_destructor,             .offset=0x00,  .bytes="48 89 4C 24 08 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 8B D9 48 8D 05 ? ? ? ? 48 89 01 E8 ? ? ? ? 48 8B 8B 70 05 00 00"},

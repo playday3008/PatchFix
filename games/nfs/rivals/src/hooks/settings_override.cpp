@@ -37,6 +37,7 @@ namespace hooks {
             std::uintptr_t client {};
             std::uintptr_t gametime {};
             std::uintptr_t renderdevice {};
+            std::uintptr_t ant {}; ///< 0 when its signature was not found.
             std::uintptr_t manager_global {};
             GetContainer   get {};
         } g_targets;
@@ -48,6 +49,7 @@ namespace hooks {
             TrackedSetting<float> frame_cap;
             TrackedSetting<float> background_cap;
             TrackedSetting<bool>  vsync;
+            TrackedSetting<bool>  interpolate_poses;
         } g_tracked;
 
 #pragma clang diagnostic push
@@ -83,6 +85,9 @@ namespace hooks {
             if (type_info == g_targets.client) {
                 g_tracked.unlock.apply(field<bool>(object, nr::k_client_visual_frame_interpolation),
                                        unlock ? std::optional(true) : std::nullopt);
+            } else if (type_info == g_targets.ant && g_targets.ant != 0) {
+                g_tracked.interpolate_poses.apply(field<bool>(object, nr::k_ant_interpolate_poses),
+                                                  unlock ? std::optional(true) : std::nullopt);
             } else if (type_info == g_targets.gametime) {
                 g_tracked.frame_cap.apply(
                     field<float>(object, nr::k_gametime_max_variable_fps),
@@ -106,7 +111,10 @@ namespace hooks {
                 return;
             }
             for (const auto type_info :
-                 {g_targets.client, g_targets.gametime, g_targets.renderdevice}) {
+                 {g_targets.client, g_targets.gametime, g_targets.renderdevice, g_targets.ant}) {
+                if (type_info == 0) {
+                    continue;
+                }
                 if (const auto object = g_targets.get(manager, type_info); object != 0) {
                     apply(type_info, object, cfg);
                 }
@@ -149,6 +157,12 @@ namespace hooks {
         g_targets.get            = reinterpret_cast<GetContainer>(mem::insn::read_rel(client + 15));
         // mov rcx, [manager] (+0); lea rdx, TypeInfo (+7)
         g_targets.renderdevice = mem::insn::read_rel(renderdevice + 10);
+        if (addrs.ant_settings_ref) {
+            g_targets.ant = mem::insn::read_rel(*addrs.ant_settings_ref + 3);
+        } else {
+            logger::get()->warn("NFSRivals SettingsOverrideHook: AntSettings not found, animation "
+                                "pose interpolation left to the game");
+        }
 
         const auto capture = addrs.settings_apply_typed.value();
         const auto merge   = capture + k_merge_offset;
@@ -175,12 +189,13 @@ namespace hooks {
         apply_registered(&games::nfs::rivals::registry().config<Tag>());
 
         logger::get()->info("NFSRivals SettingsOverrideHook: installed at 0x{:X} and 0x{:X} "
-                            "(Client 0x{:X}, GameTime 0x{:X}, RenderDevice 0x{:X})",
+                            "(Client 0x{:X}, GameTime 0x{:X}, RenderDevice 0x{:X}, Ant 0x{:X})",
                             capture,
                             merge,
                             g_targets.client,
                             g_targets.gametime,
-                            g_targets.renderdevice);
+                            g_targets.renderdevice,
+                            g_targets.ant);
         return true;
     }
 

@@ -44,6 +44,16 @@ namespace games::nfs::rivals {
     /// `ClientRaceLightComponent` vtable slot of `onPostPhysicsUpdateSync(updateInfo)`, run once
     /// per sim tick, which reads the vehicle's physics pose and publishes it.
     inline constexpr std::size_t k_light_slot_post_physics = 0x160;
+    /// Client: the object its frame-interpolation update runs on.
+    inline constexpr std::size_t k_client_frame_interpolation_target = 0x78;
+    /// Client update frame timing (`r14`): the frame's delta time, its tick count, and the block
+    /// whose address the frame-interpolation update is given.
+    inline constexpr std::size_t k_timing_delta_time = 0x08;
+    inline constexpr std::size_t k_timing_ticks      = 0x0C;
+    inline constexpr std::size_t k_timing_block      = 0x20;
+    /// Client update stack slot (below `rbp`) with this frame's copy of
+    /// `ClientSettings.VisualFrameInterpolation`.
+    inline constexpr std::size_t k_frame_interpolation_enabled_slot = 0x68;
 
     /// Draws race vehicles, and the cameras that follow them, between simulation ticks. The game
     /// simulates at 30 Hz and, each tick, sets every vehicle's root transform and publishes its
@@ -55,6 +65,10 @@ namespace games::nfs::rivals {
     /// again after the frame-interpolation pass resets it and before the cameras update, and puts
     /// the simulated poses back before the next tick. The HUD's sway, computed every frame from
     /// the vehicle's velocity and acceleration, gets the same treatment for those two vectors.
+    /// The engine's own frame-interpolation update, which blends animation poses between the last
+    /// two ticks, only runs on frames without a tick; frames with one would show animated
+    /// characters such as the driver at the tick's pose, a tick ahead of the drawn car, so this
+    /// runs it on those frames too, with no time passing.
     struct VehicleInterpolationHook {};
 } // namespace games::nfs::rivals
 
@@ -83,6 +97,7 @@ namespace hooks {
             &Addrs::hud_sway_velocity,
             &Addrs::hud_sway_acceleration,
             &Addrs::light_component_vtable_ref,
+            &Addrs::client_frame_interpolation_call,
         });
 
         struct Config : config_base<Config> {

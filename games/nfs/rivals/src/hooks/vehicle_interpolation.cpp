@@ -49,6 +49,23 @@ namespace games::nfs::rivals {
         std::uintptr_t g_light_vtable = 0;       ///< Light component vtable, once patched.
         LightUpdate    g_light_update = nullptr; ///< The game's light update the slot held.
 
+        /// What the client hands its frame-interpolation update.
+        struct FrameInterpolationInfo {
+            float          delta_time {};  ///< Time the update advances timelines by.
+            float          factor {};      ///< This frame's interpolation factor.
+            float          prev_factor {}; ///< The factor before this frame's time was added.
+            float          pad {};
+            std::uintptr_t timing_block {};
+        };
+        static_assert(offsetof(FrameInterpolationInfo, timing_block) == 0x10);
+
+        /// The client's frame-interpolation update, `update(target, info)`: the frame-interpolation
+        /// pass, the pre-animation pass, an animation update that blends each character's poses
+        /// from the last two ticks by the factor, and the post-animation pass.
+        using FrameInterpolation = void (*)(std::uintptr_t, const FrameInterpolationInfo *);
+
+        FrameInterpolation g_frame_interpolation = nullptr;
+
         struct Vehicle {
             std::uintptr_t  entity {};
             VehiclePose     pose;                ///< Root and body transform.
@@ -317,6 +334,26 @@ namespace games::nfs::rivals {
             }
         }
 
+        // On a frame with ticks, runs the frame-interpolation update the client only runs on frames
+        // without one, under the same conditions, so animation shows poses blended by `factor`
+        // like the cars. No time passes: the ticks already advanced the timelines it updates.
+        void interpolate_tick_frame(const mem::Registers &regs, float factor) {
+            const auto target =
+                mem::read<std::uintptr_t>(regs.rbx + k_client_frame_interpolation_target);
+            if (target == 0 || mem::read<float>(regs.r14 + k_timing_delta_time) <= 0.0F ||
+                mem::read<std::uint8_t>(regs.rbp - k_frame_interpolation_enabled_slot) == 0) {
+                return;
+            }
+            const FrameInterpolationInfo info {
+                .delta_time   = 0.0F,
+                .factor       = factor,
+                .prev_factor  = factor,
+                .pad          = 0.0F,
+                .timing_block = regs.r14 + k_timing_block,
+            };
+            g_frame_interpolation(target, &info);
+        }
+
         void restore_all() {
             for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
                 if (v.overwritten) {
@@ -406,6 +443,15 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const auto factor = mem::read<float>(regs.rbp - k_frame_factor_slot);
+                // Outside the lock: the update runs game code, animation jobs among it.
+                if (draw_vehicles(factor) && g_frame_interpolation != nullptr &&
+                    mem::read<std::int32_t>(regs.r14 + k_timing_ticks) != 0) {
+                    interpolate_tick_frame(regs, factor);
+                }
+            }
+
+            // Writes every vehicle's pose for this frame; false while interpolation is off.
+            static auto draw_vehicles(float factor) -> bool {
                 const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
                 if (!active()) {
                     if (g_was_active) {
@@ -419,7 +465,7 @@ namespace games::nfs::rivals {
                         g_was_active = false;
                     }
                     g_ticks = 0;
-                    return;
+                    return false;
                 }
                 g_was_active      = true;
                 const int  ticks  = std::exchange(g_ticks, 0);
@@ -448,6 +494,7 @@ namespace games::nfs::rivals {
                 for (auto &[component, vehicle] : vehicles()) {
                     vehicle.snapped = false;
                 }
+                return true;
             }
         };
 
@@ -631,6 +678,14 @@ namespace hooks {
             logger::get()->warn(
                 "NFSRivals VehicleInterpolationHook: HUD sway sites not found, left "
                 "unsmoothed, and camera cuts lose anchoring to the player's car");
+        }
+        if (addrs.client_frame_interpolation_call) {
+            nr::g_frame_interpolation = reinterpret_cast<nr::FrameInterpolation>(
+                mem::insn::read_rel(*addrs.client_frame_interpolation_call + 1));
+        } else {
+            logger::get()->warn(
+                "NFSRivals VehicleInterpolationHook: frame-interpolation update not found, "
+                "animation left a tick ahead on frames with a tick");
         }
         if (addrs.light_component_vtable_ref) {
             nr::patch_light_component(*addrs.light_component_vtable_ref);

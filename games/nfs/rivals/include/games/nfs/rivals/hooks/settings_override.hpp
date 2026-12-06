@@ -37,6 +37,10 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_gametime_max_inactive_variable_fps = 0x38;
     /// `DxDisplaySettings.VSyncEnable` (bool), registered as `RenderDevice`; read on every Present.
     inline constexpr std::size_t k_renderdevice_vsync_enable = 0x72;
+    /// `AntSettings.InterpolatePoses` (bool): blend animation poses between the last two ticks on
+    /// frames between them, so animated characters such as the driver move like the interpolated
+    /// cars; turned on while unlocked.
+    inline constexpr std::size_t k_ant_interpolate_poses = 0x47;
 
     /// Frame cap to write for an INI cap: `cap` when it is finite and at least 1, otherwise 0,
     /// which the engine treats as uncapped. NaN and infinities never reach the engine.
@@ -135,7 +139,9 @@ namespace hooks {
             &Addrs::gametime_settings_ref,
             &Addrs::renderdevice_settings_ref,
         });
-        static constexpr auto optional_patterns = std::array<PatternField, 0> {};
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
+            &Addrs::ant_settings_ref,
+        });
 
         struct Config : config_base<Config> {
             ini_field<bool>  unlock {"FPS", "Unlock", true};
