@@ -34,6 +34,20 @@ namespace games::nfs::rivals {
     /// went straight from waiting to done without blending, i.e. a cut.
     inline constexpr std::size_t k_cinebot_mode_target = 0x88;
     inline constexpr std::size_t k_cinebot_mode_jumped = 0x60;
+    /// Traced only: the size of the mode-state list, and a byte set while the newest started
+    /// state is still blending.
+    inline constexpr std::size_t k_cinebot_modes_size = 0x470;
+    inline constexpr std::size_t k_cinebot_blending   = 0x650;
+    /// Traced only. Cinebot mode state: its transition's eased progress, elapsed time and status
+    /// (0 waiting, 1 blending, 2 done), and its `CinebotTransitionData`, which holds the delay,
+    /// the blend time and the blend type.
+    inline constexpr std::size_t k_cinebot_mode_progress    = 0x08;
+    inline constexpr std::size_t k_cinebot_mode_elapsed     = 0x0C;
+    inline constexpr std::size_t k_cinebot_mode_status      = 0x10;
+    inline constexpr std::size_t k_cinebot_mode_transition  = 0x68;
+    inline constexpr std::size_t k_cinebot_transition_delay = 0x10;
+    inline constexpr std::size_t k_cinebot_transition_time  = 0x14;
+    inline constexpr std::size_t k_cinebot_transition_blend = 0x20;
 
     /// Runs the race cameras at the simulation's rate. Cinebot, the camera system behind the chase
     /// camera, evaluates its shot every frame, and much of it steps once per evaluation rather than

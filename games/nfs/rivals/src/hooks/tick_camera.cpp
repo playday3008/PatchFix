@@ -72,6 +72,45 @@ namespace games::nfs::rivals {
             return reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get();
         }
 
+        /// The newest Cinebot mode state of a camera after a tick's evaluation, for the trace.
+        struct Blend {
+            std::uintptr_t state {};
+            std::uintptr_t target {};
+            std::uint32_t  states {};
+            float          progress {};
+            float          elapsed {};
+            std::uint32_t  status {};
+            bool           jumped {};
+            bool           blending {};
+            float          delay {-1.0F};
+            float          time {-1.0F};
+            std::uint32_t  type {};
+        };
+
+        auto read_blend(std::uintptr_t camera) -> Blend {
+            Blend      b {};
+            const auto list = camera + k_cinebot_modes;
+            const auto tail = mem::read<std::uintptr_t>(list + k_cinebot_modes_tail);
+            b.states        = mem::read<std::uint32_t>(camera + k_cinebot_modes_size);
+            b.blending      = mem::read<std::uint8_t>(camera + k_cinebot_blending) != 0;
+            if (tail == 0 || tail == list) {
+                return b;
+            }
+            b.state               = mem::read<std::uintptr_t>(tail + k_cinebot_mode_node_state);
+            b.target              = mem::read<std::uintptr_t>(b.state + k_cinebot_mode_target);
+            b.progress            = mem::read<float>(b.state + k_cinebot_mode_progress);
+            b.elapsed             = mem::read<float>(b.state + k_cinebot_mode_elapsed);
+            b.status              = mem::read<std::uint32_t>(b.state + k_cinebot_mode_status);
+            b.jumped              = mem::read<std::uint8_t>(b.state + k_cinebot_mode_jumped) != 0;
+            const auto transition = mem::read<std::uintptr_t>(b.state + k_cinebot_mode_transition);
+            if (transition != 0) {
+                b.delay = mem::read<float>(transition + k_cinebot_transition_delay);
+                b.time  = mem::read<float>(transition + k_cinebot_transition_time);
+                b.type  = mem::read<std::uint32_t>(transition + k_cinebot_transition_blend);
+            }
+            return b;
+        }
+
         /// What happened to a camera: evaluated on a tick (`T`), shown between ticks on a frame
         /// (`F`), or left to evaluate itself on a frame for want of a shot from this tick (`R`).
         struct CameraEvent {
@@ -83,6 +122,8 @@ namespace games::nfs::rivals {
             bool                 snapped {};
             float                factor {};
             std::array<float, 3> pos {};
+            std::array<float, 3> fwd {};
+            Blend                blend {}; ///< On ticks only.
         };
 
         constexpr std::size_t                    k_camera_events = 2000;
@@ -111,6 +152,8 @@ namespace games::nfs::rivals {
                 .snapped = snapped,
                 .factor  = factor,
                 .pos     = {t.trans.at(0), t.trans.at(1), t.trans.at(2)},
+                .fwd     = {t.forward.at(0), t.forward.at(1), t.forward.at(2)},
+                .blend   = kind == 'T' ? read_blend(camera) : Blend {},
             };
             g_event_next  = (g_event_next + 1) % k_camera_events;
             g_event_count = std::min(g_event_count + 1, k_camera_events);
@@ -240,7 +283,7 @@ namespace games::nfs::rivals {
             const auto &e =
                 g_events.at((g_event_next + k_camera_events - g_event_count + i) % k_camera_events);
             logger::get()->info("[Trace] c {:.1f} {} cam={:#x} tick={} hint={} snap={} k={:.3f} "
-                                "pos=({:.2f},{:.2f},{:.2f})",
+                                "pos=({:.2f},{:.2f},{:.2f}) fwd=({:.3f},{:.3f},{:.3f})",
                                 e.ms,
                                 e.kind,
                                 e.camera,
@@ -250,7 +293,27 @@ namespace games::nfs::rivals {
                                 e.factor,
                                 e.pos.at(0),
                                 e.pos.at(1),
-                                e.pos.at(2));
+                                e.pos.at(2),
+                                e.fwd.at(0),
+                                e.fwd.at(1),
+                                e.fwd.at(2));
+            if (e.kind == 'T') {
+                const auto &b = e.blend;
+                logger::get()->info("[Trace]   mode state={:#x} target={:#x} states={} status={} "
+                                    "progress={:.3f} elapsed={:.3f} jumped={} blending={} "
+                                    "delay={:.3f} time={:.3f} type={}",
+                                    b.state,
+                                    b.target,
+                                    b.states,
+                                    b.status,
+                                    b.progress,
+                                    b.elapsed,
+                                    b.jumped ? 1 : 0,
+                                    b.blending ? 1 : 0,
+                                    b.delay,
+                                    b.time,
+                                    b.type);
+            }
         }
         g_event_count = 0;
     }
