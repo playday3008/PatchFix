@@ -84,6 +84,16 @@ namespace games {
             /// In the Ginsu player's render, `movss [rbx+220h], xmm0` storing a changed target
             /// frequency, right after the slew restarted; player in `rbx`, slew length in `xmm3`.
             std::optional<std::uintptr_t> ginsu_slew_restart;
+            /// In the map widget update, `movaps xmm0, xmm7` before the cursor velocity is scaled
+            /// by `xmm7 = 1 - FrictionalForce`; frame time in `xmm10`, widget data in `rsi`.
+            std::optional<std::uintptr_t> map_cursor_decay;
+            /// `mulps xmm2, xmm0` scaling the cursor's input velocity by the widget's gain.
+            std::optional<std::uintptr_t> map_cursor_impulse;
+            /// `mulps xmm1, xmm0` multiplying velocity * frame time by the frame time again.
+            std::optional<std::uintptr_t> map_cursor_move;
+            /// In the map zoom update, `mulss xmm2, [rcx+4F4h]` scaling the frame time by the zoom
+            /// rate; frame time in `xmm1` and `xmm2`.
+            std::optional<std::uintptr_t> map_zoom_step;
             /// In the UI movie slot update, `mov rcx, [rdi+8]` reading the slot's player after the
             /// slot's critical section is released; slot in `rdi`.
             std::optional<std::uintptr_t> movie_poll_player;
@@ -137,6 +147,10 @@ namespace games {
             {.name="CINEBOT_POST_FRAME",        .field=&ResolvedAddresses::cinebot_post_frame,             .offset=0x00,  .bytes="48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9 E8 ? ? ? ? 80 7F 10 00 75 ? 48 83 BB 78 05 00 00 00"},
             {.name="CAMERA_VIEWS_POST_SIM_JUMP",.field=&ResolvedAddresses::camera_views_post_sim_jump,     .offset=0x16,  .bytes="F3 0F 10 57 0C F3 0F 10 0F 45 33 C9 48 8B 74 24 48 48 83 C4 30 5F E9"},
             {.name="GINSU_SLEW_RESTART",        .field=&ResolvedAddresses::ginsu_slew_restart,             .offset=0x1B,  .bytes="0F 2E 83 20 02 00 00 F3 0F 59 D9 74 1C 8B 83 24 02 00 00 F3 0F 11 9B 18 02 00 00 F3 0F 11 83 20 02 00 00 89 83 1C 02 00 00"},
+            {.name="MAP_CURSOR_DECAY",          .field=&ResolvedAddresses::map_cursor_decay,               .offset=0x08,  .bytes="F3 0F 5C BE 08 01 00 00 0F 28 C7 0F C6 C0 00 0F 59 83 00 02 00 00 0F 29 83 00 02 00 00"},
+            {.name="MAP_CURSOR_IMPULSE",        .field=&ResolvedAddresses::map_cursor_impulse,             .offset=0x07,  .bytes="0F 14 D1 0F C6 C0 00 0F 59 D0 0F 58 93 00 02 00 00 0F 29 93 00 02 00 00"},
+            {.name="MAP_CURSOR_MOVE",           .field=&ResolvedAddresses::map_cursor_move,                .offset=0x07,  .bytes="0F 59 8B 00 02 00 00 0F 59 C8 0F 58 8B D0 01 00 00 0F 29 8B D0 01 00 00"},
+            {.name="MAP_ZOOM_STEP",             .field=&ResolvedAddresses::map_zoom_step,                  .offset=0x03,  .bytes="0F 28 D1 F3 0F 59 91 F4 04 00 00 F3 0F 59 D1"},
             {.name="LOOSE_PART_WOBBLE_AMP",     .field=&ResolvedAddresses::loose_part_wobble_amplitude,    .offset=0x00,  .bytes="48 8B 57 60 44 8B 4A FC 41 83 F9 02 73 ? 45 85"},
             {.name="AREA_ENTRY_LOAD",           .field=&ResolvedAddresses::area_entry_load,                .offset=0x00,  .bytes="49 8B 46 20 F3 0F 10 50 14 F3 41 0F 59 D0"},
             {.name="MOVIE_POLL_PLAYER",         .field=&ResolvedAddresses::movie_poll_player,              .offset=0x00,  .bytes="48 8B 4F 08 48 85 C9 74 40 E8 ? ? ? ? 84 C0 75 37 48 8B 4F 08 E8"},

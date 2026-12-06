@@ -4,6 +4,7 @@
 
 #include "games/nfs/rivals/hooks/engine_sound.hpp"
 #include "games/nfs/rivals/hooks/loose_part_wobble.hpp"
+#include "games/nfs/rivals/hooks/map_cursor.hpp"
 #include "games/nfs/rivals/hooks/movie_player_lock.hpp"
 #include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/hooks/settings_override.hpp"
@@ -18,6 +19,7 @@ namespace games::nfs::rivals {
                                       TickCameraHook,
                                       LoosePartWobbleHook,
                                       EngineSoundHook,
+                                      MapCursorHook,
                                       MoviePlayerLockHook,
                                       PauseHook,
                                       TraceHook>;
