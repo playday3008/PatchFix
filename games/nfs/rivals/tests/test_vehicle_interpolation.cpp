@@ -196,6 +196,14 @@ TEST_CASE("lerp clamps the factor and treats NaN as the end vector", "[nfs-rival
     CHECK(games::nfs::rivals::lerp(a, b, std::nanf("")).xyzw.at(0) == 3.0F);
 }
 
+TEST_CASE("scalar lerp blends, clamps the factor and treats NaN as the end value",
+          "[nfs-rivals][interp]") {
+    CHECK(games::nfs::rivals::lerp(1.0F, 3.0F, 0.25F) == Approx(1.5F));
+    CHECK(games::nfs::rivals::lerp(1.0F, 3.0F, -1.0F) == 1.0F);
+    CHECK(games::nfs::rivals::lerp(1.0F, 3.0F, 5.0F) == 3.0F);
+    CHECK(games::nfs::rivals::lerp(1.0F, 3.0F, std::nanf("")) == 3.0F);
+}
+
 TEST_CASE("VectorHistory blends the last two ticks and starts from the first value",
           "[nfs-rivals][interp]") {
     games::nfs::rivals::VectorHistory history;

@@ -262,18 +262,23 @@ namespace games::nfs::rivals {
         std::array<float, 4> xyzw {};
     };
 
-    /// Vector `t` of the way from `a` to `b` in the first three lanes; the fourth comes from `b`.
-    /// `t` is clamped to [0, 1] and NaN counts as 1.
-    [[nodiscard]] inline auto lerp(const Vector4 &a, const Vector4 &b, float t) -> Vector4 {
+    /// Value `t` of the way from `a` to `b`. `t` is clamped to [0, 1] and NaN counts as 1.
+    [[nodiscard]] inline auto lerp(float a, float b, float t) -> float {
         if (std::isnan(t) || t >= 1.0F) {
             return b;
         }
         if (t <= 0.0F) {
             return a;
         }
+        return a + ((b - a) * t);
+    }
+
+    /// Vector `t` of the way from `a` to `b` in the first three lanes; the fourth comes from `b`.
+    /// `t` is clamped to [0, 1] and NaN counts as 1.
+    [[nodiscard]] inline auto lerp(const Vector4 &a, const Vector4 &b, float t) -> Vector4 {
         Vector4 out = b;
         for (std::size_t i = 0; i < 3; ++i) {
-            out.xyzw.at(i) = a.xyzw.at(i) + ((b.xyzw.at(i) - a.xyzw.at(i)) * t);
+            out.xyzw.at(i) = lerp(a.xyzw.at(i), b.xyzw.at(i), t);
         }
         return out;
     }

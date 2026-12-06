@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <mutex>
 #include <string_view>
@@ -49,6 +50,25 @@ namespace games::nfs::rivals {
         std::uintptr_t g_light_vtable = 0;       ///< Light component vtable, once patched.
         LightUpdate    g_light_update = nullptr; ///< The game's light update the slot held.
 
+        /// Active aero component's per-tick update, `update(component, updateInfo)`.
+        using AeroUpdate = std::uintptr_t (*)(std::uintptr_t, const void *);
+
+        /// `ProxyPropertyWriter<float>::operator=(writer, value)`: stores the value and copies it
+        /// into every connected field.
+        using SetFloat = void (*)(std::uintptr_t, const float *);
+
+        std::uintptr_t g_aero_vtable = 0;       ///< Active aero component vtable, once patched.
+        AeroUpdate     g_aero_update = nullptr; ///< The game's aero update the slot held.
+        SetFloat       g_set_float   = nullptr;
+
+        using AeroValues = std::array<float, k_aero_value_count>;
+
+        struct Aero {
+            std::uintptr_t component {};
+            AeroValues     prev {}; ///< Its values before the tick that last updated it.
+            std::uint32_t  tick {}; ///< That tick, as counted by g_tick_count.
+        };
+
         /// `ClientFxComponent` update of one effect group, `update(group, culled)`.
         using FxGroupUpdate = void (*)(std::uintptr_t, std::uintptr_t);
 
@@ -67,6 +87,7 @@ namespace games::nfs::rivals {
             bool            overwritten {false};    ///< Root holds an interpolated pose.
             bool            snapped {false};        ///< A tick this frame was a jump, not blended.
             std::vector<std::uintptr_t> lights;     ///< Its `ClientRaceLightComponent`s.
+            std::vector<Aero>           aero;       ///< Its active aero components.
             std::vector<std::uintptr_t> fx_groups;  ///< Effect groups its latest ticks placed.
             std::vector<std::uintptr_t> fx_pending; ///< Effect groups this frame's ticks placed.
         };
@@ -105,8 +126,9 @@ namespace games::nfs::rivals {
             return instance;
         }
 
-        int  g_ticks      = 0;     ///< Sim ticks since the last camera update.
-        bool g_was_active = false; ///< Interpolation ran on the last camera update.
+        int           g_ticks      = 0;     ///< Sim ticks since the last camera update.
+        std::uint32_t g_tick_count = 0;     ///< Sim ticks so far; wraps.
+        bool          g_was_active = false; ///< Interpolation ran on the last camera update.
 
         // Trace of frames that make the drawn car step back: several ticks in one frame, or the
         // interpolation factor going back without a tick. Main thread only.
@@ -326,6 +348,40 @@ namespace games::nfs::rivals {
             }
         }
 
+        auto read_aero(std::uintptr_t aero) -> AeroValues {
+            return mem::read<AeroValues>(aero + k_aero_values);
+        }
+
+        // Publishes each of the vehicle's active aero values `t` of the way from before its latest
+        // tick to after it, dropping components that no longer belong to the vehicle. A component
+        // the latest tick did not update shows its values as they are. Unchanged values are not
+        // published again.
+        void write_aero(std::uintptr_t component, Vehicle &v, float t) {
+            std::erase_if(v.aero, [component](const Aero &aero) -> bool {
+                return mem::read<std::uintptr_t>(aero.component) != g_aero_vtable ||
+                       mem::read<std::uintptr_t>(aero.component + k_aero_vehicle_component) !=
+                           component;
+            });
+            for (Aero &aero : v.aero) {
+                const AeroValues latest = read_aero(aero.component);
+                if (v.snapped) {
+                    // Hold the latest values for the rest of the tick, not only this frame.
+                    aero.prev = latest;
+                }
+                const float blend = aero.tick == g_tick_count ? t : 1.0F;
+                for (std::size_t i = 0; i < k_aero_value_count; ++i) {
+                    const float value = lerp(aero.prev.at(i), latest.at(i), blend);
+                    const auto  writer =
+                        aero.component + k_aero_writers + (i * k_aero_writer_stride);
+                    if (std::bit_cast<std::uint32_t>(
+                            mem::read<float>(writer + k_float_writer_value)) !=
+                        std::bit_cast<std::uint32_t>(value)) {
+                        g_set_float(writer, &value);
+                    }
+                }
+            }
+        }
+
         /// An effect group to place again this frame from the drawn pose.
         struct FxWork {
             std::uintptr_t  group {};
@@ -432,6 +488,7 @@ namespace games::nfs::rivals {
                                            .overwritten      = false,
                                            .snapped          = false,
                                            .lights           = {},
+                                           .aero             = {},
                                            .fx_groups        = {},
                                            .fx_pending       = {},
                                        });
@@ -476,6 +533,7 @@ namespace games::nfs::rivals {
                     });
                 }
                 ++g_ticks;
+                ++g_tick_count;
             }
         };
 
@@ -503,7 +561,11 @@ namespace games::nfs::rivals {
                 if (!active()) {
                     if (g_was_active) {
                         restore_all();
-                        for_each_vehicle([](std::uintptr_t /*component*/, Vehicle &v) -> void {
+                        for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
+                            if (g_aero_vtable != 0) {
+                                write_aero(component, v, 1.0F);
+                            }
+                            v.aero.clear();
                             v.pose.reset();
                             v.cache_pose.reset();
                             v.velocity.reset();
@@ -531,6 +593,9 @@ namespace games::nfs::rivals {
                     v.shown = body;
                     write_property(component + k_rvc_body_property, body);
                     write_lights(component, v, body);
+                    if (g_aero_vtable != 0) {
+                        write_aero(component, v, v.snapped ? 1.0F : factor);
+                    }
                     if (g_fx_group_update != nullptr) {
                         queue_effects(v, ticked, body);
                     }
@@ -704,6 +769,67 @@ namespace games::nfs::rivals {
             }
         }
 
+        // Active aero component's per-tick update: runs the game's, then notes the component under
+        // its vehicle with the values it started from, so that every frame FrameStart publishes
+        // values between those and the ones this tick reached.
+        auto aero_update(std::uintptr_t aero, const void *const update_info) -> std::uintptr_t {
+            const AeroValues                             before = read_aero(aero);
+            const auto                                   result = g_aero_update(aero, update_info);
+            const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+            if (!active()) {
+                return result;
+            }
+            const auto vehicle = mem::read<std::uintptr_t>(aero + k_aero_vehicle_component);
+            const auto it      = vehicles().find(vehicle);
+            if (tracing()) {
+                static std::array<bool, 2> logged {};
+                const bool                 tracked = it != vehicles().end();
+                if (!std::exchange(logged.at(tracked ? 1 : 0), true)) {
+                    logger::get()->info("[Trace] aero component {:#x} vehicle {:#x} tracked={}",
+                                        aero,
+                                        vehicle,
+                                        tracked ? 1 : 0);
+                }
+            }
+            if (it != vehicles().end()) {
+                auto      &list  = it->second.aero;
+                const auto found = std::ranges::find(list, aero, &Aero::component);
+                if (found == list.end()) {
+                    list.push_back({.component = aero, .prev = before, .tick = g_tick_count});
+                } else {
+                    found->prev = before;
+                    found->tick = g_tick_count;
+                }
+            }
+            return result;
+        }
+
+        // Wraps the active aero component's per-tick update with the function above, after
+        // checking the slot still holds the update this was written against (`mov rax, rsp;
+        // mov [rax+8], rbx`).
+        void patch_aero_component(std::uintptr_t vtable_ref) {
+            const auto     vtable   = mem::insn::read_rel(vtable_ref + 3);
+            const auto     original = mem::read<std::uintptr_t>(vtable + k_aero_slot_update);
+            constexpr auto k_prologue =
+                std::to_array<std::uint8_t>({0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08});
+            if (!std::ranges::equal(mem::span_at<const std::uint8_t>(original, k_prologue.size()),
+                                    k_prologue)) {
+                logger::get()->warn("NFSRivals VehicleInterpolationHook: active aero vtable 0x{:X} "
+                                    "is not as expected, aero left at the tick rate",
+                                    vtable);
+                return;
+            }
+            g_aero_update = reinterpret_cast<AeroUpdate>(original);
+            g_aero_vtable = vtable;
+            if (!mem::write(vtable + k_aero_slot_update,
+                            reinterpret_cast<std::uintptr_t>(&aero_update))) {
+                g_aero_vtable = 0;
+                logger::get()->warn(
+                    "NFSRivals VehicleInterpolationHook: could not patch the active "
+                    "aero vtable, aero left at the tick rate");
+            }
+        }
+
         template<typename Functor>
         auto install_one(mem::MidHook &slot, std::uintptr_t addr) -> bool {
             auto result = mem::hook::make<Functor>(addr);
@@ -787,6 +913,15 @@ namespace hooks {
         } else {
             logger::get()->warn(
                 "NFSRivals VehicleInterpolationHook: light component not found, headlights left at "
+                "the tick rate");
+        }
+        if (addrs.aero_component_vtable_ref && addrs.float_property_assign_call) {
+            nr::g_set_float = reinterpret_cast<nr::SetFloat>(
+                mem::insn::read_rel(*addrs.float_property_assign_call + 1));
+            nr::patch_aero_component(*addrs.aero_component_vtable_ref);
+        } else {
+            logger::get()->warn(
+                "NFSRivals VehicleInterpolationHook: active aero not found, left at "
                 "the tick rate");
         }
         logger::get()->info("NFSRivals VehicleInterpolationHook: installed (frame start at 0x{:X})",

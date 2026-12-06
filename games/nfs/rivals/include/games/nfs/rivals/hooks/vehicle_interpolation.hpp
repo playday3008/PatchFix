@@ -55,6 +55,18 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_fx_root              = 0x5C0;
     /// FX effect group: its `ClientFxComponent`.
     inline constexpr std::size_t k_fx_group_component = 0xB8;
+    /// Active aero component (spoilers and air brakes): its `ClientRaceVehicleComponent`, the
+    /// eight values its per-tick update eases towards speed-dependent targets, and the eight
+    /// float property writers (0x28 apart) it publishes them through, writer `i` taking value `i`.
+    inline constexpr std::size_t k_aero_vehicle_component = 0x180;
+    inline constexpr std::size_t k_aero_values            = 0x2C8;
+    inline constexpr std::size_t k_aero_writers           = 0x188;
+    inline constexpr std::size_t k_aero_writer_stride     = 0x28;
+    inline constexpr std::size_t k_aero_value_count       = 8;
+    /// Active aero component vtable slot of its per-tick update, `update(component, updateInfo)`.
+    inline constexpr std::size_t k_aero_slot_update = 0x160;
+    /// `ProxyPropertyWriter<float>`: the value it last published.
+    inline constexpr std::size_t k_float_writer_value = 0x18;
 
     /// Draws race vehicles, and the cameras that follow them, between simulation ticks. The game
     /// simulates at 30 Hz and, each tick, sets every vehicle's root transform and publishes its
@@ -67,7 +79,9 @@ namespace games::nfs::rivals {
     /// the simulated poses back before the next tick. The HUD's sway, computed every frame from
     /// the vehicle's velocity and acceleration, gets the same treatment for those two vectors.
     /// The car's particle effects (exhaust, nitrous, sparks, smoke) are placed each tick from the
-    /// simulated pose; each frame their emitters are placed again from the drawn one.
+    /// simulated pose; each frame their emitters are placed again from the drawn one. Active aero
+    /// (spoilers, air brakes) moves only on ticks; each frame its values are published blended
+    /// between the last two ticks.
     struct VehicleInterpolationHook {};
 
     /// Where a vehicle was simulated on the latest tick and on the one before it.
@@ -107,6 +121,8 @@ namespace hooks {
             &Addrs::hud_sway_velocity,
             &Addrs::hud_sway_acceleration,
             &Addrs::light_component_vtable_ref,
+            &Addrs::aero_component_vtable_ref,
+            &Addrs::float_property_assign_call,
             &Addrs::fx_group_update,
         });
 
