@@ -75,6 +75,10 @@ namespace games {
             /// In the `ClientRaceLightComponent` constructor, `lea rax, [vtable]` before it is
             /// stored to the object.
             std::optional<std::uintptr_t> light_component_vtable_ref;
+            /// Entry of the `ClientFxComponent` update of one effect group, `update(group,
+            /// culled)`, which places the group's emitters from the component's copy of the
+            /// vehicle's root.
+            std::optional<std::uintptr_t> fx_group_update;
             /// In the `CinebotCamera` constructor, `lea rax, [vtable]` before it is stored to the
             /// object.
             std::optional<std::uintptr_t> cinebot_vtable_ref;
@@ -166,6 +170,7 @@ namespace games {
             {.name="HUD_SWAY_ACCELERATION",     .field=&ResolvedAddresses::hud_sway_acceleration,          .offset=0x07,  .bytes="0F 28 9F 50 23 00 00 48 8B 4B 48 41 0F 28 D0 41 0F 28 C9"},
             {.name="CLIENT_FRAME_FACTOR",       .field=&ResolvedAddresses::client_frame_factor,            .offset=0x0F,  .bytes="F3 41 0F 10 46 10 E8 ? ? ? ? 48 8B 4B 78 F3 0F 10 7D CF 48 85 C9 0F 84"},
             {.name="CLIENT_FRAME_INTERP_CALL",  .field=&ResolvedAddresses::client_frame_interpolation_call, .offset=0x38,  .bytes="41 83 7E 0C 00 75 ? F3 41 0F 10 46 08 0F 2F C6 76 ? 80 7D 98 00 74 ? F3 0F 11 45 ? F3 0F 11 7D ? F3 0F 10 45 ? F3 0F 11 45 ? 49 8D 46 20 48 89 45 ? 48 8D 55 ? E8"},
+            {.name="FX_GROUP_UPDATE",           .field=&ResolvedAddresses::fx_group_update,                .offset=0x00,  .bytes="40 55 41 54 41 55 41 56 41 57 48 8D AC 24 00 E7 FF FF B8 00 1A 00 00 E8 ? ? ? ? 48 2B E0 48 C7 45 88 FE FF FF FF"},
             {.name="LIGHT_COMPONENT_VTABLE",    .field=&ResolvedAddresses::light_component_vtable_ref,     .offset=0x00,  .bytes="48 8D 05 ? ? ? ? 49 89 45 00 49 8D 95 90 01 00 00 48 89 4A 08"},
             {.name="CINEBOT_VTABLE_REF",        .field=&ResolvedAddresses::cinebot_vtable_ref,             .offset=0x0C,  .bytes="48 8B DA 48 8B F9 E8 ? ? ? ? 90 48 8D 05 ? ? ? ? 48 89 07 33 C0 88 84 24 C8 00 00 00"},
             {.name="CINEBOT_DESTRUCTOR",        .field=&ResolvedAddresses::cinebot_destructor,             .offset=0x00,  .bytes="48 89 4C 24 08 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 8B D9 48 8D 05 ? ? ? ? 48 89 01 E8 ? ? ? ? 48 8B 8B 70 05 00 00"},

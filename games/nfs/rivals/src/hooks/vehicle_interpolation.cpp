@@ -66,18 +66,26 @@ namespace games::nfs::rivals {
 
         FrameInterpolation g_frame_interpolation = nullptr;
 
+        /// `ClientFxComponent` update of one effect group, `update(group, culled)`.
+        using FxGroupUpdate = void (*)(std::uintptr_t, std::uintptr_t);
+
+        FxGroupUpdate g_fx_group_update = nullptr;
+        bool          g_fx_replaying    = false; ///< The plugin itself is running the update.
+
         struct Vehicle {
             std::uintptr_t  entity {};
-            VehiclePose     pose;                ///< Root and body transform.
-            VehiclePose     cache_pose;          ///< `RaceVehicleTransform`.
-            LinearTransform shown;               ///< Root pose written this frame.
-            VectorHistory   velocity;            ///< Physics body's linear velocity.
-            VectorHistory   acceleration;        ///< Entity's acceleration.
-            Vector4         velocity_now;        ///< Velocity blended for this frame.
-            Vector4         acceleration_now;    ///< Acceleration blended for this frame.
-            bool            overwritten {false}; ///< Root holds an interpolated pose.
-            bool            snapped {false};     ///< A tick this frame was a jump, not blended.
-            std::vector<std::uintptr_t> lights;  ///< Its `ClientRaceLightComponent`s.
+            VehiclePose     pose;                   ///< Root and body transform.
+            VehiclePose     cache_pose;             ///< `RaceVehicleTransform`.
+            LinearTransform shown;                  ///< Root pose written this frame.
+            VectorHistory   velocity;               ///< Physics body's linear velocity.
+            VectorHistory   acceleration;           ///< Entity's acceleration.
+            Vector4         velocity_now;           ///< Velocity blended for this frame.
+            Vector4         acceleration_now;       ///< Acceleration blended for this frame.
+            bool            overwritten {false};    ///< Root holds an interpolated pose.
+            bool            snapped {false};        ///< A tick this frame was a jump, not blended.
+            std::vector<std::uintptr_t> lights;     ///< Its `ClientRaceLightComponent`s.
+            std::vector<std::uintptr_t> fx_groups;  ///< Effect groups its latest ticks placed.
+            std::vector<std::uintptr_t> fx_pending; ///< Effect groups this frame's ticks placed.
         };
 
         // Every callback runs on the client's main thread except possibly the destructor hook,
@@ -94,6 +102,7 @@ namespace games::nfs::rivals {
         mem::MidHook         g_reset_hook;
         mem::MidHook         g_sway_velocity_hook;
         mem::MidHook         g_sway_acceleration_hook;
+        mem::MidHook         g_fx_hook;
 #pragma clang diagnostic pop
 
         // Tracked vehicles by race vehicle component, and scratch space for iterating them.
@@ -354,6 +363,71 @@ namespace games::nfs::rivals {
             g_frame_interpolation(target, &info);
         }
 
+        /// An effect group to place again this frame from the drawn pose.
+        struct FxWork {
+            std::uintptr_t  group {};
+            std::uintptr_t  component {};
+            LinearTransform body;
+        };
+
+        auto fx_work() -> std::vector<FxWork> & {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+            static std::vector<FxWork> instance;
+#pragma clang diagnostic pop
+            return instance;
+        }
+
+        /// More effect groups than a component has; a longer list is not one.
+        constexpr std::uintptr_t k_max_fx_groups = 64;
+
+        // Whether `group` is still one of its FX component's effect groups.
+        auto fx_group_live(std::uintptr_t component, std::uintptr_t group) -> bool {
+            const auto begin = mem::read<std::uintptr_t>(component + k_fx_groups_begin);
+            const auto end   = mem::read<std::uintptr_t>(component + k_fx_groups_end);
+            if (end < begin || end - begin > k_max_fx_groups * k_fx_group_entry_size) {
+                return false;
+            }
+            for (auto entry = begin; entry < end; entry += k_fx_group_entry_size) {
+                if (mem::read<std::uintptr_t>(entry) == group) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Queues the effect groups the vehicle's latest ticks placed, unless culled, to be placed
+        // from `body`. After a frame with ticks, the groups those ticks placed become the ones to
+        // follow.
+        void queue_effects(Vehicle &v, bool ticked, const LinearTransform &body) {
+            if (ticked) {
+                v.fx_groups.swap(v.fx_pending);
+                v.fx_pending.clear();
+            }
+            for (const std::uintptr_t group : v.fx_groups) {
+                const auto component = mem::read<std::uintptr_t>(group + k_fx_group_component);
+                if (component != 0 && fx_group_live(component, group)) {
+                    fx_work().push_back({.group = group, .component = component, .body = body});
+                }
+            }
+        }
+
+        // Has the game place every queued effect group's emitters from the drawn pose: puts that
+        // into the group's copy of the vehicle root, runs the group update, and puts the tick's
+        // copy back. Effects the tick started are already running, so the update only moves them.
+        void replay_effects() {
+            for (const FxWork &work : fx_work()) {
+                auto &root = mem::span_at<LinearTransform>(work.component + k_fx_root, 1).front();
+                const LinearTransform ticked = root;
+                root                         = work.body;
+                g_fx_replaying               = true;
+                g_fx_group_update(work.group, 0);
+                g_fx_replaying = false;
+                root           = ticked;
+            }
+            fx_work().clear();
+        }
+
         void restore_all() {
             for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
                 if (v.overwritten) {
@@ -395,6 +469,8 @@ namespace games::nfs::rivals {
                                            .overwritten      = false,
                                            .snapped          = false,
                                            .lights           = {},
+                                           .fx_groups        = {},
+                                           .fx_pending       = {},
                                        });
                 }
             }
@@ -451,8 +527,12 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const auto factor = mem::read<float>(regs.rbp - k_frame_factor_slot);
-                // Outside the lock: the update runs game code, animation jobs among it.
-                if (draw_vehicles(factor) && g_frame_interpolation != nullptr &&
+                // Outside the lock: these run game code, animation jobs among it.
+                if (!draw_vehicles(factor)) {
+                    return;
+                }
+                replay_effects();
+                if (g_frame_interpolation != nullptr &&
                     mem::read<std::int32_t>(regs.r14 + k_timing_ticks) != 0) {
                     interpolate_tick_frame(regs, factor);
                 }
@@ -469,6 +549,8 @@ namespace games::nfs::rivals {
                             v.cache_pose.reset();
                             v.velocity.reset();
                             v.acceleration.reset();
+                            v.fx_groups.clear();
+                            v.fx_pending.clear();
                         });
                         g_was_active = false;
                     }
@@ -490,6 +572,9 @@ namespace games::nfs::rivals {
                     v.shown = body;
                     write_property(component + k_rvc_body_property, body);
                     write_lights(component, v, body);
+                    if (g_fx_group_update != nullptr) {
+                        queue_effects(v, ticked, body);
+                    }
                     const LinearTransform transform = v.cache_pose.frame(factor);
                     write_property(component + k_rvc_transform_property, transform);
                     write_cache(component, transform);
@@ -518,6 +603,41 @@ namespace games::nfs::rivals {
 
         // HUD sway update, right after it got the vehicle's velocity pointer (rax), vehicle
         // entity in rdi: point it at this frame's blended velocity instead.
+        // FX component's update of one effect group, group in rcx and its culled flag in dl, run
+        // once per tick per group: notes the groups it places under their vehicle.
+        struct FxGroupEntry {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                if (g_fx_replaying || (regs.rdx & 0xFFU) != 0) {
+                    return;
+                }
+                const auto component = mem::read<std::uintptr_t>(regs.rcx + k_fx_group_component);
+                if (component == 0) {
+                    return;
+                }
+                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const auto vehicle = mem::read<std::uintptr_t>(component + k_fx_vehicle_component);
+                const auto it      = vehicles().find(vehicle);
+                if (tracing()) {
+                    static std::array<bool, 2> logged {};
+                    const bool                 tracked = it != vehicles().end();
+                    if (!std::exchange(logged.at(tracked ? 1 : 0), true)) {
+                        logger::get()->info("[Trace] fx group {:#x} component {:#x} vehicle {:#x} "
+                                            "tracked={}",
+                                            regs.rcx,
+                                            component,
+                                            vehicle,
+                                            tracked ? 1 : 0);
+                    }
+                }
+                if (it != vehicles().end() && std::ranges::find(it->second.fx_pending, regs.rcx) ==
+                                                  it->second.fx_pending.end()) {
+                    it->second.fx_pending.push_back(regs.rcx);
+                }
+            }
+        };
+
         struct SwayVelocity {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
@@ -703,6 +823,13 @@ namespace hooks {
             logger::get()->warn(
                 "NFSRivals VehicleInterpolationHook: frame-interpolation update not found, "
                 "animation left a tick ahead on frames with a tick");
+        }
+        if (addrs.fx_group_update &&
+            nr::install_one<nr::FxGroupEntry>(nr::g_fx_hook, *addrs.fx_group_update)) {
+            nr::g_fx_group_update = reinterpret_cast<nr::FxGroupUpdate>(*addrs.fx_group_update);
+        } else {
+            logger::get()->warn("NFSRivals VehicleInterpolationHook: particle effect update not "
+                                "found, effects left at the tick rate");
         }
         if (addrs.light_component_vtable_ref) {
             nr::patch_light_component(*addrs.light_component_vtable_ref);
