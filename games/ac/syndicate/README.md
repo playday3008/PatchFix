@@ -121,8 +121,8 @@ The patch hooks the tail of the recompute and mirrors the computed ratio, with i
 
 Syndicate's frame limiter works differently from Rogue — it uses inline code rather than a data-driven timing struct. Three locations are patched:
 
-1. **Flag gate** — a 6-byte instruction sequence that guards the frame limiter. NOP'd to uncap, restored to re-enable.
-2. **Sleep branch** — a conditional `jnb` that enters the sleep path. Changed to an unconditional `jmp` when uncapping (always sleeps 0 ms), restored to `jnb` when capping (sleeps based on remaining budget).
+1. **Flag gate** — a 6-byte `je` that skips the limiter while a flag byte is clear. NOPed when capping so the limiter always runs, restored when uncapping.
+2. **Sleep branch** — a `jnb` that skips the wait loop once the frame deadline has passed. Changed to `jmp` when uncapping so the loop never waits, restored when capping.
 3. **Frame time constant** — a `float` used by `mulss` to compute the per-frame time budget. Set to `1000 / target` for a custom cap, or restored to the original value (~32.33 ms, corresponding to ~30.9 FPS stock) when uncapping.
 
 ### Language Unlock
