@@ -1,3 +1,5 @@
+<!-- markdownlint-disable MD060 -->
+
 # TR.2013.PatchFix
 
 Tomb Raider (2013) plugin of [PatchFix](../../../README.md). See the main README for diagnostics and building.
@@ -19,3 +21,43 @@ Tomb Raider (2013) plugin of [PatchFix](../../../README.md). See the main README
 The game is 32-bit, so it needs the x86 build of an ASI loader. Place `TR.2013.PatchFix.asi` and `TR.2013.PatchFix.ini` next to `TombRaider.exe` together with [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) (Win32) named `version.dll`. Releases are tagged `tr-2013/vX.Y.Z`.
 
 On Linux / Proton, add `WINEDLLOVERRIDES="version=n,b" %command%` to the launch options.
+
+## Configuration
+
+All settings are in `TR.2013.PatchFix.ini`. The `[UI]`, `[Camera]` and `[FPS]` keys apply while the game is running.
+
+### \[UI\]
+
+| Key                  | Default | Values          | Description |
+|----------------------|---------|-----------------|-------------|
+| `RelayoutEveryFrame` | `true`  | `true`, `false` | Re-run each HUD movie's screen layout every frame, as before Patch 829. |
+
+### \[Camera\]
+
+| Key                    | Default | Values          | Description |
+|------------------------|---------|-----------------|-------------|
+| `DisableShake`         | `false` | `true`, `false` | Remove camera shake in gameplay. |
+| `ClampCinematicAspect` | `true`  | `true`, `false` | Keep in-engine cutscenes Hor+ in exclusive fullscreen on displays wider than 16:9. |
+| `FovMultiplier`        | `1.0`   | any positive float | Scale the gameplay camera's field of view. `1.0` = stock, `1.2` = 20% wider. |
+
+### \[FPS\]
+
+| Key        | Default | Values | Description |
+|------------|---------|--------|-------------|
+| `FrameCap` | `0`     | `0` (below `1`) = off, or an FPS value | Frame rate cap. Caps from `1` to `15` are raised to `15`, below which the game runs in slow motion. |
+
+### \[Hooks\]
+
+Toggle individual hooks. Accepts `true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`.
+
+| Key                 | Default | Description |
+|---------------------|---------|-------------|
+| `MovieRelayout`     | `true`  | HUD relayout |
+| `CameraShake`       | `true`  | Camera shake toggle |
+| `CinematicAspect`   | `true`  | Ultrawide cutscenes |
+| `VoiceLanguage`     | `true`  | Save the voice language (non-Steam). Hot-reloadable. |
+| `FovScale`          | `true`  | Field of view |
+| `FrameLimiter`      | `true`  | Frame limiter |
+| `SaveCompatibility` | `true`  | Saves across Steam and non-Steam versions. Hot-reloadable. |
+| `MultiplayerMouse`  | `true`  | Multiplayer camera. Hot-reloadable. |
+| `AchievementSync`   | `true`  | Multiplayer achievements follow the profile. Hot-reloadable. |
