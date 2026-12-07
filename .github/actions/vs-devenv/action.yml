@@ -3,7 +3,7 @@ description: Load the Visual Studio developer environment for an architecture in
 
 inputs:
   arch:
-    description: Target architecture, x64, x86 or arm64
+    description: Target architecture, x64 or x86
     required: true
 
 runs:
@@ -19,11 +19,11 @@ runs:
         $hostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
         $hostVc, $hostLlvm = switch ($hostArch) {
           'X64'   { 'x64', 'x64' }
-          'Arm64' { 'arm64', 'ARM64' }
+          # 'Arm64' { 'arm64', 'ARM64' }
           default { throw "Unsupported host architecture '$hostArch'" }
         }
         $target = '${{ inputs.arch }}'
-        if ($target -notin 'x64', 'x86', 'arm64') { throw "Unknown arch '$target'" }
+        if ($target -notin 'x64', 'x86') { throw "Unsupported arch '$target', expected x64 or x86" }
         $arch = if ($target -eq $hostVc) { $target } else { "${hostVc}_$target" }
         $before = @{}
         Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
