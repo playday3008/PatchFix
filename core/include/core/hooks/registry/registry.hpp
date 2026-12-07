@@ -62,9 +62,9 @@ namespace hooks {
         /// installed at startup stays inactive until the next launch.
         void reload(mINI::INIStructure &ini);
 
-        /// False when `[Hooks]` turns the hook or one of its hard dependencies off. Hook callbacks
-        /// check it to go inert after a runtime disable. `install_all` also clears it for a hook it
-        /// skips or fails to install, but the next `reload` sets it from `[Hooks]` again.
+        /// False when `[Hooks]` turns the hook or one of its hard dependencies off, or when its
+        /// install failed or was skipped. Hook callbacks check it to go inert after a runtime
+        /// disable.
         template<typename Tag>
         [[nodiscard]] auto enabled() const -> bool {
             return std::get<detail::HookState<Tag>>(states_).enabled.load(

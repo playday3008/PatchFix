@@ -15,6 +15,8 @@
 #include "core/hooks/registry/hook_traits.hpp"
 #include "core/hooks/registry/registry.hpp"
 
+#include "games/game_data.hpp"
+
 namespace {
     struct MockAddrs {
         std::optional<std::uintptr_t> addr;
@@ -22,9 +24,16 @@ namespace {
 
     using MockField = std::optional<std::uintptr_t> MockAddrs::*;
 
+    struct MockGame {
+        using ResolvedAddresses = MockAddrs;
+
+        static constexpr auto scan_entries = std::array<games::ScanEntry<MockAddrs>, 0> {};
+    };
+
     struct BaseHook {};
     struct DependentHook {};
     struct PlainHook {};
+    struct FailingHook {};
 
     struct Calls {
         int reload  = 0;
@@ -88,6 +97,13 @@ namespace hooks {
     template<>
     struct HookTraits<PlainHook> : MockTraits<dep_list<>> {
         static constexpr std::string_view name = "Plain";
+    };
+
+    template<>
+    struct HookTraits<FailingHook> : MockTraits<dep_list<>> {
+        static constexpr std::string_view name = "Failing";
+
+        static auto install(const Addrs & /*addrs*/) -> bool { return false; }
     };
 } // namespace hooks
 
@@ -178,4 +194,15 @@ TEST_CASE("reload undoes a hook before the hooks it depends on", "[registry][rel
 
     registry.reload(off);
     CHECK(g_disable_order == std::vector<std::string> {"Dependent", "Base"});
+}
+
+TEST_CASE("reload does not re-enable a hook whose install failed", "[registry][reload]") {
+    hooks::Registry<hooks::hook_list<FailingHook>> registry;
+    auto                                           on = ini_with("Failing", "true");
+
+    registry.install_all<MockGame>(MockAddrs {}, on);
+    REQUIRE_FALSE(registry.enabled<FailingHook>());
+
+    registry.reload(on);
+    CHECK_FALSE(registry.enabled<FailingHook>());
 }
