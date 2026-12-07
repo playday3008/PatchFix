@@ -57,6 +57,18 @@ TEST_CASE("rebase keeps what rides on the parent where it sits on it", "[nfs-riv
     check_same(rebase(multiply(local, from), from, to), multiply(local, to));
 }
 
+TEST_CASE("rebase carries a mirrored transform along unchanged in shape", "[nfs-rivals][rebase]") {
+    // A right-side wheel's effect frame: its right axis flipped, so not a rotation.
+    LinearTransform local = pose(0.8F, -0.3F, 1.4F, 0.3F);
+    for (float &v : local.right) {
+        v = -v;
+    }
+    const LinearTransform from = pose(3.0F, 1.0F, -2.0F, 0.4F);
+    const LinearTransform to   = pose(5.0F, 1.5F, 7.0F, -0.9F);
+    check_same(rebase(multiply(local, from), from, to), multiply(local, to));
+    check_same(rebase(multiply(local, from), from, from), multiply(local, from));
+}
+
 TEST_CASE("rebase stays precise far from the origin", "[nfs-rivals][rebase]") {
     // Float translations near 12 km resolve to about 1 mm. `to` sits near the origin so the result
     // is fine-grained too, and the translation has to match a double-precision rebase of the same

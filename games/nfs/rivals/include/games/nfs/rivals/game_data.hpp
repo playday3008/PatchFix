@@ -82,6 +82,13 @@ namespace games {
             /// culled)`, which places the group's emitters from the component's copy of the
             /// vehicle's root.
             std::optional<std::uintptr_t> fx_group_update;
+            /// In the `ClientFxComponent` wheel effect update, `lea rdx, [rdi+50h]` once a wheel's
+            /// effects were placed from the transform at `[rbp-50h]`; wheel state in `rdi`,
+            /// component at `[rsp+60h]`.
+            std::optional<std::uintptr_t> fx_wheel_placed;
+            /// In the same update, `mov rcx, [effectManager]` followed by the call of
+            /// `setEffectTransform(manager, handle, transform)`.
+            std::optional<std::uintptr_t> effect_set_transform_ref;
             /// In the `CinebotCamera` constructor, `lea rax, [vtable]` before it is stored to the
             /// object.
             std::optional<std::uintptr_t> cinebot_vtable_ref;
@@ -177,6 +184,8 @@ namespace games {
             {.name="HUD_SWAY_ACCELERATION",     .field=&ResolvedAddresses::hud_sway_acceleration,          .offset=0x07,  .bytes="0F 28 9F 50 23 00 00 48 8B 4B 48 41 0F 28 D0 41 0F 28 C9"},
             {.name="CLIENT_FRAME_FACTOR",       .field=&ResolvedAddresses::client_frame_factor,            .offset=0x0F,  .bytes="F3 41 0F 10 46 10 E8 ? ? ? ? 48 8B 4B 78 F3 0F 10 7D CF 48 85 C9 0F 84"},
             {.name="FX_GROUP_UPDATE",           .field=&ResolvedAddresses::fx_group_update,                .offset=0x00,  .bytes="40 55 41 54 41 55 41 56 41 57 48 8D AC 24 00 E7 FF FF B8 00 1A 00 00 E8 ? ? ? ? 48 2B E0 48 C7 45 88 FE FF FF FF"},
+            {.name="FX_WHEEL_PLACED",           .field=&ResolvedAddresses::fx_wheel_placed,                .offset=0x00,  .bytes="48 8D 57 50 48 8D 4D 04 E8 ? ? ? ? 48 8B 5D A0 48 8B 0B 48 81 C1 6C 03 00 00"},
+            {.name="EFFECT_SET_TRANSFORM_REF",  .field=&ResolvedAddresses::effect_set_transform_ref,       .offset=0x17,  .bytes="89 77 0C 48 8D 5F 30 BE 04 00 00 00 0F 1F 44 00 00 4C 8D 45 B0 8B 13 48 8B 0D ? ? ? ? E8"},
             {.name="LIGHT_COMPONENT_VTABLE",    .field=&ResolvedAddresses::light_component_vtable_ref,     .offset=0x00,  .bytes="48 8D 05 ? ? ? ? 49 89 45 00 49 8D 95 90 01 00 00 48 89 4A 08"},
             {.name="AERO_COMPONENT_VTABLE",     .field=&ResolvedAddresses::aero_component_vtable_ref,      .offset=0x00,  .bytes="48 8D 05 ? ? ? ? 48 89 01 48 8D 91 88 01 00 00"},
             {.name="FLOAT_PROPERTY_ASSIGN_CALL",.field=&ResolvedAddresses::float_property_assign_call,     .offset=0x0F,  .bytes="48 8D 8D D8 01 00 00 F3 0F 11 85 E4 02 00 00 E8"},

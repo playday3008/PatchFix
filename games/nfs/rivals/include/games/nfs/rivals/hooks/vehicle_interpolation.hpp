@@ -55,6 +55,16 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_fx_root              = 0x5C0;
     /// FX effect group: its `ClientFxComponent`.
     inline constexpr std::size_t k_fx_group_component = 0xB8;
+    /// `ClientFxComponent` wheel effects: one state per wheel, 0x58 apart from `+0x678`, holding
+    /// the handles of its four contact effects (tire smoke, dust, sparks) from `+0x30` and of its
+    /// surface volume effect (puddle splashes) at `+0x40`, live while the volume at `+0x48` is set.
+    inline constexpr std::size_t k_fx_wheel_states        = 0x678;
+    inline constexpr std::size_t k_fx_wheel_state_size    = 0x58;
+    inline constexpr std::size_t k_fx_wheel_count         = 4;
+    inline constexpr std::size_t k_fx_wheel_handles       = 0x30;
+    inline constexpr std::size_t k_fx_wheel_handle_count  = 4;
+    inline constexpr std::size_t k_fx_wheel_volume_handle = 0x40;
+    inline constexpr std::size_t k_fx_wheel_volume        = 0x48;
     /// Active aero component (spoilers and air brakes): its `ClientRaceVehicleComponent`, the
     /// eight values its per-tick update eases towards speed-dependent targets, and the eight
     /// float property writers (0x28 apart) it publishes them through, writer `i` taking value `i`.
@@ -79,7 +89,8 @@ namespace games::nfs::rivals {
     /// the simulated poses back before the next tick. The HUD's sway, computed every frame from
     /// the vehicle's velocity and acceleration, gets the same treatment for those two vectors.
     /// The car's particle effects (exhaust, nitrous, sparks, smoke) are placed each tick from the
-    /// simulated pose; each frame their emitters are placed again from the drawn one. Active aero
+    /// simulated pose; each frame their emitters are placed again from the drawn one, and the
+    /// wheels' contact effects are moved to where the tick placed them on the car. Active aero
     /// (spoilers, air brakes) moves only on ticks; each frame its values are published blended
     /// between the last two ticks.
     struct VehicleInterpolationHook {};
@@ -123,6 +134,8 @@ namespace hooks {
             &Addrs::light_component_vtable_ref,
             &Addrs::aero_component_vtable_ref,
             &Addrs::float_property_assign_call,
+            &Addrs::fx_wheel_placed,
+            &Addrs::effect_set_transform_ref,
             &Addrs::fx_group_update,
         });
 

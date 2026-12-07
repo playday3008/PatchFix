@@ -75,6 +75,32 @@ namespace games::nfs::rivals {
         FxGroupUpdate g_fx_group_update = nullptr;
         bool          g_fx_replaying    = false; ///< The plugin itself is running the update.
 
+        /// `setEffectTransform(manager, handle, transform)`: moves the running effect `handle`
+        /// names. The transform is read with aligned loads.
+        using SetEffectTransform = std::uint8_t (*)(std::uintptr_t,
+                                                    std::uint32_t,
+                                                    const LinearTransform *);
+
+        SetEffectTransform g_set_effect_transform = nullptr;
+        std::uintptr_t     g_effect_manager       = 0; ///< Global holding the effect manager.
+
+        /// Where a tick placed one FX component's wheel effects, relative to the vehicle root it
+        /// placed them from.
+        struct WheelFx {
+            std::uintptr_t                                component {};
+            std::uintptr_t                                vtable {}; ///< Component's, then.
+            std::array<LinearTransform, k_fx_wheel_count> local {};
+            std::uint8_t                                  placed {}; ///< Bit `i`: wheel `i`.
+        };
+
+        /// An effect group a tick placed, with the FX component that owns it and that component's
+        /// vtable as seen then, so the group is only reached through a component still alive.
+        struct FxGroup {
+            std::uintptr_t group {};
+            std::uintptr_t component {};
+            std::uintptr_t vtable {};
+        };
+
         struct Vehicle {
             std::uintptr_t  entity {};
             VehiclePose     pose;                   ///< Root and body transform.
@@ -88,8 +114,10 @@ namespace games::nfs::rivals {
             bool            snapped {false};        ///< A tick this frame was a jump, not blended.
             std::vector<std::uintptr_t> lights;     ///< Its `ClientRaceLightComponent`s.
             std::vector<Aero>           aero;       ///< Its active aero components.
-            std::vector<std::uintptr_t> fx_groups;  ///< Effect groups its latest ticks placed.
-            std::vector<std::uintptr_t> fx_pending; ///< Effect groups this frame's ticks placed.
+            std::vector<FxGroup>        fx_groups;  ///< Effect groups its latest ticks placed.
+            std::vector<FxGroup>        fx_pending; ///< Effect groups this frame's ticks placed.
+            std::vector<WheelFx>        wheel_fx;   ///< Wheel effects its latest ticks placed.
+            std::vector<WheelFx> wheel_fx_pending;  ///< Wheel effects this frame's ticks placed.
         };
 
         // Every callback runs on the client's main thread except possibly the destructor hook,
@@ -107,6 +135,7 @@ namespace games::nfs::rivals {
         mem::MidHook         g_sway_velocity_hook;
         mem::MidHook         g_sway_acceleration_hook;
         mem::MidHook         g_fx_hook;
+        mem::MidHook         g_wheel_fx_hook;
 #pragma clang diagnostic pop
 
         // Tracked vehicles by race vehicle component, and scratch space for iterating them.
@@ -415,18 +444,24 @@ namespace games::nfs::rivals {
             return false;
         }
 
-        // Queues the effect groups the vehicle's latest ticks placed, unless culled, to be placed
-        // from `body`. After a frame with ticks, the groups those ticks placed become the ones to
-        // follow.
-        void queue_effects(Vehicle &v, bool ticked, const LinearTransform &body) {
+        // Queues the effect groups the latest ticks of the vehicle whose race vehicle component is
+        // `vehicle` placed, unless culled, to be placed from `body`. After a frame with ticks, the
+        // groups those ticks placed become the ones to follow. A group is only used while its FX
+        // component is alive, still belongs to the vehicle and still lists it.
+        void queue_effects(std::uintptr_t         vehicle,
+                           Vehicle               &v,
+                           bool                   ticked,
+                           const LinearTransform &body) {
             if (ticked) {
                 v.fx_groups.swap(v.fx_pending);
                 v.fx_pending.clear();
             }
-            for (const std::uintptr_t group : v.fx_groups) {
-                const auto component = mem::read<std::uintptr_t>(group + k_fx_group_component);
-                if (component != 0 && fx_group_live(component, group)) {
-                    fx_work().push_back({.group = group, .component = component, .body = body});
+            for (const FxGroup &fx : v.fx_groups) {
+                if (mem::read<std::uintptr_t>(fx.component) == fx.vtable &&
+                    mem::read<std::uintptr_t>(fx.component + k_fx_vehicle_component) == vehicle &&
+                    fx_group_live(fx.component, fx.group)) {
+                    fx_work().push_back(
+                        {.group = fx.group, .component = fx.component, .body = body});
                 }
             }
         }
@@ -445,6 +480,80 @@ namespace games::nfs::rivals {
                 root           = ticked;
             }
             fx_work().clear();
+        }
+
+        /// A wheel's effects to move this frame.
+        struct WheelWork {
+            std::uintptr_t  component {};
+            std::size_t     wheel {};
+            LinearTransform world;
+        };
+
+        auto wheel_work() -> std::vector<WheelWork> & {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+            static std::vector<WheelWork> instance;
+#pragma clang diagnostic pop
+            return instance;
+        }
+
+        // Queues the wheel effects the vehicle's latest ticks placed to be moved to the same spot
+        // on the car drawn at `body`. After a frame with ticks, the ones those ticks placed become
+        // the ones to follow.
+        void queue_wheel_effects(std::uintptr_t         component,
+                                 Vehicle               &v,
+                                 bool                   ticked,
+                                 const LinearTransform &body) {
+            if (ticked) {
+                v.wheel_fx.swap(v.wheel_fx_pending);
+                v.wheel_fx_pending.clear();
+            }
+            for (const WheelFx &fx : v.wheel_fx) {
+                if (mem::read<std::uintptr_t>(fx.component) != fx.vtable ||
+                    mem::read<std::uintptr_t>(fx.component + k_fx_vehicle_component) != component) {
+                    continue;
+                }
+                for (std::size_t wheel = 0; wheel < k_fx_wheel_count; ++wheel) {
+                    if ((fx.placed & (1U << wheel)) != 0) {
+                        wheel_work().push_back({
+                            .component = fx.component,
+                            .wheel     = wheel,
+                            .world     = multiply(fx.local.at(wheel), body),
+                        });
+                    }
+                }
+            }
+        }
+
+        // Moves every queued wheel's effects, as the tick that placed them did: its contact
+        // effects, and its volume effect while it has one.
+        void replay_wheel_effects() {
+            auto &work_list = wheel_work();
+            if (work_list.empty()) {
+                return;
+            }
+            const auto manager = mem::read<std::uintptr_t>(g_effect_manager);
+            if (manager == 0) {
+                work_list.clear();
+                return;
+            }
+            for (const WheelWork &work : work_list) {
+                const auto state =
+                    work.component + k_fx_wheel_states + (work.wheel * k_fx_wheel_state_size);
+                for (std::size_t i = 0; i < k_fx_wheel_handle_count; ++i) {
+                    g_set_effect_transform(
+                        manager,
+                        mem::read<std::uint32_t>(state + k_fx_wheel_handles + (4 * i)),
+                        &work.world);
+                }
+                if (mem::read<std::uintptr_t>(state + k_fx_wheel_volume) != 0) {
+                    g_set_effect_transform(
+                        manager,
+                        mem::read<std::uint32_t>(state + k_fx_wheel_volume_handle),
+                        &work.world);
+                }
+            }
+            work_list.clear();
         }
 
         void restore_all() {
@@ -491,6 +600,8 @@ namespace games::nfs::rivals {
                                            .aero             = {},
                                            .fx_groups        = {},
                                            .fx_pending       = {},
+                                           .wheel_fx         = {},
+                                           .wheel_fx_pending = {},
                                        });
                 }
             }
@@ -548,11 +659,12 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const auto factor = mem::read<float>(regs.rbp - k_frame_factor_slot);
-                // Outside the lock: the effect replay runs game code.
+                // Outside the lock: the effect replays run game code.
                 if (!draw_vehicles(factor)) {
                     return;
                 }
                 replay_effects();
+                replay_wheel_effects();
             }
 
             // Writes every vehicle's pose for this frame; false while interpolation is off.
@@ -572,6 +684,8 @@ namespace games::nfs::rivals {
                             v.acceleration.reset();
                             v.fx_groups.clear();
                             v.fx_pending.clear();
+                            v.wheel_fx.clear();
+                            v.wheel_fx_pending.clear();
                         });
                         g_was_active = false;
                     }
@@ -597,7 +711,10 @@ namespace games::nfs::rivals {
                         write_aero(component, v, v.snapped ? 1.0F : factor);
                     }
                     if (g_fx_group_update != nullptr) {
-                        queue_effects(v, ticked, body);
+                        queue_effects(component, v, ticked, body);
+                    }
+                    if (g_set_effect_transform != nullptr) {
+                        queue_wheel_effects(component, v, ticked, body);
                     }
                     const LinearTransform transform = v.cache_pose.frame(factor);
                     write_property(component + k_rvc_transform_property, transform);
@@ -625,8 +742,6 @@ namespace games::nfs::rivals {
             return nullptr;
         }
 
-        // HUD sway update, right after it got the vehicle's velocity pointer (rax), vehicle
-        // entity in rdi: point it at this frame's blended velocity instead.
         // FX component's update of one effect group, group in rcx and its culled flag in dl, run
         // once per tick per group: notes the groups it places under their vehicle.
         struct FxGroupEntry {
@@ -641,6 +756,9 @@ namespace games::nfs::rivals {
                     return;
                 }
                 const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                if (!active()) {
+                    return;
+                }
                 const auto vehicle = mem::read<std::uintptr_t>(component + k_fx_vehicle_component);
                 const auto it      = vehicles().find(vehicle);
                 if (tracing()) {
@@ -655,22 +773,94 @@ namespace games::nfs::rivals {
                                             tracked ? 1 : 0);
                     }
                 }
-                if (it != vehicles().end() && std::ranges::find(it->second.fx_pending, regs.rcx) ==
-                                                  it->second.fx_pending.end()) {
-                    it->second.fx_pending.push_back(regs.rcx);
+                if (it != vehicles().end() &&
+                    std::ranges::find(it->second.fx_pending, regs.rcx, &FxGroup::group) ==
+                        it->second.fx_pending.end()) {
+                    it->second.fx_pending.push_back({
+                        .group     = regs.rcx,
+                        .component = component,
+                        .vtable    = mem::read<std::uintptr_t>(component),
+                    });
                 }
             }
         };
 
+        /// Wheel effect update stack slots at the hooked `lea rdx, [rdi+50h]`: the FX component
+        /// (above `rsp`) and the transform the wheel's effects were placed from (below `rbp`).
+        constexpr std::uintptr_t k_wheel_fx_component_slot = 0x60;
+        constexpr std::uintptr_t k_wheel_fx_transform_slot = 0x50;
+
+        // FX component's wheel effect update, once a wheel's effects were placed, once per tick
+        // per wheel: notes where on the vehicle they were placed.
+        struct WheelFxPlaced {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const auto component =
+                    mem::read<std::uintptr_t>(regs.rsp + k_wheel_fx_component_slot);
+                const auto first = component + k_fx_wheel_states;
+                if (regs.rdi < first) {
+                    return;
+                }
+                const auto offset = regs.rdi - first;
+                const auto wheel  = offset / k_fx_wheel_state_size;
+                if (offset % k_fx_wheel_state_size != 0 || wheel >= k_fx_wheel_count) {
+                    return;
+                }
+                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                if (!active()) {
+                    return;
+                }
+                const auto vehicle = mem::read<std::uintptr_t>(component + k_fx_vehicle_component);
+                const auto it      = vehicles().find(vehicle);
+                if (tracing()) {
+                    static std::array<bool, 2> logged {};
+                    const bool                 tracked = it != vehicles().end();
+                    if (!std::exchange(logged.at(tracked ? 1 : 0), true)) {
+                        logger::get()->info("[Trace] wheel fx component {:#x} vehicle {:#x} "
+                                            "tracked={}",
+                                            component,
+                                            vehicle,
+                                            tracked ? 1 : 0);
+                    }
+                }
+                if (it == vehicles().end()) {
+                    return;
+                }
+                const auto placed =
+                    mem::read<LinearTransform>(regs.rbp - k_wheel_fx_transform_slot);
+                const auto root    = mem::read<LinearTransform>(component + k_fx_root);
+                auto      &pending = it->second.wheel_fx_pending;
+                auto       found   = std::ranges::find(pending, component, &WheelFx::component);
+                if (found == pending.end()) {
+                    found = pending.insert(pending.end(),
+                                           WheelFx {
+                                               .component = component,
+                                               .vtable    = mem::read<std::uintptr_t>(component),
+                                               .local     = {},
+                                               .placed    = 0,
+                                           });
+                }
+                found->local.at(wheel) = relative(placed, root);
+                found->placed          = static_cast<std::uint8_t>(found->placed | (1U << wheel));
+            }
+        };
+
+        // HUD sway update, right after it got the vehicle's velocity pointer (rax), vehicle
+        // entity in rdi: point it at a copy of this frame's blended velocity instead. The game
+        // reads it after the lock is gone, when the vehicle's entry may already be erased, and
+        // with aligned loads.
         struct SwayVelocity {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                alignas(16) static Vector4                   velocity {};
                 const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
                 g_player_entity        = regs.rdi;
                 const Vehicle *const v = find_by_entity(regs.rdi);
                 if (v != nullptr && v->overwritten && v->velocity.valid()) {
-                    regs.rax = reinterpret_cast<std::uintptr_t>(&v->velocity_now);
+                    velocity = v->velocity_now;
+                    regs.rax = reinterpret_cast<std::uintptr_t>(&velocity);
                 }
             }
         };
@@ -863,7 +1053,8 @@ namespace hooks {
         nr::g_set_property =
             reinterpret_cast<nr::SetProperty>(addrs.transform_property_assign.value());
 
-        // Lifetime hooks first, so no vehicle is tracked without a way to forget it.
+        // Lifetime hooks first, so no vehicle is tracked without a way to forget it. FrameStart,
+        // which runs the replays, goes in last, once every pointer they use is set.
         if (!nr::install_one<nr::ForgetVehicle>(nr::g_forget_hook, addrs.rvc_destructor.value()) ||
             !nr::install_one<nr::RegisterVehicle>(nr::g_register_hook,
                                                   addrs.rvc_post_physics_update.value()) ||
@@ -871,9 +1062,7 @@ namespace hooks {
             !nr::install_one<nr::AfterRootReset>(nr::g_reset_hook,
                                                  addrs.rvc_after_root_reset.value()) ||
             !nr::install_one<nr::BeforeCameras>(nr::g_camera_hook,
-                                                addrs.camera_views_post_frame_update.value()) ||
-            !nr::install_one<nr::FrameStart>(nr::g_frame_hook, addrs.client_frame_factor.value())) {
-            nr::g_frame_hook.reset();
+                                                addrs.camera_views_post_frame_update.value())) {
             nr::g_camera_hook.reset();
             nr::g_reset_hook.reset();
             nr::g_tick_hook.reset();
@@ -890,6 +1079,7 @@ namespace hooks {
             if (!nr::install_one<nr::SwayVelocity>(nr::g_sway_velocity_hook, velocity_site) ||
                 !nr::install_one<nr::SwayAcceleration>(nr::g_sway_acceleration_hook,
                                                        *addrs.hud_sway_acceleration)) {
+                nr::g_sway_acceleration_hook.reset();
                 nr::g_sway_velocity_hook.reset();
                 nr::g_get_velocity = nullptr;
                 logger::get()->warn("NFSRivals VehicleInterpolationHook: HUD sway left "
@@ -901,12 +1091,30 @@ namespace hooks {
                 "NFSRivals VehicleInterpolationHook: HUD sway sites not found, left "
                 "unsmoothed, and camera cuts lose anchoring to the player's car");
         }
-        if (addrs.fx_group_update &&
-            nr::install_one<nr::FxGroupEntry>(nr::g_fx_hook, *addrs.fx_group_update)) {
+        if (addrs.fx_group_update) {
             nr::g_fx_group_update = reinterpret_cast<nr::FxGroupUpdate>(*addrs.fx_group_update);
-        } else {
+            if (!nr::install_one<nr::FxGroupEntry>(nr::g_fx_hook, *addrs.fx_group_update)) {
+                nr::g_fx_group_update = nullptr;
+            }
+        }
+        if (nr::g_fx_group_update == nullptr) {
             logger::get()->warn("NFSRivals VehicleInterpolationHook: particle effect update not "
                                 "found, effects left at the tick rate");
+        }
+        if (addrs.fx_wheel_placed && addrs.effect_set_transform_ref) {
+            const auto ref       = *addrs.effect_set_transform_ref;
+            nr::g_effect_manager = mem::insn::read_rel(ref + 3);
+            nr::g_set_effect_transform =
+                reinterpret_cast<nr::SetEffectTransform>(mem::insn::read_rel(ref + 7 + 1));
+            if (!nr::install_one<nr::WheelFxPlaced>(nr::g_wheel_fx_hook, *addrs.fx_wheel_placed)) {
+                nr::g_set_effect_transform = nullptr;
+                nr::g_effect_manager       = 0;
+            }
+        }
+        if (nr::g_set_effect_transform == nullptr) {
+            logger::get()->warn(
+                "NFSRivals VehicleInterpolationHook: wheel effect update not found, "
+                "tire smoke and sparks left at the tick rate");
         }
         if (addrs.light_component_vtable_ref) {
             nr::patch_light_component(*addrs.light_component_vtable_ref);
@@ -923,6 +1131,22 @@ namespace hooks {
             logger::get()->warn(
                 "NFSRivals VehicleInterpolationHook: active aero not found, left at "
                 "the tick rate");
+        }
+        if (!nr::install_one<nr::FrameStart>(nr::g_frame_hook, addrs.client_frame_factor.value())) {
+            // Nothing draws between ticks. With no vehicle tracked, the light and aero wrappers
+            // left in their vtables only run the game's update.
+            nr::g_wheel_fx_hook.reset();
+            nr::g_fx_hook.reset();
+            nr::g_sway_acceleration_hook.reset();
+            nr::g_sway_velocity_hook.reset();
+            nr::g_camera_hook.reset();
+            nr::g_reset_hook.reset();
+            nr::g_tick_hook.reset();
+            nr::g_register_hook.reset();
+            nr::g_forget_hook.reset();
+            const std::scoped_lock<std::recursive_mutex> lock(nr::g_mutex);
+            nr::vehicles().clear();
+            return false;
         }
         logger::get()->info("NFSRivals VehicleInterpolationHook: installed (frame start at 0x{:X})",
                             addrs.client_frame_factor.value());
