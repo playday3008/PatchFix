@@ -65,6 +65,8 @@ namespace hooks {
 
             auto *manager = s_loc_manager != nullptr ? *s_loc_manager : nullptr;
             if (manager != nullptr && s_reload_slot != 0) {
+                // Safe off the game thread: the callee locks the manager, swaps the tables under
+                // refcounts and defers freeing the old ones.
                 for (const auto slot : {LocSlot::ui, LocSlot::ui_secondary}) {
                     mem::invoke<void(LocalizationManager *, LocSlot, std::uint32_t, bool)>(
                         s_reload_slot,
