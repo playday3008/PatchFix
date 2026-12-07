@@ -95,6 +95,19 @@ namespace games::nfs::rivals {
                 ours_.reset();
             }
         }
+
+        /// Puts the game's value back into `field` when the plugin holds it, and lets go of it.
+        /// Called before the game rewrites its settings, so that what is read afterwards is what
+        /// the game wrote, even when it equals the plugin's value.
+        void release(T &field) {
+            if (ours_ && game_) {
+                field = *game_;
+            }
+            ours_.reset();
+        }
+
+        /// The game's own value, once seen.
+        [[nodiscard]] auto game() const -> std::optional<T> { return game_; }
     };
 
     /// Overrides the game's settings objects each time the game applies them, so the options menu

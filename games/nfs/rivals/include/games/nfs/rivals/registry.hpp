@@ -2,6 +2,7 @@
 
 #include "core/hooks/registry/registry.hpp"
 
+#include "games/nfs/rivals/hooks/borderless.hpp"
 #include "games/nfs/rivals/hooks/engine_sound.hpp"
 #include "games/nfs/rivals/hooks/loose_part_wobble.hpp"
 #include "games/nfs/rivals/hooks/map_cursor.hpp"
@@ -28,6 +29,7 @@ namespace games::nfs::rivals {
                                       MoviePlayerLockHook,
                                       NavMeshUnloadHook,
                                       PauseHook,
+                                      BorderlessHook,
                                       TraceHook>;
 
     /// Registry type for the Need for Speed Rivals plugin.

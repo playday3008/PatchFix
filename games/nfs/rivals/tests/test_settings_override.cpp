@@ -82,3 +82,24 @@ TEST_CASE("TrackedSetting leaves a field it never wrote alone", "[nfs-rivals]") 
     setting.apply(field, std::nullopt);
     CHECK(field);
 }
+
+TEST_CASE("TrackedSetting keeps a game value equal to the one the plugin wrote", "[nfs-rivals]") {
+    TrackedSetting<float> setting;
+    float                 field = 200.0F;
+    setting.apply(field, 144.0F);
+    // The game applies its settings: the field first goes back to the game's own value, then the
+    // game writes 144, which is also what the plugin held.
+    setting.release(field);
+    CHECK(field == 200.0F);
+    field = 144.0F;
+    setting.observe(field);
+    setting.apply(field, std::nullopt);
+    CHECK(field == 144.0F);
+}
+
+TEST_CASE("TrackedSetting release leaves a field it does not hold alone", "[nfs-rivals]") {
+    TrackedSetting<bool> setting;
+    bool                 field = true;
+    setting.release(field);
+    CHECK(field);
+}
