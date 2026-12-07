@@ -24,14 +24,29 @@ namespace diagnostics {
     /// `throw`.
     auto is_hardware_exception(std::uint32_t code) -> bool;
 
-    /// Takes the process-wide gate that lets one thread at a time write a full crash report and
-    /// minidump. True when this thread now holds it and must call `end_report()`; false when any
-    /// thread, this one included, already holds it, and the caller should fall back to
-    /// `log_crash_report_lightweight()`. No heap and no lock.
-    [[nodiscard]] auto try_begin_report() -> bool;
+    /// Process-wide gate that lets one thread at a time write a full crash report and minidump.
+    /// Construction takes the gate if it is free, destruction releases it if this object took it.
+    /// When the gate is held, the caller falls back to `log_crash_report_lightweight()`. No heap
+    /// and no lock. An SEH fault unwinding past the holder runs no destructor and leaves the gate
+    /// held, so later full reports become lightweight ones.
+    class ReportGate {
+      public:
+        ReportGate() noexcept;
+        ~ReportGate();
+        ReportGate(const ReportGate &)                     = delete;
+        ReportGate(ReportGate &&)                          = delete;
+        auto operator=(const ReportGate &) -> ReportGate & = delete;
+        auto operator=(ReportGate &&) -> ReportGate &      = delete;
 
-    /// Releases the gate `try_begin_report()` took.
-    void end_report();
+        /// Whether this object took the gate.
+        [[nodiscard]] explicit operator bool() const noexcept { return m_holder == 0; }
+
+        /// Whether this thread already held the gate, so this is a fault raised while reporting.
+        [[nodiscard]] auto reentered() const noexcept -> bool;
+
+      private:
+        DWORD m_holder = 0; ///< Thread that held the gate before, or 0 when this object took it.
+    };
 
     /// `__except` filter for hook code. For a hardware exception other than stack overflow, writes
     /// the full crash report naming `hook_name` and a minidump, then returns

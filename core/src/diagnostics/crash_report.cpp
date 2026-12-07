@@ -197,39 +197,27 @@ namespace diagnostics {
         // dbghelp calls off the stack walker's.
         std::atomic<DWORD> g_reporter {0};
 
-        // Takes the gate for this thread. Returns 0 on success, otherwise the id of the thread
-        // that holds it, which may be this one.
-        auto claim_report() -> DWORD {
-            DWORD owner = 0;
-            g_reporter.compare_exchange_strong(owner,
-                                               GetCurrentThreadId(),
-                                               std::memory_order_acquire,
-                                               std::memory_order_relaxed);
-            return owner;
-        }
-
         auto fault_filter_impl(EXCEPTION_POINTERS *ep, std::string_view context) -> int {
             auto code = static_cast<std::uint32_t>(ep->ExceptionRecord->ExceptionCode);
             if (!is_hardware_exception(code) || code == EXCEPTION_STACK_OVERFLOW) {
                 return EXCEPTION_CONTINUE_SEARCH;
             }
 
-            const auto owner = claim_report();
+            const ReportGate gate;
             // Symbol lookup and the minidump still allocate, and the report takes the loader
             // lock. If the original fault happened inside the allocator or under the loader lock,
             // doing that again on the same thread deadlocks or double-faults, and the report that
             // would have explained the crash never appears.
-            if (owner == GetCurrentThreadId()) {
+            if (gate.reentered()) {
                 return EXCEPTION_CONTINUE_SEARCH;
             }
-            if (owner != 0) {
+            if (!gate) {
                 log_crash_report_lightweight(ep);
                 return EXCEPTION_EXECUTE_HANDLER;
             }
 
             log_crash_report(ep, context);
             minidump::write(ep);
-            end_report();
 
             return EXCEPTION_EXECUTE_HANDLER;
         }
@@ -400,12 +388,21 @@ namespace diagnostics {
         }
     }
 
-    auto try_begin_report() -> bool {
-        return claim_report() == 0;
+    ReportGate::ReportGate() noexcept {
+        g_reporter.compare_exchange_strong(m_holder,
+                                           GetCurrentThreadId(),
+                                           std::memory_order_acquire,
+                                           std::memory_order_relaxed);
     }
 
-    void end_report() {
-        g_reporter.store(0, std::memory_order_release);
+    ReportGate::~ReportGate() {
+        if (*this) {
+            g_reporter.store(0, std::memory_order_release);
+        }
+    }
+
+    auto ReportGate::reentered() const noexcept -> bool {
+        return m_holder == GetCurrentThreadId();
     }
 
     auto fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int {
