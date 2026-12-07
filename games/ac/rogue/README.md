@@ -8,7 +8,7 @@ Assassin's Creed Rogue plugin of [PatchFix](../../../README.md). See the main RE
 
 - **Ultrawide and non-standard aspect ratio support** — 21:9, 32:9, 16:10, 4:3, 5:4, and any custom ratio
 - **FOV correction** — Vert+ and Hor+ modes with adjustable multiplier
-- **Multi-monitor / triple-screen detection** — configurable threshold and manual override
+- **Multi-monitor / triple-screen detection** — auto-detected at 4:1 or wider, with manual override
 - **FPS unlock** — remove the ~64 FPS cap entirely or set a custom target (e.g., 120, 144)
 - **Full display mode list** — every refresh rate the monitor reports is selectable, instead of one entry per resolution collapsed to 60 Hz
 - **Settings menu crash fix** — the display mode lookup is bounds checked, so a saved mode that is no longer in the list no longer faults
@@ -95,11 +95,11 @@ Toggle individual hooks. Accepts `true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`
 
 ### Language Region Lock
 
-Assassin's Creed Rogue defines 22 language slots in its engine, but gates which ones are selectable behind a pair of bitfield values loaded at startup. Each language is assigned a bit position, and the game maintains two separate bitfields — one for subtitles and one for audio:
+Assassin's Creed Rogue defines 22 language slots in its engine, but gates which ones are selectable behind a pair of bitfield values loaded at startup. Each language is assigned a bit position, and the game maintains two separate bitfields — one for the menu and subtitles, one for audio:
 
 ```c
-uint32_t subtitle_languages;   // bit N set = language N available for subtitles
-uint32_t audio_languages;      // bit N set = language N available for audio
+uint32_t menu_languages;    // bit N set = language N available for menu and subtitles
+uint32_t audio_languages;   // bit N set = language N available for audio
 
 // Bit assignment (1 << index):
 //   English=1, French=2, Spanish=3, Polish=4, German=5,
@@ -119,10 +119,10 @@ The game determines its regional SKU at startup by inspecting the language bitfi
 
 ```c
 uint16_t get_game_id(void) {
-    if (subtitle_languages & (1 << RUSSIAN))
+    if (menu_languages & (1 << RUSSIAN))
         return is_steam ? 0x4A3 : 0x4A2;   // RU region
-    if ((subtitle_languages & (1 << KOREAN)) &&
-        (subtitle_languages & (1 << CHINESE_TRAD)))
+    if ((menu_languages & (1 << KOREAN)) &&
+        (menu_languages & (1 << CHINESE_TRAD)))
         return is_steam ? 0x67E : 0x67D;   // Asia region
     return is_steam ? 0x3A6 : 0x37F;       // Worldwide
 }
