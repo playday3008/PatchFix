@@ -9,6 +9,7 @@
 #include "core/diagnostics/address_registry.hpp"
 #include "core/diagnostics/crash_report.hpp"
 #include "core/diagnostics/patch_registry.hpp"
+#include "core/diagnostics/reentry_guard.hpp"
 
 namespace diagnostics::crash_handler {
     namespace {
@@ -19,15 +20,6 @@ namespace diagnostics::crash_handler {
         // A fault raised while reporting would re-enter the handler on the same
         // thread, so the second entry reports nothing.
         thread_local bool tl_in_veh = false;
-
-        struct VehReentryGuard {
-            VehReentryGuard() { tl_in_veh = true; }
-            ~VehReentryGuard() { tl_in_veh = false; }
-            VehReentryGuard(const VehReentryGuard &)                     = delete;
-            VehReentryGuard(VehReentryGuard &&)                          = delete;
-            auto operator=(const VehReentryGuard &) -> VehReentryGuard & = delete;
-            auto operator=(VehReentryGuard &&) -> VehReentryGuard &      = delete;
-        };
 
         void log_fault(EXCEPTION_POINTERS *ep) {
             auto code = static_cast<std::uint32_t>(ep->ExceptionRecord->ExceptionCode);
@@ -40,7 +32,7 @@ namespace diagnostics::crash_handler {
             if (tl_in_veh) {
                 return;
             }
-            const VehReentryGuard guard;
+            const ReentryGuard guard(tl_in_veh);
 
             auto rip = context_ip(ep->ContextRecord);
 

@@ -7,6 +7,7 @@
 
 #include <safetyhook.hpp>
 
+#include "core/diagnostics/reentry_guard.hpp"
 #include "core/win32/module.hpp"
 
 namespace diagnostics::unhandled_filter {
@@ -23,6 +24,15 @@ namespace diagnostics::unhandled_filter {
         // top-level filter, re-enters on the same thread. Report only once.
         thread_local bool tl_in_filter = false;
 
+        // Game crashes often come from heap corruption that the reporter can trip over. A fault
+        // in it must not replace the original crash, or the game's own filter would never see it.
+        void report_guarded(Reporter report, EXCEPTION_POINTERS *ep) {
+            __try {
+                report(ep);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+
         // The OS filter stays ours; what the game asked for becomes the chain.
         auto WINAPI hk_set_unhandled_exception_filter(LPTOP_LEVEL_EXCEPTION_FILTER filter)
             -> LPTOP_LEVEL_EXCEPTION_FILTER {
@@ -37,15 +47,8 @@ namespace diagnostics::unhandled_filter {
         // before the chained filter ran.
         const bool overflow = ep->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW;
         if (report != nullptr && !overflow && !tl_in_filter) {
-            tl_in_filter = true;
-            // Game crashes often come from heap corruption that the reporter can
-            // trip over. A fault in it must not replace the original crash, or
-            // the game's own filter would never see it.
-            __try {
-                report(ep);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-            }
-            tl_in_filter = false;
+            const ReentryGuard guard(tl_in_filter);
+            report_guarded(report, ep);
         }
         auto *previous = g_previous.load(std::memory_order_acquire);
         return previous != nullptr ? previous(ep) : EXCEPTION_CONTINUE_SEARCH;
