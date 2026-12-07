@@ -42,6 +42,7 @@ namespace logging {
         /// files cannot be shifted, for instance because another process holds one without sharing
         /// delete access, `path` is truncated instead. The directory must exist. Closes the file
         /// opened before, if any. Must not run concurrently with `write()`; `append()` may.
+        /// @param path File to append to.
         /// @param max_size Size in bytes past which `write()` rotates.
         /// @param max_files Rotated files kept besides `path`; 0 truncates `path` in place.
         void open(std::filesystem::path path, std::size_t max_size, std::size_t max_files);

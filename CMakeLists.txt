@@ -79,3 +79,5 @@ endif()
 
 # After tests/, so games can add their own test sources to PatchFix.Tests.
 add_subdirectory(games)
+
+include(cmake/docs.cmake)

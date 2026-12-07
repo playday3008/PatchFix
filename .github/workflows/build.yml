@@ -83,10 +83,18 @@ jobs:
           /tmp/msvc-wine/vsdownload.py --accept-license --dest ~/.msvc
           /tmp/msvc-wine/install.sh ~/.msvc
 
+      - name: Install Doxygen
+        run: sudo apt-get install -y --no-install-recommends doxygen
+
       - name: Configure CMake
         run: |
-          cmake --preset wine-x64
-          cmake --preset wine-x86
+          cmake --preset wine-x64 -DPATCHFIX_DOCS_WERROR=ON
+          cmake --preset wine-x86 -DPATCHFIX_DOCS_WERROR=ON
+
+      - name: Build docs
+        run: |
+          cmake --build --preset wine-x64-release --target docs
+          cmake --build --preset wine-x86-release --target docs
 
       - name: Build PCH
         run: |

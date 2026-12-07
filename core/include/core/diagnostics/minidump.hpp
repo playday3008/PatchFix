@@ -6,10 +6,9 @@
 
 namespace diagnostics::minidump {
     /// Resolves MiniDumpWriteDump and fixes where dumps go:
-    /// `<prefix>.<YYYYMMDD_HHMMSS>.<mmm>_<thread id>.dmp`. Call once at startup, before any
-    /// write(), so write() neither loads dbghelp nor looks up a path inside a crash handler. Dumps
-    /// stay off, and init() logs why, when dbghelp is missing or `prefix` is longer than 1024
-    /// UTF-16 units.
+    /// `prefix.YYYYMMDD_HHMMSS.mmm_threadid.dmp`. Call once at startup, before any write(), so
+    /// write() neither loads dbghelp nor looks up a path inside a crash handler. Dumps stay off,
+    /// and init() logs why, when dbghelp is missing or `prefix` is longer than 1024 UTF-16 units.
     void init(const std::filesystem::path &prefix);
 
     /// Writes a dump of the process for `ep` to a new file named as init() fixed, never replacing
