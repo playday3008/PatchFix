@@ -33,7 +33,7 @@ namespace hooks {
                 const auto hidden =
                     games::ac::syndicate::registry().config<Tag>().hidden_ratios.get();
                 if (games::ac::syndicate::is_hidden(entry->width, entry->height, hidden)) {
-                    logger::get()->trace("ResolutionFixHook: filtered {}x{}",
+                    logger::get()->trace("Syndicate ResolutionFixHook: filtered {}x{}",
                                          entry->width,
                                          entry->height);
                     // The mid hook stub resumes with `mov rsp, trampoline_rsp; ret`, so
