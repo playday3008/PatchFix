@@ -1,9 +1,8 @@
-add_library(PatchFix.Core OBJECT
+set(PATCHFIX_CORE_SOURCES
     src/logger.cpp
     src/logging/rotating_file.cpp
     src/patterns/signatures.cpp
     src/config/file_watcher.cpp
-    src/dllmain.cpp
     src/mem/protect.cpp
     src/mem/hook.cpp
     src/mem/insn.cpp
@@ -24,6 +23,14 @@ add_library(PatchFix.Core OBJECT
     src/diagnostics/patch_registry.cpp
     src/diagnostics/hook_context.cpp
     src/diagnostics/crash_journal.cpp
+)
+list(TRANSFORM PATCHFIX_CORE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+# Tests compile these themselves so they carry the test sanitizer flags.
+set(PATCHFIX_CORE_SOURCES ${PATCHFIX_CORE_SOURCES} PARENT_SCOPE)
+
+add_library(PatchFix.Core OBJECT
+    ${PATCHFIX_CORE_SOURCES}
+    src/dllmain.cpp
 )
 
 target_include_directories(PatchFix.Core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
