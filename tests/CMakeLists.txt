@@ -39,7 +39,7 @@ target_link_libraries(PatchFix.Tests PRIVATE
 )
 
 target_include_directories(PatchFix.Tests PRIVATE
-    "${CMAKE_SOURCE_DIR}/core/include"
+    "${PATCHFIX_CORE_DIR}/include"
 )
 
 target_compile_definitions(PatchFix.Tests PRIVATE ${SHARED_COMPILE_DEFINITIONS})

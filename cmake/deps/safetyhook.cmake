@@ -7,7 +7,7 @@ FetchContent_Declare(safetyhook
     GIT_PROGRESS   TRUE
     EXCLUDE_FROM_ALL
     PATCH_COMMAND  git reset --hard HEAD
-        COMMAND    git apply "${CMAKE_SOURCE_DIR}/cmake/patches/safetyhook-nt-protect.patch"
+        COMMAND    git apply "${CMAKE_CURRENT_LIST_DIR}/../patches/safetyhook-nt-protect.patch"
 )
 
 # SafetyHook only needs the Zydis decoder; disable everything else.
