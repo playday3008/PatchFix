@@ -20,3 +20,6 @@ _deps
 # Output directory
 build/
 out/
+
+# Local CMake presets
+CMakeUserPresets.json
