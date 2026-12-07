@@ -17,6 +17,7 @@
 
 #include "core/util/format.hpp"
 #include "core/win32/module.hpp"
+#include "core/win32/unique_handle.hpp"
 #include "core/win32/utf8.hpp"
 
 namespace diagnostics::minidump {
@@ -113,14 +114,14 @@ namespace diagnostics::minidump {
         std::array<wchar_t, k_prefix_size + k_suffix_size + 1> path {};
         std::ranges::copy(suffix, std::ranges::copy(prefix, path.begin()).out);
 
-        auto *const hFile = CreateFileW(path.data(),
-                                        GENERIC_WRITE,
-                                        0,
-                                        nullptr,
-                                        CREATE_NEW,
-                                        FILE_ATTRIBUTE_NORMAL,
-                                        nullptr);
-        if (hFile == INVALID_HANDLE_VALUE) {
+        const win32::UniqueHandle<> file(CreateFileW(path.data(),
+                                                     GENERIC_WRITE,
+                                                     0,
+                                                     nullptr,
+                                                     CREATE_NEW,
+                                                     FILE_ATTRIBUTE_NORMAL,
+                                                     nullptr));
+        if (!file) {
             const auto error = GetLastError();
             logger::crash().warn("Minidump: failed to create {}{} (error {})", name, suffix, error);
             return;
@@ -136,9 +137,8 @@ namespace diagnostics::minidump {
             static_cast<unsigned>(MiniDumpWithThreadInfo) |
             static_cast<unsigned>(MiniDumpWithIndirectlyReferencedMemory));
 
-        const auto result = write_dump_guarded(fn, hFile, dump_type, &mei);
+        const auto result = write_dump_guarded(fn, file.get(), dump_type, &mei);
         const auto error  = GetLastError();
-        CloseHandle(hFile);
 
         switch (result) {
             case DumpResult::written:
