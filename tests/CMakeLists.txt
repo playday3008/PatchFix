@@ -94,3 +94,8 @@ add_test(NAME "A hook dependency cycle fails to compile"
 set_tests_properties("A hook dependency cycle fails to compile" PROPERTIES
     PASS_REGULAR_EXPRESSION "static assertion failed.*Dependency cycle detected"
 )
+
+# Hidden from the default run: it leaves the report gate held.
+add_test(NAME "A report gate destroyed without end() stays held"
+    COMMAND PatchFix.Tests "A report gate destroyed without end() stays held"
+)

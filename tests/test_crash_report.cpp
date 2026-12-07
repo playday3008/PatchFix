@@ -99,6 +99,32 @@ namespace {
         RtlCaptureContext(&ctx);
         log_report(ctx);
     }
+
+    [[gnu::noinline]] void read(std::uintptr_t addr) {
+        static_cast<void>(*reinterpret_cast<const volatile int *>(addr));
+    }
+
+    // Reads `addr` under the hook filter; true when the filter handled the fault. The read is a
+    // call, as a hook callback is, because clang's __try only covers faults inside calls.
+    [[gnu::noinline]] auto read_under_filter(std::uintptr_t addr) -> bool {
+        __try {
+            read(addr);
+        } __except (diagnostics::fault_filter(GetExceptionInformation(), "test")) {
+            return true;
+        }
+        return false;
+    }
+
+    // Whether a new thread can take the report gate. It gives the gate back if it took it.
+    auto gate_free_on_new_thread() -> bool {
+        bool taken = false;
+        std::thread([&] -> void {
+            diagnostics::ReportGate gate;
+            taken = static_cast<bool>(gate);
+            gate.end();
+        }).join();
+        return taken;
+    }
 } // namespace
 
 TEST_CASE("Lightweight report names the module and offset when there is one", "[crash_report]") {
@@ -362,4 +388,35 @@ TEST_CASE("A busy registry says attribution was skipped, no match says nothing",
         diagnostics::log_patch_attribution({.match = patch_registry::Match::none, .entry = {}});
     });
     CHECK_FALSE(none.contains("VEH:"));
+}
+
+TEST_CASE("A hardware fault the filter handled leaves the report gate free", "[crash_report]") {
+    void *reserved = VirtualAlloc(nullptr, 4096, MEM_RESERVE, PAGE_NOACCESS);
+    REQUIRE(reserved != nullptr);
+
+    bool       handled = false;
+    const auto text    = logged(
+        [&] -> void { handled = read_under_filter(reinterpret_cast<std::uintptr_t>(reserved)); });
+    VirtualFree(reserved, 0, MEM_RELEASE);
+
+    REQUIRE(handled);
+    CHECK(text.contains(crash_line("=== CRASH in test ===")));
+    CHECK(gate_free_on_new_thread());
+}
+
+// Hidden: the gate it leaves held cannot be released, so it runs alone, by name.
+TEST_CASE("A report gate destroyed without end() stays held", "[crash_report][.]") {
+    REQUIRE(gate_free_on_new_thread());
+
+    bool took = false;
+    std::thread([&] -> void {
+        const diagnostics::ReportGate gate;
+        took = static_cast<bool>(gate);
+    }).join();
+    REQUIRE(took);
+
+    CHECK_FALSE(gate_free_on_new_thread());
+    const diagnostics::ReportGate here;
+    CHECK_FALSE(here);
+    CHECK_FALSE(here.reentered());
 }
