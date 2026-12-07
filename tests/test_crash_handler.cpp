@@ -28,7 +28,7 @@ TEST_CASE("The VEH leaves the thread's last error as it found it", "[crash_handl
     logger::init(path);
     diagnostics::crash_handler::install();
 
-    SetLastError(1234);
+    SetLastError(0xDEADC0DE);
     call_unmapped();
     const auto error = GetLastError();
 
@@ -37,5 +37,5 @@ TEST_CASE("The VEH leaves the thread's last error as it found it", "[crash_handl
     logger::shutdown();
 
     CHECK(text.contains("] [crash] [critical] VEH: ACCESS_VIOLATION (0xC0000005) at 0x"));
-    CHECK(error == 1234);
+    CHECK(error == 0xDEADC0DE);
 }
