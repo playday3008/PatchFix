@@ -7,7 +7,7 @@ Assassin's Creed Rogue plugin of [PatchFix](../../../README.md). See the main RE
 ## Features
 
 - **Ultrawide and non-standard aspect ratio support** — 21:9, 32:9, 16:10, 4:3, 5:4, and any custom ratio
-- **FOV correction** — Vert+ and Hor+ modes with adjustable multiplier
+- **FOV correction** — narrow screens keep the 16:9 horizontal view; adjustable multiplier
 - **Multi-monitor / triple-screen detection** — auto-detected at 4:1 or wider, with manual override
 - **FPS unlock** — remove the ~64 FPS cap entirely or set a custom target (e.g., 120, 144)
 - **Full display mode list** — every refresh rate the monitor reports is selectable, instead of one entry per resolution collapsed to 60 Hz
@@ -45,7 +45,7 @@ All settings are in `AC.Rogue.PatchFix.ini`. Changes are picked up automatically
 
 | Key          | Default | Values | Description |
 |--------------|---------| ------ | ----------- |
-| `Mode`       | `Auto`  | `Auto`, `VertPlus`, `HorPlus` | Auto = Hor+ when narrower than 16:9, Vert+ when wider. |
+| `Mode`       | `Auto`  | `Auto`, `VertPlus`, `HorPlus` | Which FOV stays constant; see [Viewport and FOV](#viewport-and-fov). |
 | `Multiplier` | `1.0`   | any positive float | Additional FOV multiplier. `1.0` = default, `>1.0` = wider, `<1.0` = narrower. |
 
 ### \[FPS\]
@@ -138,13 +138,13 @@ The game is built around a fixed 16:9 (1280x720 base) viewport. The rendering pi
 
 The patch intercepts two points in the ratio calculation: where the game loads the inverse aspect ratio (9/16), substituting the actual display reciprocal, and where it multiplies by the aspect ratio (16/9), substituting the real width/height ratio. A coordinate-transform hook adjusts UI element positioning so mouse input and HUD elements map correctly.
 
-For FOV, the game writes a single value to a camera structure. Without correction, non-16:9 displays get vertical cropping (Vert-) on ultrawide or horizontal cropping on narrow displays. Three modes are available:
+For FOV, the game writes the vertical FOV to the camera and derives the horizontal one from the aspect ratio, so wider screens see more at the sides and narrower ones less. Three modes are available:
 
-- **Auto** — Hor+ when narrower than 16:9, Vert+ when wider
-- **Vert+** — vertical FOV stretches/compresses with the aspect ratio
-- **Hor+** — horizontal FOV stays constant; vertical view expands on wider screens
+- **Auto** — keeps the 16:9 horizontal FOV below 16:9 and the vertical FOV above it
+- **VertPlus** — keeps the vertical FOV at every aspect ratio, as the game does
+- **HorPlus** — keeps the 16:9 horizontal FOV at every aspect ratio; wider screens lose vertical view
 
-The Hor+ correction uses `atan(0.768 * (16/9) / current_aspect) / atan(0.768)`, where `0.768` is the game's base zoom factor. A configurable multiplier is applied on top.
+The `HorPlus` correction scales the vertical FOV by `atan(0.768 * (16/9) / current_aspect) / atan(0.768)`, where `0.768` is the game's base zoom factor. A configurable multiplier is applied on top.
 
 ### FPS Unlock
 
