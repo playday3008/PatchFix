@@ -16,6 +16,7 @@ add_executable(PatchFix.Tests
     test_unhandled_filter.cpp
     test_seh_guard.cpp
     test_mem_read.cpp
+    test_mem.cpp
     test_lifetime.cpp
     test_notify_records.cpp
     test_registry_install.cpp
