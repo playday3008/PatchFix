@@ -19,6 +19,7 @@
 
 #include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/msvc_sink.h>
+#include <spdlog/spdlog.h>
 
 #include "core/logging/rotating_file.hpp"
 #include "core/util/format.hpp"

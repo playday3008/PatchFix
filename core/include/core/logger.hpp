@@ -11,7 +11,7 @@
 #include <string_view>
 #include <utility>
 
-#include <spdlog/spdlog.h>
+#include <spdlog/logger.h>
 
 #include "core/util/format.hpp"
 
