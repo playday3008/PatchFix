@@ -70,7 +70,7 @@ All settings are in `AC.Rogue.PatchFix.ini`. Changes are picked up automatically
 
 | Key          | Default | Values | Description |
 |--------------|---------| ------ | ----------- |
-| `UnlockAll`  | `false` (shipped INI sets `true`) | `true`, `false` | Make all languages available regardless of purchase region. Requires language data files to be present. |
+| `UnlockAll`  | `false` (shipped INI sets `true`) | `true`, `false` | Make all languages available regardless of purchase region. Requires language data files to be present. Applies at the next launch. |
 | `UILanguage` | `None`  | `None`, `English`, `French`, `Spanish`, `Polish`, `German`, `ChineseTrad`, `Hungarian`, `Italian`, `Japanese`, `Czech`, `Korean`, `Russian`, `Dutch`, `Danish`, `Norwegian`, `Swedish`, `Portuguese`, `Brazil`, `Finnish`, `Arabic`, `Mexican`, or index `1`-`21` | Override UI language. It is saved like the game's own setting; with `UnlockAll=true`, `None` keeps the last language set. |
 
 ### \[Hooks\]
