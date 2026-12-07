@@ -73,9 +73,9 @@ namespace hooks {
                 if (profile == nullptr || table == nullptr || table->mp_entries == nullptr) {
                     return;
                 }
-                const auto entries = mem::span_at<const AchievementEntry>(
-                    reinterpret_cast<std::uintptr_t>(table->mp_entries),
-                    std::min<std::size_t>(table->mp_count, profile->mp_flags.size()));
+                const auto entries =
+                    mem::span_at(table->mp_entries,
+                                 std::min<std::size_t>(table->mp_count, profile->mp_flags.size()));
 
                 std::uint32_t granted = 0;
                 for (const auto [flag, entry] : std::views::zip(profile->mp_flags, entries)) {

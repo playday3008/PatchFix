@@ -10,16 +10,13 @@
 #include <stop_token>
 #include <string_view>
 #include <utility>
-#include <version>
-#if defined(__cpp_lib_start_lifetime_as) && __cpp_lib_start_lifetime_as >= 202311L
-#    define START_LIFETIME_AS_AVAILABLE
-#endif
 
 #include <Windows.h>
 
 #include "core/logger.hpp"
 
 #include "core/config/notify_records.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/win32/unique_handle.hpp"
 #include "core/win32/utf8.hpp"
 
@@ -131,11 +128,7 @@ namespace config {
         while (records.size() - offset >= sizeof(FILE_NOTIFY_INFORMATION)) {
             const auto  rest   = records.subspan(offset);
             const auto &record = rest.front();
-#ifdef START_LIFETIME_AS_AVAILABLE
-            const auto *info = std::start_lifetime_as<const FILE_NOTIFY_INFORMATION>(&record);
-#else
-            const auto *info = reinterpret_cast<const FILE_NOTIFY_INFORMATION *>(&record);
-#endif
+            const auto *info   = mem::start_lifetime_as<FILE_NOTIFY_INFORMATION>(&record);
 
             if (info->FileNameLength > rest.size() - offsetof(FILE_NOTIFY_INFORMATION, FileName)) {
                 logger::get()->warn("FileWatcher: truncated change record, ignoring");

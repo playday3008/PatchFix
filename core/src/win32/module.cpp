@@ -15,6 +15,7 @@
 
 #include <Windows.h>
 
+#include "core/mem/lifetime.hpp"
 #include "core/win32/utf8.hpp"
 
 namespace win32::module {
@@ -76,7 +77,7 @@ namespace win32::module {
             len < sizeof(Translation)) {
             return std::nullopt;
         }
-        const auto *first = static_cast<const Translation *>(translations);
+        const auto *first = mem::start_lifetime_as<const Translation>(translations);
 
         auto query = [&](const wchar_t *name) -> std::string {
             const auto key       = std::format(L"\\StringFileInfo\\{:04x}{:04x}\\{}",
@@ -90,8 +91,8 @@ namespace win32::module {
                 return {};
             }
             // value_len counts the terminating null.
-            return utf8::from_wide(
-                std::wstring_view {static_cast<const wchar_t *>(value), value_len - 1});
+            const auto text = mem::start_lifetime_as_array<wchar_t>(value, value_len - 1);
+            return utf8::from_wide(std::wstring_view {text.data(), text.size()});
         };
 
         return VersionInfo {
