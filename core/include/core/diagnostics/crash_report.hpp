@@ -25,27 +25,33 @@ namespace diagnostics {
     auto is_hardware_exception(std::uint32_t code) -> bool;
 
     /// Process-wide gate that lets one thread at a time write a full crash report and minidump.
-    /// Construction takes the gate if it is free, destruction releases it if this object took it.
-    /// When the gate is held, the caller falls back to `log_crash_report_lightweight()`. No heap
-    /// and no lock. An SEH fault unwinding past the holder runs no destructor and leaves the gate
-    /// held, so later full reports become lightweight ones.
+    /// Construction takes the gate if it is free; only `end()` releases it. When the gate is held,
+    /// the caller falls back to `log_crash_report_lightweight()`. No heap and no lock. Destruction
+    /// does not release the gate: a fault inside the report that a frame above catches unwinds
+    /// this object, and the gate must then stay held so later reports keep off the heap the
+    /// first one may have broken.
     class ReportGate {
       public:
         ReportGate() noexcept;
-        ~ReportGate();
+        ~ReportGate()                                      = default;
         ReportGate(const ReportGate &)                     = delete;
         ReportGate(ReportGate &&)                          = delete;
         auto operator=(const ReportGate &) -> ReportGate & = delete;
         auto operator=(ReportGate &&) -> ReportGate &      = delete;
 
-        /// Whether this object took the gate.
-        [[nodiscard]] explicit operator bool() const noexcept { return m_holder == 0; }
+        /// Whether this object holds the gate: it took it and has not called `end()`.
+        [[nodiscard]] explicit operator bool() const noexcept { return m_held; }
 
         /// Whether this thread already held the gate, so this is a fault raised while reporting.
         [[nodiscard]] auto reentered() const noexcept -> bool;
 
+        /// Releases the gate if this object holds it, once the report is complete. Later calls do
+        /// nothing, so they cannot release a gate another thread has taken since.
+        void end() noexcept;
+
       private:
         DWORD m_holder = 0; ///< Thread that held the gate before, or 0 when this object took it.
+        bool  m_held   = false; ///< Whether this object holds the gate.
     };
 
     /// `__except` filter for hook code. For a hardware exception other than stack overflow, writes

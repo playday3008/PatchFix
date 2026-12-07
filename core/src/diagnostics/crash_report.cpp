@@ -203,7 +203,7 @@ namespace diagnostics {
                 return EXCEPTION_CONTINUE_SEARCH;
             }
 
-            const ReportGate gate;
+            ReportGate gate;
             // Symbol lookup and the minidump still allocate, and the report takes the loader
             // lock. If the original fault happened inside the allocator or under the loader lock,
             // doing that again on the same thread deadlocks or double-faults, and the report that
@@ -218,6 +218,7 @@ namespace diagnostics {
 
             log_crash_report(ep, context);
             minidump::write(ep);
+            gate.end();
 
             return EXCEPTION_EXECUTE_HANDLER;
         }
@@ -388,21 +389,21 @@ namespace diagnostics {
         }
     }
 
-    ReportGate::ReportGate() noexcept {
-        g_reporter.compare_exchange_strong(m_holder,
-                                           GetCurrentThreadId(),
-                                           std::memory_order_acquire,
-                                           std::memory_order_relaxed);
-    }
-
-    ReportGate::~ReportGate() {
-        if (*this) {
-            g_reporter.store(0, std::memory_order_release);
-        }
-    }
+    ReportGate::ReportGate() noexcept
+        : m_held(g_reporter.compare_exchange_strong(m_holder,
+                                                    GetCurrentThreadId(),
+                                                    std::memory_order_acquire,
+                                                    std::memory_order_relaxed)) {}
 
     auto ReportGate::reentered() const noexcept -> bool {
         return m_holder == GetCurrentThreadId();
+    }
+
+    void ReportGate::end() noexcept {
+        if (m_held) {
+            m_held = false;
+            g_reporter.store(0, std::memory_order_release);
+        }
     }
 
     auto fault_filter(EXCEPTION_POINTERS *ep, std::string_view hook_name) -> int {

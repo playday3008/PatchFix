@@ -187,13 +187,14 @@ namespace games {
         diagnostics::minidump::init(win32::module::path(hModule).replace_extension());
 
         if (diagnostics::unhandled_filter::install([](EXCEPTION_POINTERS *ep) -> void {
-                const diagnostics::ReportGate gate;
+                diagnostics::ReportGate gate;
                 if (!gate) {
                     diagnostics::log_crash_report_lightweight(ep);
                     return;
                 }
                 diagnostics::log_crash_report(ep, "unhandled exception");
                 diagnostics::minidump::write(ep);
+                gate.end();
             })) {
             logger::get()->trace("Unhandled exception filter installed");
         } else {

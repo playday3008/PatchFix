@@ -245,7 +245,7 @@ TEST_CASE("While one thread reports, a fault on another gets the lightweight rep
     int        other       = 0;
     bool       other_began = true;
     const auto text        = logged([&] -> void {
-        const diagnostics::ReportGate gate;
+        diagnostics::ReportGate gate;
         began = static_cast<bool>(gate);
         if (!gate) {
             return;
@@ -254,9 +254,11 @@ TEST_CASE("While one thread reports, a fault on another gets the lightweight rep
         nested = diagnostics::fault_filter(&ep, "nested");
         std::thread([&] -> void {
             other = diagnostics::fault_filter(&ep, "second");
-            const diagnostics::ReportGate second;
+            diagnostics::ReportGate second;
             other_began = static_cast<bool>(second);
+            second.end();
         }).join();
+        gate.end();
     });
 
     REQUIRE(began);
@@ -271,8 +273,9 @@ TEST_CASE("While one thread reports, a fault on another gets the lightweight rep
 
     bool released = false;
     std::thread([&] -> void {
-        const diagnostics::ReportGate gate;
+        diagnostics::ReportGate gate;
         released = static_cast<bool>(gate);
+        gate.end();
     }).join();
     CHECK(released);
 }
