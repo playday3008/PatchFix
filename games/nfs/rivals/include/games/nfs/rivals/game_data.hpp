@@ -44,6 +44,36 @@ namespace games {
             /// In the main update, the `movsd xmm8, 1.0` just before `cmp [rsi+22h], r14b` picks
             /// the simulation timer's scale from the paused flag, with the main object in `rsi`.
             std::optional<std::uintptr_t> main_pause_scale;
+            /// In the server update, the `movaps xmm1, xmm6` where every path meets with the
+            /// update's time in `xmm6` and `xmm7` and its tick count in `ebp`, all zero when the
+            /// player is not ready; server in `rsi`.
+            std::optional<std::uintptr_t> server_update_time;
+            /// In `HavokPhysicsManager::update`, the `mov rax, [rsi+1C0h]` reading
+            /// `PhysicsSettings` to check `Enable`; the branch taken while it is off starts 0x0D
+            /// bytes later. Manager in `rsi`.
+            std::optional<std::uintptr_t> physics_enable_check;
+            /// Entry of the function that adds a listener to the client physics world's manager,
+            /// which starts by loading the global holding that world (`mov rcx, [world]` at +3).
+            std::optional<std::uintptr_t> client_physics_world_ref;
+            /// Entry of the rumble manager's per-frame update, `update(manager, frameTime)`,
+            /// which sends the strongest live request to the controller.
+            std::optional<std::uintptr_t> rumble_update;
+            /// Entry of the rumble manager's clear, `clear(manager)`, which drops every request
+            /// and stops the motors; its `ret` is at +0xC2.
+            std::optional<std::uintptr_t> rumble_clear;
+            /// In the entity update dispatcher, `mov r8, [rbp+r8*8+10h]` just before an
+            /// updater's update is called; updater in `rcx`, update info in `r13`, pass in `rsi`.
+            std::optional<std::uintptr_t> entity_update_call;
+            /// In the same dispatcher, `lea r8, [rbp+810h]` just before an updater's prepare is
+            /// called; updater in `rcx`, pass in `rsi`. The call returns to +0x0D.
+            std::optional<std::uintptr_t> entity_prepare_call;
+            /// `mov rcx, [audioMixer]` before a call in the sound output setup.
+            std::optional<std::uintptr_t> audio_mixer_ref;
+            /// Entry of the mixer's `setMixGroupPause(mixer, group or null for the root, pause)`,
+            /// which counts pauses per group and marks every group whose chain counts any.
+            std::optional<std::uintptr_t> mix_group_pause;
+            /// Entry of `StopWatchEntity`'s updater, `update(updater, info)`.
+            std::optional<std::uintptr_t> stopwatch_update;
             /// Entry of `ClientRaceVehicleComponent::onPostPhysicsUpdateSync(component, info)`, run
             /// once per sim tick per race vehicle.
             std::optional<std::uintptr_t> rvc_post_physics_update;
@@ -175,6 +205,16 @@ namespace games {
             {.name="ANT_SETTINGS_REF",          .field=&ResolvedAddresses::ant_settings_ref,          .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 80 78 47 00 B8 01 00 00 00"},
             {.name="RENDERDEVICE_SETTINGS_REF", .field=&ResolvedAddresses::renderdevice_settings_ref, .offset=0x00, .bytes="48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 45 33 C0 48 8D 15"},
             {.name="MAIN_PAUSE_SCALE",          .field=&ResolvedAddresses::main_pause_scale,          .offset=0x00, .bytes="F2 44 0F 10 05 ? ? ? ? 44 38 76 22 74 ? 0F 57 C0 EB ? 41 0F 28 C0 48 8B 05 ? ? ? ?"},
+            {.name="SERVER_UPDATE_TIME",        .field=&ResolvedAddresses::server_update_time,        .offset=0x0C, .bytes="84 C0 75 08 0F 57 F6 0F 28 FE 8B EB 0F 28 CE 48 8B 8E C0 00 00 00"},
+            {.name="PHYSICS_ENABLE_CHECK",      .field=&ResolvedAddresses::physics_enable_check,      .offset=0x00, .bytes="48 8B 86 C0 01 00 00 80 78 3C 00 75 ? 48 8B 8E 70 02 00 00 E8"},
+            {.name="CLIENT_PHYSICS_WORLD_REF",  .field=&ResolvedAddresses::client_physics_world_ref,  .offset=0x00, .bytes="48 8B D1 48 8B 0D ? ? ? ? 48 85 C9 74 ? 48 8B 49 50 48 8B 52 28 48 8B 01 48 FF 60 20"},
+            {.name="RUMBLE_UPDATE",             .field=&ResolvedAddresses::rumble_update,             .offset=0x00, .bytes="48 89 74 24 10 48 89 7C 24 18 41 56 48 83 EC 50 0F 29 74 24 40 48 8B F9 0F 28 F1 E8"},
+            {.name="RUMBLE_CLEAR",              .field=&ResolvedAddresses::rumble_clear,              .offset=-0x20, .bytes="48 8B D7 48 8B 3F 48 8D 4B 18 41 B8 20 00 00 00 E8 ? ? ? ? 48 3B FB 75 E6 48 8B 74 24 30 48 89 1B 48 89 5B 08 33 C0 89 43 10 48 89 43 20 48 89 43 28 C7 43 30 00 00 80 3F C6 43 34 01"},
+            {.name="ENTITY_UPDATE_CALL",        .field=&ResolvedAddresses::entity_update_call,        .offset=0x19, .bytes="48 8B 4B 08 48 63 86 EC 00 00 00 49 89 8C C7 ? ? ? ? 48 8B 01 44 8B C7 4E 8B 44 C5 10 49 8B D5 FF 50 10"},
+            {.name="ENTITY_PREPARE_CALL",       .field=&ResolvedAddresses::entity_prepare_call,       .offset=0x07, .bytes="49 8B 4E 08 48 8B 01 4C 8D 85 10 08 00 00 49 8B D7 FF 50 08"},
+            {.name="MIX_GROUP_PAUSE",           .field=&ResolvedAddresses::mix_group_pause,           .offset=-0x0A, .bytes="4C 8B D9 48 85 D2 74 06 0F B7 4A 20 EB 02 33 C9 41 0F AF 8B F8 16 00 00 49 03 8B F0 16 00 00 45 84 C0"},
+            {.name="AUDIO_MIXER_REF",           .field=&ResolvedAddresses::audio_mixer_ref,           .offset=0x0F, .bytes="48 8B 53 68 48 85 D2 74 28 F6 47 7C 08 75 14 48 8B 0D ? ? ? ? E8"},
+            {.name="STOPWATCH_UPDATE",          .field=&ResolvedAddresses::stopwatch_update,          .offset=0x00, .bytes="48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 81 EC 80 00 00 00 4C 8B F2 48 8B D9 E8 ? ? ? ? 48 8B 7B 18 48 8B 73 20 48 3B FE 0F 84 ? ? ? ? 48 89 AC 24 90 00 00 00 0F 29 74 24 70 0F 57 F6"},
             {.name="RVC_POST_PHYSICS_UPDATE",   .field=&ResolvedAddresses::rvc_post_physics_update,        .offset=0x00,  .bytes="40 55 53 41 54 48 8D 6C 24 B0 48 81 EC 50 01 00 00"},
             {.name="RVC_DESTRUCTOR",            .field=&ResolvedAddresses::rvc_destructor,                 .offset=-0x24, .bytes="48 8D 05 ? ? ? ? 48 89 01 48 8D 05 ? ? ? ? 48 89 41 70 48 8D 05 ? ? ? ? 48 89 81 10"},
             {.name="CLIENT_TICK",               .field=&ResolvedAddresses::client_tick,                    .offset=0x00,  .bytes="48 89 74 24 10 57 48 83 EC 30 F3 0F 10 0A 41 B0 01"},

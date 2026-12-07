@@ -16,6 +16,7 @@
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/transform_interp.hpp"
@@ -230,7 +231,11 @@ namespace games::nfs::rivals {
         struct ViewsPostSim {
             [[maybe_unused]] static constexpr std::string_view name = "TickCamera";
 
-            [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) { ++g_tick; }
+            [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
+                if (!world_frozen()) {
+                    ++g_tick;
+                }
+            }
         };
 
         // CinebotCamera destructor body, camera in rcx.
@@ -248,7 +253,7 @@ namespace games::nfs::rivals {
         // HUD's sway among them, before the cameras' post-frame update) sees what is shown rather
         // than a shot ahead of it.
         void post_sim(std::uintptr_t camera, const void *const info) {
-            if (!active()) {
+            if (!active() || world_frozen()) {
                 return;
             }
             g_evaluating = true;
@@ -279,12 +284,20 @@ namespace games::nfs::rivals {
 
         // Cinebot camera's post-frame update entry, camera in rcx and info in rdx: unless this is
         // the tick's own evaluation, show the camera between its last two shots and return
-        // without evaluating.
+        // without evaluating. While the pause has frozen the world, hold the shot shown last
+        // instead, since evaluating against frozen cars keeps shaking the camera.
         struct PostFrameEntry {
             [[maybe_unused]] static constexpr std::string_view name = "TickCamera";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                if (g_evaluating || !active()) {
+                if (g_evaluating || !registry().enabled<TickCameraHook>()) {
+                    return;
+                }
+                if (world_frozen()) {
+                    hold(regs);
+                    return;
+                }
+                if (!active()) {
                     return;
                 }
                 const auto it = cameras().find(regs.rcx);
@@ -300,6 +313,16 @@ namespace games::nfs::rivals {
                 }
                 write_shot(regs.rcx, *state.shown);
                 record_event('F', regs.rcx, CutHint::none, false, factor);
+                regs.rip = g_return;
+            }
+
+            // Returns without evaluating, putting back the shot last shown if there is one, else
+            // leaving the camera where the game last put it.
+            static void hold(mem::Registers &regs) {
+                const auto it = cameras().find(regs.rcx);
+                if (active() && it != cameras().end() && it->second.shown) {
+                    write_shot(regs.rcx, *it->second.shown);
+                }
                 regs.rip = g_return;
             }
         };
