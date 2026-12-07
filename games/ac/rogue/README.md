@@ -79,11 +79,11 @@ Toggle individual hooks. Accepts `true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`
 
 | Key                | Default | Description |
 |--------------------|---------| ----------- |
-| `GameState`        | `true`  | Tracks pause/unpause state for viewport fixes |
+| `GameState`        | `true`  | Tracks pause/unpause state |
 | `ViewportFitting`  | `true`  | Aspect ratio correction |
 | `ViewportScaling`  | `true`  | UI coordinate scaling |
 | `DisplayDetection` | `true`  | Multi-monitor detection |
-| `FOVCorrection`    | `true`  | FOV adjustment |
+| `FOVCorrection`    | `true`  | FOV adjustment (needs `ViewportFitting`) |
 | `FPSUnlock`        | `true`  | FPS cap removal / custom cap |
 | `LanguageUnlock`   | `true`  | Language unlock and override |
 | `ModeIndexGuard`   | `true`  | Bounds check the display mode index the settings menu reads |
