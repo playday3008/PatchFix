@@ -2,8 +2,8 @@
 
 namespace diagnostics {
     /// Sets a re-entry flag for its lifetime, so a fault raised while handling a fault finds it set
-    /// and reports nothing. An SEH fault that unwinds past the guard runs no destructor and leaves
-    /// the flag set.
+    /// and reports nothing. A fault that a frame above catches unwinds the guard and clears the
+    /// flag; only a fault raised in the guard's own frame skips the destructor.
     class ReentryGuard {
       public:
         explicit ReentryGuard(bool &flag) noexcept : m_flag(&flag) { *m_flag = true; }
