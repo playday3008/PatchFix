@@ -35,9 +35,11 @@ namespace hooks {
         std::uintptr_t        s_reload_slot    = 0;       ///< Optional.
         std::uintptr_t        s_save_language  = 0;       ///< Optional.
 
-        /// Written by `install`, which finishes before the INI watcher starts.
-        bool     s_applied = false;
-        Language s_current = Language::None;
+        /// Written by `install`, which finishes before the INI watcher starts. `s_applied` means
+        /// the language masks were loaded.
+        bool     s_applied        = false;
+        Language s_current        = Language::None;
+        bool     s_warned_restart = false;
 
         template<typename T>
         auto global_at(std::uintptr_t disp_addr) -> T * {
@@ -78,7 +80,15 @@ namespace hooks {
 
     void HookTraits<Tag>::on_reload(const Config &cfg) {
         const auto lang = cfg.ui_language.get();
-        if (!s_applied || lang == s_current) {
+        if (lang == s_current) {
+            return;
+        }
+        if (!s_applied) {
+            if (!s_warned_restart) {
+                s_warned_restart = true;
+                logger::get()->warn("LanguageUnlockHook: UILanguage changed, but the language "
+                                    "tables were not loaded at launch; restart the game to apply");
+            }
             return;
         }
         if (lang == Language::None) {
@@ -95,10 +105,6 @@ namespace hooks {
         const auto &cfg        = games::ac::rogue::registry().config<Tag>();
         const bool  unlock_all = cfg.unlock_all.get();
         const auto  lang       = cfg.ui_language.get();
-        if (!unlock_all && lang == Language::None) {
-            logger::get()->info("LanguageUnlockHook: nothing enabled, skipping");
-            return true;
-        }
 
         const auto get_language = mem::insn::branch_target(addrs.get_ui_language_call.value());
         if (!get_language) {
@@ -135,6 +141,12 @@ namespace hooks {
             logger::get()->warn("LanguageUnlockHook: languages not loaded yet, skipping");
             return true;
         }
+        s_applied = true;
+
+        if (!unlock_all && lang == Language::None) {
+            logger::get()->info("LanguageUnlockHook: nothing enabled, skipping");
+            return true;
+        }
 
         const auto stock = s_menu_languages->available;
         if (unlock_all) {
@@ -154,7 +166,6 @@ namespace hooks {
             // Still `None` as configured, so other INI edits do not count as a switch.
             s_current = Language::None;
         }
-        s_applied = true;
 
         logger::get()->trace("LanguageUnlockHook: installed");
         return true;
