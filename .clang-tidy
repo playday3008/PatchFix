@@ -13,9 +13,7 @@ ImplementationFileExtensions:
   - cpp
   - cxx
 
-# LLVM regexes have no lookahead, so exclusions go in ExcludeHeaderFilterRegex.
 HeaderFilterRegex: '.*/(include|src|tests)/.*'
-ExcludeHeaderFilterRegex: '.*/tests/compile_fail/.*'
 
 Checks: >
   -*,
