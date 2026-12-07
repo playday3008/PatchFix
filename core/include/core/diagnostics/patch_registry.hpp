@@ -4,10 +4,8 @@
 #include <cstdint>
 
 #include <array>
-#include <optional>
 #include <span>
 #include <string_view>
-#include <vector>
 
 namespace diagnostics::patch_registry {
     /// Which primitive installed a patch.
@@ -35,18 +33,30 @@ namespace diagnostics::patch_registry {
              std::string_view              hook_name,
              Type                          type);
 
-    /// The patch whose range contains `addr`. Returned by value: a pointer into the registry would
-    /// outlive its lock, and a concurrent `add()` can reallocate the storage while the crash path
-    /// is still reading through it.
-    auto find(std::uintptr_t addr) -> std::optional<Entry>;
+    /// How `attribute()` matched an address.
+    enum class Match : std::uint8_t {
+        none,     ///< No patch contains it or lies within the threshold.
+        contains, ///< `Attribution::entry` contains it.
+        nearby,   ///< `Attribution::entry` is the nearer of the patches around it, a tie going to
+                  ///< the one before.
+        busy,     ///< The registry stayed locked, or a writer kept waiting; nothing was looked up.
+    };
 
-    /// The nearer of the patches just before and just after `addr`, if within `threshold` bytes. A
-    /// patch that contains `addr` is not considered, and a tie goes to the patch before.
+    /// Result of `attribute()`. The entry is a copy: a pointer into the registry would outlive its
+    /// lock, and a concurrent `add()` can reallocate the storage while the crash path reads it.
+    struct Attribution {
+        Match       match = Match::none; ///< How the address matched.
+        Entry       entry;               ///< The matched patch, for `contains` and `nearby`.
+        std::size_t distance {};         ///< For `nearby`: the gap in bytes between `addr` and
+                                         ///< the patch. 0 otherwise.
+    };
+
+    /// The patch whose range contains `addr`, else the nearer of the patches just before and just
+    /// after it within `threshold`, under one lock that is tried a bounded number of times instead
+    /// of waited for. For exception handlers: a fault inside `add()` leaves the registry locked by
+    /// the faulting thread, where waiting would deadlock.
     /// @param addr Address to look up, usually a fault address.
     /// @param threshold Largest gap still counted as near, inclusive, measured from the end of the
     /// patch before or to the start of the patch after.
-    auto find_nearby(std::uintptr_t addr, std::size_t threshold = 64) -> std::optional<Entry>;
-
-    /// A copy of every recorded patch, sorted by address.
-    auto all() -> std::vector<Entry>;
+    auto attribute(std::uintptr_t addr, std::size_t threshold = 64) -> Attribution;
 } // namespace diagnostics::patch_registry

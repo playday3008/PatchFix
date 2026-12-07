@@ -2,6 +2,8 @@ add_executable(PatchFix.Tests
     test_parsers.cpp
     test_ini_field.cpp
     test_module_path.cpp
+    test_utf8.cpp
+    test_format_into.cpp
     test_module_version.cpp
     resources/version.rc
     test_topo_sort.cpp
@@ -16,7 +18,14 @@ add_executable(PatchFix.Tests
     test_notify_records.cpp
     test_registry_install.cpp
     test_wide_paths.cpp
+    test_crash_handler.cpp
+    test_crash_report.cpp
+    test_minidump.cpp
+    test_crash_line.cpp
+    test_rotating_file.cpp
     "${CMAKE_SOURCE_DIR}/core/src/config/file_watcher.cpp"
+    "${CMAKE_SOURCE_DIR}/core/src/diagnostics/address_registry.cpp"
+    "${CMAKE_SOURCE_DIR}/core/src/diagnostics/crash_handler.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/crash_journal.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/crash_report.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/hook_context.cpp"
@@ -26,6 +35,7 @@ add_executable(PatchFix.Tests
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/stack_walker.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/diagnostics/unhandled_filter.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/logger.cpp"
+    "${CMAKE_SOURCE_DIR}/core/src/logging/rotating_file.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/mem/trampoline_pool.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/win32/module.cpp"
     "${CMAKE_SOURCE_DIR}/core/src/win32/pe.cpp"

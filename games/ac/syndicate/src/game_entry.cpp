@@ -16,7 +16,7 @@ namespace games {
         __try {
             games::run<games::ac::Syndicate>(hModule, stop, games::ac::syndicate::registry());
         } __except (diagnostics::fault_filter(GetExceptionInformation(), "games::init")) {
-            logger::get()->critical("Fatal exception during init: plugin disabled");
+            logger::crash().critical("Fatal exception during init: plugin disabled");
         }
     }
 } // namespace games

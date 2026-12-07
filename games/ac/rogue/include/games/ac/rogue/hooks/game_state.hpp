@@ -7,8 +7,6 @@
 #include <optional>
 #include <string_view>
 
-#include <mini/ini.h>
-
 #include "core/hooks/registry/config_base.hpp"
 #include "core/hooks/registry/dep_list.hpp"
 #include "core/hooks/registry/hook_traits.hpp"

@@ -2,18 +2,28 @@
 
 #include <cstddef>
 
+#include <array>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <source_location>
+#include <span>
 #include <string_view>
+#include <utility>
 
-#include <spdlog/spdlog.h>
+#include <spdlog/logger.h>
+
+#include "core/util/format.hpp"
+
+namespace logging {
+    class RotatingFile;
+} // namespace logging
 
 /// Process-wide front end over `spdlog`. Every named logger writes to one rotating log file and to
 /// the debugger output.
 ///
-/// Logging is safe at any time: before `init()` and after `shutdown()`, `get()` and `crash()`
-/// return a logger that discards everything.
+/// Logging is safe at any time: before `init()` and after `shutdown()`, `get()` returns a logger
+/// that discards everything and `crash()` writes nothing.
 class logger {
   public:
     /// Helpers for `get()`'s default argument. A struct because a namespace cannot nest in a class.
@@ -36,8 +46,8 @@ class logger {
                      std::size_t                  maxSize  = 1ULL * 1024 * 1024,
                      std::size_t                  maxFiles = 3ULL);
 
-    /// Flushes every logger and shuts `spdlog` down. Later `get()` calls return the discarding
-    /// logger until `init()` runs again.
+    /// Destroys every logger, shuts `spdlog` down and closes the log file. Later `get()` calls
+    /// return the discarding logger and `crash()` writes nothing until `init()` runs again.
     static void shutdown();
 
     /// Returns the logger for `name`, creating it on first use. Thread-safe.
@@ -48,24 +58,75 @@ class logger {
                         detail::extract_logger_name(std::source_location::current().file_name()))
         -> std::shared_ptr<spdlog::logger>;
 
-    /// Returns the `crash` logger that `init()` creates, or the discarding logger before `init()`
-    /// and after `shutdown()`. Meant for exception filters and handlers: no lock and no name
-    /// lookup, unlike `get()`, though writing a message still allocates.
-    static auto crash() -> spdlog::logger &;
+    /// Heap-free writer for crash handlers, returned by `crash()`. Each call formats one line on
+    /// the stack, laid out like the lines `spdlog` writes under the name `crash`, and appends it
+    /// to the log file with a single write. No allocation and no `spdlog` lock, so it works on a
+    /// corrupt heap. The line, prefix included, is cut at 510 bytes before the line ending.
+    /// Writes nothing before `init()`, after `shutdown()`, or when the log file could not be
+    /// opened.
+    class CrashLog {
+      public:
+        /// Size of one crash line in bytes, prefix and line ending included. A caller buffer of
+        /// this size never truncates text before the line itself does.
+        static constexpr std::size_t k_line_size = 512;
+
+        /// Writes one line at `critical` level.
+        template<typename... Args>
+        void critical(std::format_string<Args...> fmt, Args &&...args) const {
+            write(spdlog::level::critical, fmt, std::forward<Args>(args)...);
+        }
+
+        /// Writes one line at `warning` level.
+        template<typename... Args>
+        void warn(std::format_string<Args...> fmt, Args &&...args) const {
+            write(spdlog::level::warn, fmt, std::forward<Args>(args)...);
+        }
+
+      private:
+        /// Room for the prefix and message, leaving the line ending its bytes.
+        static constexpr std::size_t k_text_size =
+            k_line_size - std::string_view {SPDLOG_EOL}.size();
+
+        template<typename... Args>
+        static void write(spdlog::level::level_enum   level,
+                          std::format_string<Args...> fmt,
+                          Args &&...args) {
+            std::array<char, k_line_size> line {};
+            const auto                    prefix = format_prefix(line, level);
+            const auto                    body =
+                util::format_into(std::span {line}.first<k_text_size>().subspan(prefix),
+                                  fmt,
+                                  std::forward<Args>(args)...);
+            emit(line, prefix + body.size());
+        }
+
+        /// Writes the timestamp, name and `level` prefix, laid out like the pattern `get()`'s
+        /// loggers use and with the level named as `spdlog` names it, at the start of `line`.
+        /// Returns its length.
+        static auto format_prefix(std::span<char, k_line_size> line,
+                                  spdlog::level::level_enum    level) -> std::size_t;
+
+        /// Puts the line ending after the first `length` bytes of `line` and appends them to the
+        /// log file. Does nothing when no log file is open.
+        static void emit(std::span<char, k_line_size> line, std::size_t length);
+    };
+
+    /// Returns the heap-free crash writer. Meant for exception filters and handlers.
+    static auto crash() -> CrashLog;
 
     logger(const logger &)                     = delete;
     logger(logger &&)                          = delete;
     auto operator=(const logger &) -> logger & = delete;
     auto operator=(logger &&) -> logger &      = delete;
 
-    /// Flushes every named logger and shuts `spdlog` down, swallowing any exception. Runs from
-    /// `shutdown()`, or at process exit when that never ran.
+    /// Shuts `spdlog` down, swallowing any exception. Runs only from `shutdown()`: the instance
+    /// is never destroyed at process exit, when other threads may have died holding its locks.
     ~logger();
 
   private:
-    /// Creates the rotating file sink and the debugger-output sink. Only `init()` constructs a
-    /// logger, see there for the parameters and the rotation fallback.
-    logger(const std::filesystem::path &path, std::size_t maxSize, std::size_t maxFiles);
+    /// Creates the sink writing to `file` and the debugger-output sink. Only `init()` constructs
+    /// a logger, after opening `file`.
+    explicit logger(logging::RotatingFile &file);
 
     /// The shared sinks, the name-to-logger map and the mutex guarding that map.
     struct Impl;

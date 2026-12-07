@@ -42,7 +42,7 @@ jobs:
   tidy:
     name: Clang-Tidy
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash

@@ -103,4 +103,4 @@ namespace hooks {
     };
 } // namespace hooks
 
-#include "core/hooks/registry/registry_impl.hpp" // IWYU pragma: keep
+#include "core/hooks/registry/registry_impl.hpp" // IWYU pragma: export
