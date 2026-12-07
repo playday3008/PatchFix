@@ -31,6 +31,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       version_suffix: ${{ steps.version.outputs.version_suffix }}
@@ -84,6 +85,18 @@ jobs:
           # Needs contents:write, otherwise the API hides drafts. Unguarded on
           # purpose: a transient failure must not read as "nothing exists".
           RELEASES=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
+
+          if [ "$PRERELEASE" != "true" ]; then
+            if [ "$GITHUB_REF" != refs/heads/master ]; then
+              echo "::error::Final releases are cut from master, not '$GITHUB_REF'. Tick prerelease for other refs."
+              exit 1
+            fi
+            GREEN=$(gh run list --workflow build.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+            if [ "$GREEN" -eq 0 ]; then
+              echo "::error::No successful Build run for $GITHUB_SHA. Wait for CI on this commit."
+              exit 1
+            fi
+          fi
 
           if [ "$PRERELEASE" = "true" ]; then
             # Published tags plus every release, so a cancelled draft rc still
