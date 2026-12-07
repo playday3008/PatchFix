@@ -7,7 +7,8 @@
 
 namespace config::detail {
     /// Whether any `FILE_NOTIFY_INFORMATION` record in `records`, as `ReadDirectoryChangesW` writes
-    /// them, names `file_name`. Names compare ordinally ignoring case, as Windows file names do.
+    /// them, names `file_name` as written, added or renamed to; records of it being removed or
+    /// renamed away do not count. Names compare ordinally ignoring case, as Windows file names do.
     /// Records are followed through `NextEntryOffset` until one is zero or the next header would
     /// not fit. Every record is bounds-checked against `records`, and a truncated record or an
     /// exception while logging the name yields `false`.

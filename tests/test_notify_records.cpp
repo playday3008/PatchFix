@@ -48,6 +48,10 @@ namespace {
             put(record + offsetof(FILE_NOTIFY_INFORMATION, NextEntryOffset), value);
         }
 
+        void set_action(std::size_t record, DWORD value) {
+            put(record + offsetof(FILE_NOTIFY_INFORMATION, Action), value);
+        }
+
         void set_name_length(std::size_t record, DWORD value) {
             put(record + offsetof(FILE_NOTIFY_INFORMATION, FileNameLength), value);
         }
@@ -184,4 +188,38 @@ TEST_CASE("records_name_file matches a non-ASCII file name", "[config][watcher]"
     r.add(L"Тест テスト.ini");
     CHECK(config::detail::records_name_file(r.span(), L"Тест テスト.ini"));
     CHECK_FALSE(config::detail::records_name_file(r.span(), L"Тест.ini"));
+}
+
+TEST_CASE("records_name_file matches the file renamed into place", "[config][watcher]") {
+    Records    r;
+    const auto old_name = r.add(L"PatchFix.ini.tmp");
+    const auto new_name = r.add(L"PatchFix.ini");
+    r.set_action(old_name, FILE_ACTION_RENAMED_OLD_NAME);
+    r.set_action(new_name, FILE_ACTION_RENAMED_NEW_NAME);
+    CHECK(names_ours(r.span()));
+}
+
+TEST_CASE("records_name_file ignores the file being deleted", "[config][watcher]") {
+    Records    r;
+    const auto removed = r.add(L"PatchFix.ini");
+    r.set_action(removed, FILE_ACTION_REMOVED);
+    CHECK_FALSE(names_ours(r.span()));
+}
+
+TEST_CASE("records_name_file ignores the file being renamed away", "[config][watcher]") {
+    Records    r;
+    const auto old_name = r.add(L"PatchFix.ini");
+    const auto new_name = r.add(L"PatchFix.ini.bak");
+    r.set_action(old_name, FILE_ACTION_RENAMED_OLD_NAME);
+    r.set_action(new_name, FILE_ACTION_RENAMED_NEW_NAME);
+    CHECK_FALSE(names_ours(r.span()));
+}
+
+TEST_CASE("records_name_file matches the file added back", "[config][watcher]") {
+    Records    r;
+    const auto removed = r.add(L"PatchFix.ini");
+    const auto added   = r.add(L"PatchFix.ini");
+    r.set_action(removed, FILE_ACTION_REMOVED);
+    r.set_action(added, FILE_ACTION_ADDED);
+    CHECK(names_ours(r.span()));
 }
