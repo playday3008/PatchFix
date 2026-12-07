@@ -26,8 +26,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.msvc
-        key: msvc-wine-${{ steps.msvc-version.outputs.version }}-${{ hashFiles('cmake/toolchains/*.cmake') }}
-        restore-keys: msvc-wine-
+        key: msvc-wine-${{ steps.msvc-version.outputs.version }}-${{ inputs.msvc-wine-commit }}
 
     - name: Install msvc-wine
       if: steps.msvc-wine-cache.outputs.cache-hit != 'true'
