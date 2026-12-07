@@ -7,6 +7,7 @@ add_executable(PatchFix.Tests
     test_module_version.cpp
     resources/version.rc
     test_topo_sort.cpp
+    test_patch_registry.cpp
     test_pattern_report.cpp
     test_registry_reload.cpp
     test_pe.cpp
