@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include <utility>
+
 #include "core/util/bitfield.hpp"
 
 namespace games::ac::rogue {
@@ -75,4 +77,11 @@ namespace games::ac::rogue {
     static_assert(k_all_audio == 0x0004112EU);
 
     // clang-format on
+
+    /// Whether install restores the saved language.
+    [[nodiscard]] constexpr auto
+        should_restore(std::uint32_t saved, std::uint32_t ui, LanguageMask stock_mask) -> bool {
+        return saved != ui && saved != 0 && saved <= std::to_underlying(Language::LocTest) &&
+               !util::bitfield::has(stock_mask, static_cast<Language>(saved));
+    }
 } // namespace games::ac::rogue

@@ -158,9 +158,7 @@ namespace hooks {
         if (lang != Language::None) {
             set_ui_language(lang);
         } else if (const auto saved = *s_language_index;
-                   saved != *s_ui_language && saved != 0 &&
-                   saved <= std::to_underlying(Language::LocTest) &&
-                   !util::bitfield::has(stock, static_cast<Language>(saved))) {
+                   games::ac::rogue::should_restore(saved, *s_ui_language, stock)) {
             // The game read the saved language into `g_languageIndex` but reset `g_uiLanguage`
             // to the fallback, as the stock mask lacked it. The widened mask has it now.
             logger::get()->info("LanguageUnlockHook: restoring saved UI language {}", saved);
