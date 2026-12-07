@@ -1,6 +1,5 @@
 #include "games/ac/rogue/hooks/full_mode_list.hpp"
 
-#include <cmath>
 #include <cstdint>
 
 #include <algorithm>
@@ -16,17 +15,15 @@
 #include "core/mem/insn.hpp"
 #include "core/mem/lifetime.hpp"
 
+#include "games/ac/rogue/mode_list.hpp"
 #include "games/ac/rogue/structs.hpp"
 
 namespace hooks {
     namespace {
         using Tag = games::ac::rogue::FullModeListHook;
 
+        using games::ac::rogue::refresh_hz;
         using games::ac::rogue::Renderer;
-
-        // The engine drops anything smaller than this before the list is built.
-        constexpr std::uint32_t k_min_width  = 800;
-        constexpr std::uint32_t k_min_height = 600;
 
         using ReserveFn = char (*)(games::ac::rogue::SmallArray<DXGI_MODE_DESC> *self,
                                    std::uint32_t                                 capacity,
@@ -40,15 +37,6 @@ namespace hooks {
 
         ReserveFn g_reserve        = nullptr;
         void    **g_allocator_slot = nullptr;
-
-        auto refresh_hz(const DXGI_MODE_DESC &mode) -> std::uint32_t {
-            if (mode.RefreshRate.Denominator == 0) {
-                return 0;
-            }
-            const auto num = static_cast<float>(mode.RefreshRate.Numerator);
-            const auto den = static_cast<float>(mode.RefreshRate.Denominator);
-            return static_cast<std::uint32_t>(std::lround(num / den));
-        }
 
         // The engine keeps one entry per resolution, preferring whichever mode sits
         // within 1 Hz of 60, so a 165 Hz panel loses every native-refresh entry and
@@ -84,26 +72,13 @@ namespace hooks {
             }
             modes.resize(available);
 
-            std::erase_if(modes, [](const DXGI_MODE_DESC &mode) -> bool {
-                return mode.Width < k_min_width || mode.Height < k_min_height;
-            });
+            games::ac::rogue::prepare_modes(modes);
             if (modes.empty()) {
                 logger::get()->warn("FullModeList: every reported mode was below {}x{}",
-                                    k_min_width,
-                                    k_min_height);
+                                    games::ac::rogue::k_min_mode_width,
+                                    games::ac::rogue::k_min_mode_height);
                 return;
             }
-
-            // The index lookup is a binary search over (width, height, refresh).
-            std::ranges::sort(modes, [](const DXGI_MODE_DESC &a, const DXGI_MODE_DESC &b) -> bool {
-                if (a.Width != b.Width) {
-                    return a.Width < b.Width;
-                }
-                if (a.Height != b.Height) {
-                    return a.Height < b.Height;
-                }
-                return refresh_hz(a) < refresh_hz(b);
-            });
 
             const auto capacity = renderer.modes.capacity;
             if (modes.size() > capacity) {
