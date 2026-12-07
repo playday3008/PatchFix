@@ -22,6 +22,8 @@ else()
         set(PATCHFIX_RESOLVED_VERSION_SUFFIX "-dev")
     endif()
 endif()
+# A release suffix applies to one configure, not to later ones in the same build directory.
+unset(PATCHFIX_VERSION_SUFFIX CACHE)
 
 # patchfix_add_game(ARCH <x64|x86> [LIBRARIES <target>...])
 #
