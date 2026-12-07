@@ -11,6 +11,7 @@
 #include "core/diagnostics/address_registry.hpp"
 #include "core/diagnostics/crash_handler.hpp"
 #include "core/diagnostics/crash_journal.hpp"
+#include "core/diagnostics/crash_report.hpp"
 #include "core/diagnostics/unhandled_filter.hpp"
 #include "core/mem/trampoline_pool.hpp"
 #include "core/vmp/integrity_bypass.hpp"
@@ -27,6 +28,14 @@ namespace {
     // rather than destroyed at a point where joining would deadlock.
     std::unique_ptr<std::jthread> g_init_thread;
 #pragma clang diagnostic pop
+
+    void guarded_init(HMODULE hModule, const std::stop_token &stop) {
+        __try {
+            games::init(hModule, stop);
+        } __except (diagnostics::fault_filter(GetExceptionInformation(), "games::init")) {
+            logger::crash().critical("Fatal exception during init: plugin disabled");
+        }
+    }
 } // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage, modernize-use-trailing-return-type)
@@ -39,7 +48,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved) {
         // init waits on VMProtect, leaving no room for trampolines by hook time.
         mem::trampoline_pool::reserve_near_main_image();
         g_init_thread = std::make_unique<std::jthread>(
-            [hModule](const std::stop_token &stop) -> void { games::init(hModule, stop); });
+            [hModule](const std::stop_token &stop) -> void { guarded_init(hModule, stop); });
     } else if (reason == DLL_PROCESS_DETACH) {
         // Neither thread may be joined here. DllMain runs under the loader lock,
         // and both the init thread (LoadLibraryA for dbghelp) and the watcher
