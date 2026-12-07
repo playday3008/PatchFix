@@ -1,6 +1,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 
 #include <Windows.h>
 
@@ -13,6 +14,19 @@
 
 using logging::RotatingFile;
 using test::read_file;
+
+namespace {
+    // Like another process's handle that shares neither write nor delete access.
+    auto exclusive_holder(const std::filesystem::path &path) -> win32::UniqueHandle<> {
+        return win32::UniqueHandle<>(CreateFileW(path.c_str(),
+                                                 GENERIC_READ,
+                                                 FILE_SHARE_READ,
+                                                 nullptr,
+                                                 OPEN_EXISTING,
+                                                 FILE_ATTRIBUTE_NORMAL,
+                                                 nullptr));
+    }
+} // namespace
 
 TEST_CASE("Opening a non-empty log rotates it", "[logging]") {
     const test::TempDir dir(L"PatchFix rotating");
@@ -177,4 +191,56 @@ TEST_CASE("A log that cannot be renamed never grows past 4x its limit", "[loggin
     holder.reset();
 
     CHECK(read_file(path) == "cd\n");
+}
+
+TEST_CASE("A log held without write or delete sharing is left alone until it is reopened",
+          "[logging]") {
+    const test::TempDir dir(L"PatchFix rotating");
+    const auto          path = dir.path() / L"test.log";
+    std::ofstream(path) << "previous";
+    auto holder = exclusive_holder(path);
+    REQUIRE(holder);
+
+    RotatingFile file(path, 1024, 2);
+    file.write("lost\n");
+    file.append("lost\n");
+    holder.reset();
+
+    CHECK(read_file(path) == "previous");
+    CHECK_FALSE(std::filesystem::exists(dir.path() / L"test.1.log"));
+
+    file.open(path, 1024, 2);
+    file.write("current");
+    file.close();
+
+    CHECK(read_file(path) == "current");
+    CHECK(read_file(dir.path() / L"test.1.log") == "previous");
+}
+
+TEST_CASE("A rotated log held without write or delete sharing stays put while the current one "
+          "is capped",
+          "[logging]") {
+    const test::TempDir dir(L"PatchFix rotating");
+    const auto          path    = dir.path() / L"test.log";
+    const auto          rotated = dir.path() / L"test.1.log";
+    std::ofstream(rotated) << "old";
+    auto holder = exclusive_holder(rotated);
+    REQUIRE(holder);
+
+    RotatingFile file(path, 10, 2);
+    std::string  expected;
+    for (const std::string_view line :
+         {"1111\n", "2222\n", "3333\n", "4444\n", "5555\n", "6666\n", "7777\n", "8888\n"}) {
+        file.write(line);
+        expected += line;
+    }
+    CHECK(read_file(path) == expected);
+
+    file.write("9999\n"); // Past 40: the shift still fails, so the file is truncated.
+    file.close();
+    holder.reset();
+
+    CHECK(read_file(path) == "9999\n");
+    CHECK(read_file(rotated) == "old");
+    CHECK_FALSE(std::filesystem::exists(dir.path() / L"test.2.log"));
 }
