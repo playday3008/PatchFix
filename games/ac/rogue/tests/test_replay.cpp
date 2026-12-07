@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include <array>
 #include <limits>
 
 #include <catch2/catch_approx.hpp>
@@ -31,6 +32,20 @@ namespace {
         regs.xmm1.f32[0] = xmm1;
         regs.xmm0.f32[0] = xmm0;
         replay::display_flag(regs);
+        return regs;
+    }
+
+    // The fit's inputs with distinct upper lanes, so each result shows which register it copied.
+    auto scaling_branch(float w, float h) -> mem::Registers {
+        mem::Registers regs {};
+        regs.xmm8.f32[0] = w;
+        regs.xmm8.f32[1] = 81.0F;
+        regs.xmm9.f32[0] = h;
+        regs.xmm9.f32[1] = 91.0F;
+        regs.xmm4.f32[0] = -1.0F;
+        regs.xmm6.f32[0] = -1.0F;
+        regs.xmm7.f32[0] = -1.0F;
+        replay::scaling_branch(regs);
         return regs;
     }
 } // namespace
@@ -112,4 +127,87 @@ TEST_CASE("coord_transform takes the ja path only when xmm1 > xmm0 * 9/16", "[ro
         CHECK(a5.y == 3.0F);
         CHECK((regs.rflags & replay::k_pf) != 0);
     }
+}
+
+TEST_CASE("scaling_branch fits a landscape viewport by height", "[rogue][replay]") {
+    SECTION("16:9 keeps h") {
+        const auto regs = scaling_branch(1920.0F, 1080.0F);
+        CHECK(regs.xmm6.f32[0] == 1920.0F);
+        CHECK(regs.xmm6.f32[1] == 81.0F);
+        CHECK(regs.xmm7.f32[0] == 1080.0F);
+        CHECK(regs.xmm7.f32[1] == 91.0F);
+        CHECK(regs.xmm4.f32[0] == Catch::Approx(1.5));
+        CHECK(regs.xmm4.f32[1] == 91.0F);
+    }
+    SECTION("16:10 takes the 16:9 height from w") {
+        const auto regs = scaling_branch(1920.0F, 1200.0F);
+        CHECK(regs.xmm6.f32[0] == 1920.0F);
+        CHECK(regs.xmm7.f32[0] == 1080.0F);
+        CHECK(regs.xmm7.f32[1] == 81.0F);
+        CHECK(regs.xmm4.f32[0] == Catch::Approx(1.5));
+        CHECK(regs.xmm4.f32[1] == 81.0F);
+    }
+    SECTION("21:9 keeps h") {
+        const auto regs = scaling_branch(2560.0F, 1080.0F);
+        CHECK(regs.xmm6.f32[0] == 2560.0F);
+        CHECK(regs.xmm7.f32[0] == 1080.0F);
+        CHECK(regs.xmm7.f32[1] == 91.0F);
+        CHECK(regs.xmm4.f32[0] == Catch::Approx(1.5));
+    }
+}
+
+TEST_CASE("scaling_branch fits a square or portrait viewport by width", "[rogue][replay]") {
+    SECTION("square keeps w") {
+        const auto regs = scaling_branch(1000.0F, 1000.0F);
+        CHECK(regs.xmm6.f32[0] == 1000.0F);
+        CHECK(regs.xmm6.f32[1] == 81.0F);
+        CHECK(regs.xmm7.f32[0] == 1000.0F);
+        CHECK(regs.xmm7.f32[1] == 91.0F);
+        CHECK(regs.xmm4.f32[0] == Catch::Approx(0.78125));
+        CHECK(regs.xmm4.f32[1] == 81.0F);
+    }
+    SECTION("portrait keeps w") {
+        const auto regs = scaling_branch(1080.0F, 1920.0F);
+        CHECK(regs.xmm6.f32[0] == 1080.0F);
+        CHECK(regs.xmm7.f32[0] == 1920.0F);
+        CHECK(regs.xmm4.f32[0] == Catch::Approx(0.84375));
+    }
+    SECTION("w above h * 16/9 takes the ja") {
+        const auto regs = scaling_branch(-10.0F, -9.0F);
+        CHECK(regs.xmm6.f32[0] == Catch::Approx(-16.0));
+        CHECK(regs.xmm6.f32[1] == 91.0F);
+        CHECK(regs.xmm4.f32[0] == Catch::Approx(-0.0125));
+        CHECK(regs.xmm7.f32[0] == -9.0F);
+    }
+}
+
+TEST_CASE("scaling_branch sends NaN down the jbe arm without the ja", "[rogue][replay]") {
+    SECTION("NaN h") {
+        const auto regs = scaling_branch(1920.0F, k_nan);
+        CHECK(regs.xmm6.f32[0] == 1920.0F);
+        CHECK(regs.xmm6.f32[1] == 81.0F);
+        CHECK(regs.xmm4.f32[0] == Catch::Approx(1.5));
+        CHECK(std::isnan(regs.xmm7.f32[0]));
+    }
+    SECTION("NaN w") {
+        const auto regs = scaling_branch(k_nan, 1080.0F);
+        CHECK(std::isnan(regs.xmm6.f32[0]));
+        CHECK(std::isnan(regs.xmm4.f32[0]));
+        CHECK(regs.xmm7.f32[0] == 1080.0F);
+    }
+}
+
+TEST_CASE("scaling_offsets stores x and half of y at rsp+30h and rsp+34h", "[rogue][replay]") {
+    std::array<float, 16> stack {};
+    mem::Registers        regs {};
+    regs.rsp         = reinterpret_cast<std::uintptr_t>(stack.data());
+    regs.xmm1.f32[0] = 300.0F;
+    regs.xmm0.f32[0] = 50.0F;
+    replay::scaling_offsets(regs);
+
+    CHECK(stack.at(12) == 300.0F);
+    CHECK(stack.at(13) == 25.0F);
+    CHECK(regs.xmm0.f32[0] == 25.0F);
+    CHECK(stack.at(11) == 0.0F);
+    CHECK(stack.at(14) == 0.0F);
 }

@@ -72,4 +72,38 @@ namespace games::ac::rogue::replay {
             a5->x = regs.xmm0.f32[0];
         }
     }
+
+    /// The stock UI fit. `movaps xmm6, xmm8` and `movaps xmm7, xmm9` copy the viewport, then
+    /// `comiss xmm8, xmm9` with `jbe` picks the arm. Each arm does `mulss` by 9/16 or 16/9, then
+    /// `comiss` with `ja` selects the lesser one, and `movaps xmm4` with `mulss` by 1/720 or 1/1280
+    /// gives the UI scale. Full registers are copied because `movaps` moves all four lanes. No
+    /// flags are read after the range.
+    inline void scaling_branch(mem::Registers &regs) {
+        using Data = games::game_data<games::ac::Rogue>;
+
+        const float w = regs.xmm8.f32[0];
+        const float h = regs.xmm9.f32[0];
+        regs.xmm6     = regs.xmm8;
+        regs.xmm7     = regs.xmm9;
+        if (w > h) {
+            regs.xmm7 = regs.xmm8;
+            regs.xmm7.f32[0] *= Data::k_inv_default_aspect;
+            regs.xmm7 = (h > regs.xmm7.f32[0]) ? regs.xmm7 : regs.xmm9;
+            regs.xmm4 = regs.xmm7;
+            regs.xmm4.f32[0] *= Data::k_inv_base_height;
+        } else {
+            regs.xmm6 = regs.xmm9;
+            regs.xmm6.f32[0] *= Data::k_default_aspect;
+            regs.xmm6 = (w > regs.xmm6.f32[0]) ? regs.xmm6 : regs.xmm8;
+            regs.xmm4 = regs.xmm6;
+            regs.xmm4.f32[0] *= Data::k_inv_base_width;
+        }
+    }
+
+    /// `movss [rsp+30h], xmm1`, `mulss xmm0, [rip+disp32]` (0.5) and `movss [rsp+34h], xmm0`.
+    inline void scaling_offsets(mem::Registers &regs) {
+        *reinterpret_cast<float *>(regs.rsp + 0x30) = regs.xmm1.f32[0];
+        regs.xmm0.f32[0] *= 0.5F;
+        *reinterpret_cast<float *>(regs.rsp + 0x34) = regs.xmm0.f32[0];
+    }
 } // namespace games::ac::rogue::replay
