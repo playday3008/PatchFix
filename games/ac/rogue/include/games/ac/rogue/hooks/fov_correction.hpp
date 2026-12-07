@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -31,10 +32,36 @@ namespace games::ac::rogue {
     };
     static_assert(util::bitfield::counted_enum<FovMode>);
 
-    /// FOV multiplier for `current_aspect()`: `2 * atan(k_fov_base_zoom * (16/9) / aspect)` over
+    /// FOV multiplier for `aspect`: `2 * atan(k_fov_base_zoom * (16/9) / aspect)` over
     /// `2 * atan(k_fov_base_zoom)`, so above 1 below 16:9 and below 1 above it. Returns 1 at 16:9
     /// or when the aspect is not positive.
-    [[nodiscard]] auto compute_hor_plus_correction() -> float;
+    [[nodiscard]] inline auto compute_hor_plus_correction(float aspect) -> float {
+        using Data = games::game_data<games::ac::Rogue>;
+
+        if (aspect <= 0.0F || std::abs(aspect - Data::k_default_aspect) < Data::k_float_tolerance) {
+            return 1.0F;
+        }
+
+        const float ratio     = Data::k_default_aspect / aspect;
+        const float corrected = 2.0F * std::atan(Data::k_fov_base_zoom * ratio);
+        const float original  = 2.0F * std::atan(Data::k_fov_base_zoom);
+        return corrected / original;
+    }
+
+    /// Whether `mode` applies `compute_hor_plus_correction` at `aspect`.
+    [[nodiscard]] constexpr auto applies_hor_plus(FovMode mode, float aspect) -> bool {
+        switch (mode) {
+            case FovMode::Auto:
+                return aspect < games::game_data<games::ac::Rogue>::k_default_aspect;
+            case FovMode::VertPlus:
+                return false;
+            case FovMode::HorPlus:
+                return true;
+            case FovMode::_count:
+            default:
+                std::unreachable();
+        }
+    }
 
     struct FOVCorrectionHook {};
 } // namespace games::ac::rogue
