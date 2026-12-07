@@ -16,8 +16,8 @@ Assassin's Creed Rogue plugin of [PatchFix](../../../README.md). See the main RE
 - **Sprint camera lean fix** - the lean is scaled by frame time, so it no longer over-rolls at high frame rates
 - **Language unlock** - all languages available regardless of purchase region
 - **UI language override** - force any language; it is saved like the game's own setting
-- **Hot-reload** - edit the INI file while the game is running, changes apply immediately
-- **Per-hook toggles** - enable or disable individual fixes at runtime
+- **Hot-reload** - edit the INI file while the game is running; keys outside `[Hooks]` apply immediately
+- **Per-hook toggles** - enable or disable individual fixes
 
 ## Installation
 

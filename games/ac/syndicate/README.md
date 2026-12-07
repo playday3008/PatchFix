@@ -15,7 +15,7 @@ Assassin's Creed Syndicate plugin of [PatchFix](../../../README.md). See the mai
 - **Aspect ratio fix** - correct the stretched image at ultrawide resolutions in fullscreen and borderless
 - **Language unlock** - all languages available regardless of purchase region
 - **Hot-reload** - edit the INI file while the game is running; keys that apply later say so
-- **Per-hook toggles** - enable or disable individual fixes at runtime
+- **Per-hook toggles** - enable or disable individual fixes
 
 ## Installation
 
