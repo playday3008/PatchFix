@@ -1,8 +1,10 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
-  # FetchContent deps (safetyhook, Hooking.Patterns, mINI, spdlog) are pinned
-  # in cmake/deps/*.cmake and tracked manually — Dependabot cannot monitor them.
+  # FetchContent deps (cmake/deps/*.cmake), msvc-wine and LLVM have no
+  # Dependabot ecosystem and are bumped by hand.
