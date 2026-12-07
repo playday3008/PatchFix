@@ -90,6 +90,32 @@ cmake --build --preset wine-x64-release
 
 Output: one `.asi` per game in `build/<arch>/bin/Release/` (`x64` or `x86`, per the game's `patchfix_add_game(ARCH ...)`); x86 games build with the `wine-x86` / `windows-x86` presets. To build a single game, pass its target, e.g. `cmake --build --preset wine-x64-release --target ac-rogue`.
 
+### Tests
+
+The presets build the tests; run them per architecture:
+
+```sh
+ctest --test-dir build/x64 -C Release --output-on-failure
+```
+
+On Linux the tests run under wine, which has to be installed before configuring (32-bit wine as well for `build/x86`); without it they build but cannot run.
+
+### Lint
+
+The checks CI runs, after a Release build of both presets:
+
+```sh
+find core games tests -type f \( -name '*.cpp' -o -name '*.hpp' \) -print0 | xargs -0 clang-format --dry-run --Werror
+
+for arch in x64 x86; do
+  mkdir -p build/$arch/tidy
+  python3 -c "import json,sys;json.dump([e for e in json.load(sys.stdin) if '/Release/' in e['command']],sys.stdout)" \
+    < build/$arch/compile_commands.json > build/$arch/tidy/compile_commands.json
+  jq -r '.[].file' build/$arch/tidy/compile_commands.json | grep -E "^$PWD/(core/src|games|tests)/.*\.cpp$" | sort -u \
+    | xargs -P "$(nproc)" -n 1 clang-tidy -p build/$arch/tidy --quiet --warnings-as-errors='*'
+done
+```
+
 ### Adding a game
 
 1. Create `games/<series>/<game>/` with `src/`, `include/games/<series>/<game>/`, an INI and a README. Optional `tests/*.cpp` are added to the shared test binary.
