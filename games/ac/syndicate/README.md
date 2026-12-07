@@ -14,7 +14,7 @@ Assassin's Creed Syndicate plugin of [PatchFix](../../../README.md). See the mai
 - **Resolution fix** — hide display modes with known-bad aspect ratios (4096x2160 / 256:135 by default) from the mode list
 - **Aspect ratio fix** — correct the stretched image at ultrawide resolutions in fullscreen and borderless
 - **Language unlock** — all languages available regardless of purchase region
-- **Hot-reload** — edit the INI file while the game is running, changes apply immediately
+- **Hot-reload** — edit the INI file while the game is running; keys that apply later say so
 - **Per-hook toggles** — enable or disable individual fixes at runtime
 
 ## Installation
@@ -23,7 +23,7 @@ Place `AC.Syndicate.PatchFix.asi` and `AC.Syndicate.PatchFix.ini` into `<path-to
 
 ## Configuration
 
-All settings are in `AC.Syndicate.PatchFix.ini`. Changes are picked up automatically while the game is running.
+All settings are in `AC.Syndicate.PatchFix.ini`. Keys outside `[Hooks]` apply while the game is running unless they say otherwise.
 
 ### \[Input\]
 
@@ -37,7 +37,7 @@ All settings are in `AC.Syndicate.PatchFix.ini`. Changes are picked up automatic
 | Key           | Default | Values | Description |
 |---------------|---------| ------ | ----------- |
 | `HiddenRatios` | `256:135` | Comma-separated `W:H` or `WxH` ratios, up to 8 | Ratios removed from the display mode list by `ResolutionFix`. Takes effect the next time the game builds the list. |
-| `AspectRatio` | `0`     | `0` = auto, a ratio like `21:9` or `32:9`, or a decimal like `2.389` | Aspect ratio used for rendering. Auto derives it from the resolution the game applies, which is correct on every setup tested; override only if the detected value is wrong. |
+| `AspectRatio` | `0`     | `0` = auto, a ratio like `21:9` or `32:9`, or a decimal like `2.389` | Aspect ratio used for rendering. Auto derives it from the resolution the game applies; override only if that is wrong. Applies at the next resolution or window mode change. |
 
 ### \[FPS\]
 
