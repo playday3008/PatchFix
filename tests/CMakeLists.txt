@@ -79,7 +79,10 @@ catch_discover_tests(PatchFix.Tests DISCOVERY_MODE PRE_TEST)
 # that message. Kept out of the compile database, where clang-tidy would report the error.
 add_library(PatchFix.Tests.RegistryCycle OBJECT EXCLUDE_FROM_ALL compile_fail/registry_cycle.cpp)
 target_link_libraries(PatchFix.Tests.RegistryCycle PRIVATE mINI safetyhook spdlog::spdlog_header_only)
-target_include_directories(PatchFix.Tests.RegistryCycle PRIVATE "${PATCHFIX_CORE_DIR}/include")
+target_include_directories(PatchFix.Tests.RegistryCycle PRIVATE
+    "${PATCHFIX_CORE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
 target_compile_definitions(PatchFix.Tests.RegistryCycle PRIVATE ${SHARED_COMPILE_DEFINITIONS})
 set_target_properties(PatchFix.Tests.RegistryCycle PROPERTIES
     CXX_STANDARD 23

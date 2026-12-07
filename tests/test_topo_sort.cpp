@@ -1,38 +1,18 @@
 #include <cstddef>
-#include <cstdint>
 
 #include <algorithm>
 #include <array>
-#include <optional>
-#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "core/hooks/registry/config_base.hpp"
 #include "core/hooks/registry/dep_list.hpp"
 #include "core/hooks/registry/hook_traits.hpp"
 #include "core/hooks/registry/registry.hpp"
 
+#include "mock_hook_traits.hpp"
+
 namespace {
-    struct MockAddrs {
-        std::optional<std::uintptr_t> addr;
-    };
-
-    using MockField = std::optional<std::uintptr_t> MockAddrs::*;
-
-    template<typename HardDeps, typename SoftDeps = hooks::dep_list<>>
-    struct MockTraits {
-        using Addrs     = MockAddrs;
-        using Config    = hooks::empty_config;
-        using hard_deps = HardDeps;
-        using soft_deps = SoftDeps;
-
-        static constexpr std::string_view name              = "Mock";
-        static constexpr auto             required_patterns = std::array<MockField, 0> {};
-        static constexpr auto             optional_patterns = std::array<MockField, 0> {};
-
-        static auto install(const Addrs & /*addrs*/) -> bool { return true; }
-    };
+    using test::MockTraits;
 
     struct ChainA {};
     struct ChainB {};
