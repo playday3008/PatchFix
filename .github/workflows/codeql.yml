@@ -5,8 +5,26 @@ permissions: {}
 on:
   push:
     branches: [main, master]
+    paths:
+      - core/**
+      - games/**
+      - tests/**
+      - cmake/**
+      - CMakeLists.txt
+      - CMakePresets.json
+      - .github/workflows/**
+      - .github/actions/**
   pull_request:
     branches: [main, master]
+    paths:
+      - core/**
+      - games/**
+      - tests/**
+      - cmake/**
+      - CMakeLists.txt
+      - CMakePresets.json
+      - .github/workflows/**
+      - .github/actions/**
   schedule:
     - cron: "0 4 * * 1"
   workflow_dispatch:
