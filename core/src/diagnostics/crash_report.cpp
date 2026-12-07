@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <ranges>
