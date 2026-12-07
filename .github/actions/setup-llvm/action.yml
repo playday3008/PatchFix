@@ -4,7 +4,8 @@ description: Install the LLVM toolchain and msvc-wine's dependencies from the ru
 inputs:
   llvm-version:
     description: LLVM major version
-    required: true
+    required: false
+    default: '22'
   extra-tools:
     description: Additional LLVM tools to install and select, such as clang-format (space-separated)
     required: false

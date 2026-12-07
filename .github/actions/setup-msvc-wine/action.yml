@@ -1,0 +1,37 @@
+name: Setup msvc-wine
+description: Install the MSVC toolchain and Windows SDK to ~/.msvc through msvc-wine, cached
+
+inputs:
+  msvc-wine-commit:
+    description: msvc-wine commit to use
+    required: false
+    default: '514f8ea34842cd6d831804d0e9658d3a32870ae1'
+
+runs:
+  using: composite
+  steps:
+    - name: Clone msvc-wine
+      shell: bash
+      run: git clone https://github.com/mstorsjo/msvc-wine.git /tmp/msvc-wine && git -C /tmp/msvc-wine checkout ${{ inputs.msvc-wine-commit }}
+
+    - name: Get MSVC version
+      id: msvc-version
+      shell: bash
+      run: |
+        MSVC_VER=$(/tmp/msvc-wine/vsdownload.py --print-version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' | tail -1)
+        echo "version=$MSVC_VER" >> "$GITHUB_OUTPUT"
+
+    - name: Restore msvc-wine cache
+      id: msvc-wine-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.msvc
+        key: msvc-wine-${{ steps.msvc-version.outputs.version }}-${{ hashFiles('cmake/toolchains/*.cmake') }}
+        restore-keys: msvc-wine-
+
+    - name: Install msvc-wine
+      if: steps.msvc-wine-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        /tmp/msvc-wine/vsdownload.py --accept-license --dest ~/.msvc
+        /tmp/msvc-wine/install.sh ~/.msvc

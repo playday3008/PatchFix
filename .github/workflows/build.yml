@@ -10,10 +10,6 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-env:
-  LLVM_VERSION: '22'
-  MSVC_WINE_COMMIT: '514f8ea34842cd6d831804d0e9658d3a32870ae1'
-
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -31,7 +27,6 @@ jobs:
 
       - uses: ./.github/actions/setup-llvm
         with:
-          llvm-version: ${{ env.LLVM_VERSION }}
           extra-tools: clang-format
 
       - name: clang-format check
@@ -57,31 +52,9 @@ jobs:
 
       - uses: ./.github/actions/setup-llvm
         with:
-          llvm-version: ${{ env.LLVM_VERSION }}
           extra-tools: clang-tidy
 
-      - name: Clone msvc-wine
-        run: git clone https://github.com/mstorsjo/msvc-wine.git /tmp/msvc-wine && git -C /tmp/msvc-wine checkout $MSVC_WINE_COMMIT
-
-      - name: Get MSVC version
-        id: msvc-version
-        run: |
-          MSVC_VER=$(/tmp/msvc-wine/vsdownload.py --print-version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' | tail -1)
-          echo "version=$MSVC_VER" >> "$GITHUB_OUTPUT"
-
-      - name: Restore msvc-wine cache
-        id: msvc-wine-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.msvc
-          key: msvc-wine-${{ steps.msvc-version.outputs.version }}-${{ hashFiles('cmake/toolchains/*.cmake') }}
-          restore-keys: msvc-wine-
-
-      - name: Install msvc-wine
-        if: steps.msvc-wine-cache.outputs.cache-hit != 'true'
-        run: |
-          /tmp/msvc-wine/vsdownload.py --accept-license --dest ~/.msvc
-          /tmp/msvc-wine/install.sh ~/.msvc
+      - uses: ./.github/actions/setup-msvc-wine
 
       - name: Install Doxygen
         run: sudo apt-get install -y --no-install-recommends doxygen
@@ -183,31 +156,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-llvm
-        with:
-          llvm-version: ${{ env.LLVM_VERSION }}
 
-      - name: Clone msvc-wine
-        run: git clone https://github.com/mstorsjo/msvc-wine.git /tmp/msvc-wine && git -C /tmp/msvc-wine checkout $MSVC_WINE_COMMIT
-
-      - name: Get MSVC version
-        id: msvc-version
-        run: |
-          MSVC_VER=$(/tmp/msvc-wine/vsdownload.py --print-version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' | tail -1)
-          echo "version=$MSVC_VER" >> "$GITHUB_OUTPUT"
-
-      - name: Restore msvc-wine cache
-        id: msvc-wine-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.msvc
-          key: msvc-wine-${{ steps.msvc-version.outputs.version }}-${{ hashFiles('cmake/toolchains/*.cmake') }}
-          restore-keys: msvc-wine-
-
-      - name: Install msvc-wine
-        if: steps.msvc-wine-cache.outputs.cache-hit != 'true'
-        run: |
-          /tmp/msvc-wine/vsdownload.py --accept-license --dest ~/.msvc
-          /tmp/msvc-wine/install.sh ~/.msvc
+      - uses: ./.github/actions/setup-msvc-wine
 
       - name: Get runner image
         id: image
