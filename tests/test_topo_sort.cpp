@@ -1,136 +1,135 @@
 #include <cstddef>
+#include <cstdint>
 
+#include <algorithm>
 #include <array>
+#include <optional>
 #include <string_view>
-#include <type_traits>
-#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "core/hooks/registry/config_base.hpp"
 #include "core/hooks/registry/dep_list.hpp"
 #include "core/hooks/registry/hook_traits.hpp"
+#include "core/hooks/registry/registry.hpp"
 
 namespace {
-    struct MockA {};
-    struct MockB {};
-    struct MockC {};
+    struct MockAddrs {
+        std::optional<std::uintptr_t> addr;
+    };
+
+    using MockField = std::optional<std::uintptr_t> MockAddrs::*;
+
+    template<typename HardDeps, typename SoftDeps = hooks::dep_list<>>
+    struct MockTraits {
+        using Addrs     = MockAddrs;
+        using Config    = hooks::empty_config;
+        using hard_deps = HardDeps;
+        using soft_deps = SoftDeps;
+
+        static constexpr std::string_view name              = "Mock";
+        static constexpr auto             required_patterns = std::array<MockField, 0> {};
+        static constexpr auto             optional_patterns = std::array<MockField, 0> {};
+
+        static auto install(const Addrs & /*addrs*/) -> bool { return true; }
+    };
+
+    struct ChainA {};
+    struct ChainB {};
+    struct ChainC {};
+
+    struct DiamondTop {};
+    struct DiamondLeft {};
+    struct DiamondRight {};
+    struct DiamondBottom {};
+
+    struct SoftBase {};
+    struct SoftUser {};
+
+    struct Free1 {};
+    struct Free2 {};
+    struct Free3 {};
 } // namespace
 
 namespace hooks {
     template<>
-    struct HookTraits<MockA> {
-        [[maybe_unused]]
-        static constexpr std::string_view name = "MockA";
-        using hard_deps                        = dep_list<>;
-        using soft_deps                        = dep_list<>;
-    };
+    struct HookTraits<ChainA> : MockTraits<dep_list<>> {};
+    template<>
+    struct HookTraits<ChainB> : MockTraits<dep_list<ChainA>> {};
+    template<>
+    struct HookTraits<ChainC> : MockTraits<dep_list<ChainB>> {};
 
     template<>
-    struct HookTraits<MockB> {
-        [[maybe_unused]]
-        static constexpr std::string_view name = "MockB";
-        using hard_deps                        = dep_list<MockA>;
-        using soft_deps                        = dep_list<>;
-    };
+    struct HookTraits<DiamondTop> : MockTraits<dep_list<>> {};
+    template<>
+    struct HookTraits<DiamondLeft> : MockTraits<dep_list<DiamondTop>> {};
+    template<>
+    struct HookTraits<DiamondRight> : MockTraits<dep_list<DiamondTop>> {};
+    template<>
+    struct HookTraits<DiamondBottom> : MockTraits<dep_list<DiamondLeft, DiamondRight>> {};
 
     template<>
-    struct HookTraits<MockC> {
-        [[maybe_unused]]
-        static constexpr std::string_view name = "MockC";
-        using hard_deps                        = dep_list<MockA>;
-        using soft_deps                        = dep_list<MockB>;
-    };
+    struct HookTraits<SoftBase> : MockTraits<dep_list<>> {};
+    template<>
+    struct HookTraits<SoftUser> : MockTraits<dep_list<>, dep_list<SoftBase>> {};
+
+    template<>
+    struct HookTraits<Free1> : MockTraits<dep_list<>> {};
+    template<>
+    struct HookTraits<Free2> : MockTraits<dep_list<>> {};
+    template<>
+    struct HookTraits<Free3> : MockTraits<dep_list<>> {};
 } // namespace hooks
 
 namespace {
-    // The mocks carry only what topo sort reads, so they cannot go in a
-    // hooks::hook_list, which requires complete hook traits.
-    template<typename... Ts>
-    struct mock_list {};
+    template<typename List>
+    using Ops = hooks::detail::RegistryOps<List>;
 
-    using TestHookList = mock_list<MockA, MockB, MockC>;
-
-    constexpr std::size_t N = 3;
-
-    template<typename Tag, typename... Tags>
-    constexpr auto hook_idx(mock_list<Tags...> /*unused*/) -> std::size_t {
-        constexpr std::array matches = {std::is_same_v<Tag, Tags>...};
-        for (std::size_t i = 0; i < sizeof...(Tags); ++i) {
-            if (matches.at(i)) {
-                return i;
-            }
-        }
-        return sizeof...(Tags);
+    /// Position of `Tag` in the install order of `List`.
+    template<typename List, typename Tag>
+    constexpr auto position() -> std::size_t {
+        constexpr auto &order = Ops<List>::install_order;
+        return static_cast<std::size_t>(
+            std::ranges::find(order, Ops<List>::template hook_idx<Tag>) - order.begin());
     }
 
-    constexpr std::size_t kA = hook_idx<MockA>(TestHookList {});
-    constexpr std::size_t kB = hook_idx<MockB>(TestHookList {});
-    constexpr std::size_t kC = hook_idx<MockC>(TestHookList {});
-
-    static_assert(kA == 0);
-    static_assert(kB == 1);
-    static_assert(kC == 2);
-
-    constexpr auto topo_sort() -> std::pair<std::array<std::size_t, N>, std::size_t> {
-        std::array<std::size_t, N>                hard_counts = {0, 1, 1};
-        std::array<std::array<std::size_t, N>, N> hard_deps {};
-        hard_deps[1][0] = kA;
-        hard_deps[2][0] = kA;
-
-        std::array<std::size_t, N>                soft_counts = {0, 0, 1};
-        std::array<std::array<std::size_t, N>, N> soft_deps {};
-        soft_deps[2][0] = kB;
-
-        std::array<std::size_t, N>                in_degree {};
-        std::array<std::array<std::size_t, N>, N> adj {};
-        std::array<std::size_t, N>                adj_count {};
-
-        for (std::size_t i = 0; i < N; ++i) {
-            for (std::size_t j = 0; j < hard_counts.at(i); ++j) {
-                auto dep                            = hard_deps.at(i).at(j);
-                adj.at(dep).at(adj_count.at(dep)++) = i;
-                in_degree.at(i)++;
-            }
-            for (std::size_t j = 0; j < soft_counts.at(i); ++j) {
-                auto dep                            = soft_deps.at(i).at(j);
-                adj.at(dep).at(adj_count.at(dep)++) = i;
-                in_degree.at(i)++;
+    /// Whether the install order of `List` holds every hook exactly once.
+    template<typename List>
+    constexpr auto is_permutation() -> bool {
+        auto order = Ops<List>::install_order;
+        std::ranges::sort(order);
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            if (order.at(i) != i) {
+                return false;
             }
         }
-
-        std::array<std::size_t, N> queue {};
-        std::size_t                front = 0;
-        std::size_t                back  = 0;
-        for (std::size_t i = 0; i < N; ++i) {
-            if (in_degree.at(i) == 0) {
-                queue.at(back++) = i;
-            }
-        }
-
-        std::array<std::size_t, N> order {};
-        std::size_t                count = 0;
-        while (front < back) {
-            auto u            = queue.at(front++);
-            order.at(count++) = u;
-            for (std::size_t i = 0; i < adj_count.at(u); ++i) {
-                auto v = adj.at(u).at(i);
-                if (--in_degree.at(v) == 0) {
-                    queue.at(back++) = v;
-                }
-            }
-        }
-        return {order, count};
+        return true;
     }
 
-    constexpr auto result = topo_sort();
+    // Listed dependents first, so list order alone cannot satisfy the dependencies.
+    using Chain = hooks::hook_list<ChainC, ChainB, ChainA>;
+    static_assert(is_permutation<Chain>());
+    static_assert(position<Chain, ChainA>() == 0);
+    static_assert(position<Chain, ChainB>() == 1);
+    static_assert(position<Chain, ChainC>() == 2);
 
-    static_assert(result.second == N, "All nodes should be visited");
+    using Diamond = hooks::hook_list<DiamondBottom, DiamondRight, DiamondLeft, DiamondTop>;
+    static_assert(is_permutation<Diamond>());
+    static_assert(position<Diamond, DiamondTop>() == 0);
+    static_assert(position<Diamond, DiamondBottom>() == 3);
 
-    static_assert(result.first[0] == kA, "A has no deps, should be first");
-    static_assert(result.first[1] == kB, "B depends only on A, should be second");
-    static_assert(result.first[2] == kC, "C depends on A and B, should be last");
+    using Soft = hooks::hook_list<SoftUser, SoftBase>;
+    static_assert(is_permutation<Soft>());
+    static_assert(position<Soft, SoftBase>() < position<Soft, SoftUser>());
+
+    // With no dependencies the order is the list order.
+    using Free = hooks::hook_list<Free2, Free3, Free1>;
+    static_assert(is_permutation<Free>());
+    static_assert(position<Free, Free2>() == 0);
+    static_assert(position<Free, Free3>() == 1);
+    static_assert(position<Free, Free1>() == 2);
 } // namespace
 
-TEST_CASE("topo_sort compile-time verification", "[topo_sort]") {
-    SUCCEED("All static_asserts passed: topo_sort is correct at compile time");
+TEST_CASE("install_order verified at compile time", "[topo_sort]") {
+    SUCCEED("The static_asserts above passed");
 }
