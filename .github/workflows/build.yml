@@ -17,7 +17,7 @@ concurrency:
 jobs:
   format:
     name: Format Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 3
     defaults:
       run:
@@ -42,7 +42,7 @@ jobs:
 
   tidy:
     name: Clang-Tidy
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     defaults:
       run:
@@ -123,11 +123,11 @@ jobs:
         run: cmake --build --preset windows-${{ matrix.arch }}-debug
 
       - name: Run ${{ matrix.arch }} tests
-        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error
+        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error -j $env:NUMBER_OF_PROCESSORS --timeout 120
 
       - name: Run ${{ matrix.arch }} Debug tests
         if: matrix.arch == 'x64'
-        run: ctest --test-dir build/${{ matrix.arch }} -C Debug --output-on-failure --no-tests=error
+        run: ctest --test-dir build/${{ matrix.arch }} -C Debug --output-on-failure --no-tests=error -j $env:NUMBER_OF_PROCESSORS --timeout 120
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -141,7 +141,7 @@ jobs:
 
   build-wine:
     name: Build (Wine ${{ matrix.arch }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
