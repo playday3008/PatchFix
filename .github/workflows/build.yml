@@ -41,9 +41,13 @@ jobs:
           done
 
   tidy:
-    name: Clang-Tidy
+    name: Clang-Tidy (${{ matrix.arch }})
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
     defaults:
       run:
         shell: bash
@@ -59,44 +63,17 @@ jobs:
       - name: Install Doxygen
         run: sudo apt-get install -y --no-install-recommends doxygen
 
-      - name: Configure CMake
-        run: |
-          cmake --preset wine-x64 -DPATCHFIX_DOCS_WERROR=ON
-          cmake --preset wine-x86 -DPATCHFIX_DOCS_WERROR=ON
+      - name: Configure ${{ matrix.arch }}
+        run: cmake --preset wine-${{ matrix.arch }} -DPATCHFIX_DOCS_WERROR=ON
 
-      - name: Build docs
-        run: |
-          cmake --build --preset wine-x64-release --target docs
-          cmake --build --preset wine-x86-release --target docs
+      - name: Build ${{ matrix.arch }} docs
+        run: cmake --build --preset wine-${{ matrix.arch }}-release --target docs
 
-      - name: Build PCH
-        run: |
-          # Every target's PCH, so adding a game needs no change here.
-          for arch in x64 x86; do
-            dir="build/$arch"
-            PCH=$(ninja -C "$dir" -f build-Release.ninja -t targets all \
-                  | grep -oP '^\S+/Release/cmake_pch\.hxx\.pch(?=:)')
-            test -n "$PCH"
-            cmake --build --preset "wine-$arch-release" --target $PCH
-          done
-
-      - name: Filter compile DBs to Release
-        run: |
-          for dir in build/x64 build/x86; do
-            python3 -c "import json,sys;j=[e for e in json.load(sys.stdin) if '/Release/' in e.get('command','')];assert j,'empty compile db after Release filter';json.dump(j,sys.stdout)" < "$dir/compile_commands.json" > "$dir/cc_release.json"
-            mv "$dir/cc_release.json" "$dir/compile_commands.json"
-          done
-
-      - name: clang-tidy check
-        run: |
-          # Each architecture lints the sources its own build compiles: a game
-          # skipped by one arch has no compile flags there, and core's per-arch
-          # branches need checking on both.
-          for dir in build/x64 build/x86; do
-            jq -r '.[].file' "$dir/compile_commands.json" \
-              | grep -E "^$PWD/(core/src|games|tests)/.*\\.cpp$" | sort -u \
-              | xargs -P "$(nproc)" -n 1 clang-tidy -p "$dir" --warnings-as-errors='*'
-          done
+      # Each architecture lints the sources its own build compiles: a game
+      # skipped by one arch has no compile flags there, and core's per-arch
+      # branches need checking on both. -k 0 reports every failing source.
+      - name: clang-tidy ${{ matrix.arch }}
+        run: cmake --build --preset wine-${{ matrix.arch }}-release --target tidy -- -k 0
 
   build-windows:
     name: Build (Windows ${{ matrix.arch }})
