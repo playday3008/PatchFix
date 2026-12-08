@@ -29,6 +29,7 @@ TEST_CASE("parse_hidden_ratios reduces entries and skips invalid ones", "[syndic
     const auto hidden = parse_hidden_ratios("256:135, 4096x2160, abc, 0:0, 16:, , 16:9");
 
     REQUIRE(hidden.count == 3);
+    CHECK(hidden.skipped == 3);
     CHECK(hidden.items.at(0).w == 256);
     CHECK(hidden.items.at(0).h == 135);
     CHECK(hidden.items.at(1).w == 256);
@@ -42,6 +43,7 @@ TEST_CASE("parse_hidden_ratios of an empty list hides nothing", "[syndicate][res
     const auto hidden = parse_hidden_ratios("");
 
     CHECK(hidden.count == 0);
+    CHECK(hidden.skipped == 0);
     CHECK_FALSE(is_hidden(4096, 2160, hidden));
 }
 
@@ -49,10 +51,22 @@ TEST_CASE("parse_hidden_ratios ignores entries beyond capacity", "[syndicate][re
     const auto hidden = parse_hidden_ratios("1:1,2:3,3:4,4:5,5:6,6:7,7:8,8:9,9:10,10:11");
 
     CHECK(hidden.count == hidden.items.size());
+    CHECK(hidden.skipped == 2);
     CHECK(is_hidden(8, 9, hidden));
     CHECK_FALSE(is_hidden(9, 10, hidden));
 }
 
 TEST_CASE("parse_hidden_ratios rejects values that overflow", "[syndicate][resolution]") {
-    CHECK(parse_hidden_ratios("99999999999:1").count == 0);
+    const auto hidden = parse_hidden_ratios("99999999999:1");
+
+    CHECK(hidden.count == 0);
+    CHECK(hidden.skipped == 1);
+}
+
+TEST_CASE("parse_hidden_ratios counts a space-separated list as one invalid entry",
+          "[syndicate][resolution]") {
+    const auto hidden = parse_hidden_ratios("256:135 21:9");
+
+    CHECK(hidden.count == 0);
+    CHECK(hidden.skipped == 1);
 }

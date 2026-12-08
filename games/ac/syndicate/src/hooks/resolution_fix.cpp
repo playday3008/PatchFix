@@ -59,7 +59,18 @@ namespace hooks {
         }
         g_hook = std::move(*hook_result);
 
+        on_reload(games::ac::syndicate::registry().config<Tag>());
         logger::get()->info("Syndicate ResolutionFixHook: installed");
         return true;
+    }
+
+    void HookTraits<Tag>::on_reload(const Config &cfg) {
+        const auto hidden = cfg.hidden_ratios.get();
+        if (hidden.skipped != 0) {
+            logger::get()->warn("Syndicate ResolutionFixHook: HiddenRatios: ignored {} invalid "
+                                "or excess entries (comma-separated W:H or WxH, up to {})",
+                                hidden.skipped,
+                                hidden.items.size());
+        }
     }
 } // namespace hooks
