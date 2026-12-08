@@ -22,6 +22,10 @@ else()
         set(PATCHFIX_RESOLVED_VERSION_SUFFIX "-dev")
     endif()
 endif()
+# This build's architecture as `ARCH` spells it: x64, x86 or arm64. Pointer size alone
+# cannot tell x64 from ARM64 or ARM64EC.
+string(TOLOWER "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}" PATCHFIX_ARCH)
+
 # A release suffix applies to one configure, not to later ones in the same build directory.
 unset(PATCHFIX_VERSION_SUFFIX CACHE)
 
@@ -44,10 +48,8 @@ function(patchfix_add_game)
     file(RELATIVE_PATH game_path "${PATCHFIX_GAMES_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
     string(REPLACE "/" "-" target "${game_path}")
 
-    # Pointer size alone cannot tell x64 from ARM64 or ARM64EC.
-    string(TOLOWER "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}" build_arch)
-    if(NOT build_arch STREQUAL ARG_ARCH)
-        message(STATUS "Skipping ${target}: ${ARG_ARCH} plugin, this build is ${build_arch}")
+    if(NOT PATCHFIX_ARCH STREQUAL ARG_ARCH)
+        message(STATUS "Skipping ${target}: ${ARG_ARCH} plugin, this build is ${PATCHFIX_ARCH}")
         return()
     endif()
 

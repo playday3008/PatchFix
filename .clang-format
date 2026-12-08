@@ -96,7 +96,7 @@ IncludeCategories:
   - Regex: '^<catch2/'
     Priority: 35
   # External libraries
-  - Regex: '^<(injector|mini|safetyhook|spdlog|zydis)/'
+  - Regex: '^<(mini|safetyhook|spdlog)/'
     Priority: 40
   - Regex: '^<safetyhook\.hpp>'
     Priority: 40

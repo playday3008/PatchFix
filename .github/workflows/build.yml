@@ -10,10 +10,6 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-env:
-  LLVM_VERSION: '22'
-  MSVC_WINE_COMMIT: '514f8ea34842cd6d831804d0e9658d3a32870ae1'
-
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -21,7 +17,7 @@ concurrency:
 jobs:
   format:
     name: Format Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 3
     defaults:
       run:
@@ -31,7 +27,6 @@ jobs:
 
       - uses: ./.github/actions/setup-llvm
         with:
-          llvm-version: ${{ env.LLVM_VERSION }}
           extra-tools: clang-format
 
       - name: clang-format check
@@ -47,7 +42,7 @@ jobs:
 
   tidy:
     name: Clang-Tidy
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     defaults:
       run:
@@ -57,36 +52,22 @@ jobs:
 
       - uses: ./.github/actions/setup-llvm
         with:
-          llvm-version: ${{ env.LLVM_VERSION }}
           extra-tools: clang-tidy
 
-      - name: Clone msvc-wine
-        run: git clone https://github.com/mstorsjo/msvc-wine.git /tmp/msvc-wine && git -C /tmp/msvc-wine checkout $MSVC_WINE_COMMIT
+      - uses: ./.github/actions/setup-msvc-wine
 
-      - name: Get MSVC version
-        id: msvc-version
-        run: |
-          MSVC_VER=$(/tmp/msvc-wine/vsdownload.py --print-version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' | tail -1)
-          echo "version=$MSVC_VER" >> "$GITHUB_OUTPUT"
-
-      - name: Restore msvc-wine cache
-        id: msvc-wine-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.msvc
-          key: msvc-wine-${{ steps.msvc-version.outputs.version }}-${{ hashFiles('cmake/toolchains/*.cmake') }}
-          restore-keys: msvc-wine-
-
-      - name: Install msvc-wine
-        if: steps.msvc-wine-cache.outputs.cache-hit != 'true'
-        run: |
-          /tmp/msvc-wine/vsdownload.py --accept-license --dest ~/.msvc
-          /tmp/msvc-wine/install.sh ~/.msvc
+      - name: Install Doxygen
+        run: sudo apt-get install -y --no-install-recommends doxygen
 
       - name: Configure CMake
         run: |
-          cmake --preset wine-x64
-          cmake --preset wine-x86
+          cmake --preset wine-x64 -DPATCHFIX_DOCS_WERROR=ON
+          cmake --preset wine-x86 -DPATCHFIX_DOCS_WERROR=ON
+
+      - name: Build docs
+        run: |
+          cmake --build --preset wine-x64-release --target docs
+          cmake --build --preset wine-x86-release --target docs
 
       - name: Build PCH
         run: |
@@ -142,7 +123,11 @@ jobs:
         run: cmake --build --preset windows-${{ matrix.arch }}-debug
 
       - name: Run ${{ matrix.arch }} tests
-        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error
+        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error -j $env:NUMBER_OF_PROCESSORS --timeout 120
+
+      - name: Run ${{ matrix.arch }} Debug tests
+        if: matrix.arch == 'x64'
+        run: ctest --test-dir build/${{ matrix.arch }} -C Debug --output-on-failure --no-tests=error -j $env:NUMBER_OF_PROCESSORS --timeout 120
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -156,7 +141,7 @@ jobs:
 
   build-wine:
     name: Build (Wine ${{ matrix.arch }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -175,31 +160,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-llvm
-        with:
-          llvm-version: ${{ env.LLVM_VERSION }}
 
-      - name: Clone msvc-wine
-        run: git clone https://github.com/mstorsjo/msvc-wine.git /tmp/msvc-wine && git -C /tmp/msvc-wine checkout $MSVC_WINE_COMMIT
-
-      - name: Get MSVC version
-        id: msvc-version
-        run: |
-          MSVC_VER=$(/tmp/msvc-wine/vsdownload.py --print-version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' | tail -1)
-          echo "version=$MSVC_VER" >> "$GITHUB_OUTPUT"
-
-      - name: Restore msvc-wine cache
-        id: msvc-wine-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.msvc
-          key: msvc-wine-${{ steps.msvc-version.outputs.version }}-${{ hashFiles('cmake/toolchains/*.cmake') }}
-          restore-keys: msvc-wine-
-
-      - name: Install msvc-wine
-        if: steps.msvc-wine-cache.outputs.cache-hit != 'true'
-        run: |
-          /tmp/msvc-wine/vsdownload.py --accept-license --dest ~/.msvc
-          /tmp/msvc-wine/install.sh ~/.msvc
+      - uses: ./.github/actions/setup-msvc-wine
 
       - name: Get runner image
         id: image
@@ -235,6 +197,10 @@ jobs:
 
       - name: Run ${{ matrix.arch }} tests
         run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error -j "$(nproc)" --timeout 120
+
+      - name: Run ${{ matrix.arch }} Debug tests
+        if: matrix.arch == 'x64'
+        run: ctest --test-dir build/${{ matrix.arch }} -C Debug --output-on-failure --no-tests=error -j "$(nproc)" --timeout 120
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

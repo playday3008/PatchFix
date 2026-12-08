@@ -6,7 +6,8 @@ if(POLICY CMP0203)
     cmake_policy(SET CMP0203 OLD)
 endif()
 
-# spdlog's cmake_minimum_required(VERSION 3.10) is the binding constraint
+# mINI (3.5) and Zydis/Zycore through safetyhook (3.9) declare a minimum below
+# 3.10, which CMake 4 deprecates; 3.10 covers both.
 set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 
 project(PatchFix LANGUAGES CXX RC)
@@ -78,3 +79,5 @@ endif()
 
 # After tests/, so games can add their own test sources to PatchFix.Tests.
 add_subdirectory(games)
+
+include(cmake/docs.cmake)

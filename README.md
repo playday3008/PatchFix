@@ -107,8 +107,7 @@ Output: one `.asi` per game in `build/<arch>/bin/Release/` (`x64` or `x86`, per 
    The target is named `<series>-<game>`, the plugin `<project name>.PatchFix.asi`.
 3. `add_subdirectory()` it from `games/<series>/CMakeLists.txt` (and the series from `games/CMakeLists.txt`).
 4. Add a `.clangd` pointing at the build directory of the game's architecture (copy one from a game with the same `ARCH`).
-5. Add its `include` directory to `INCLUDE_PATH` in `Doxyfile`.
-6. Add `<series>/<game>` to the `game` choices in `.github/workflows/release.yml`.
+5. Add `<series>/<game>` to the `game` choices in `.github/workflows/release.yml`.
 
 ## Credits
 

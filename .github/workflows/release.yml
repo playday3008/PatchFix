@@ -20,10 +20,6 @@ on:
         default: false
         type: boolean
 
-env:
-  LLVM_VERSION: '22'
-  MSVC_WINE_COMMIT: '514f8ea34842cd6d831804d0e9658d3a32870ae1'
-
 concurrency:
   group: release-${{ inputs.game }}
   cancel-in-progress: false
@@ -31,10 +27,11 @@ concurrency:
 jobs:
   validate:
     name: Resolve and validate version
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       version_suffix: ${{ steps.version.outputs.version_suffix }}
@@ -89,6 +86,18 @@ jobs:
           # purpose: a transient failure must not read as "nothing exists".
           RELEASES=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
 
+          if [ "$PRERELEASE" != "true" ]; then
+            if [ "$GITHUB_REF" != refs/heads/master ]; then
+              echo "::error::Final releases are cut from master, not '$GITHUB_REF'. Tick prerelease for other refs."
+              exit 1
+            fi
+            GREEN=$(gh run list --workflow build.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+            if [ "$GREEN" -eq 0 ]; then
+              echo "::error::No successful Build run for $GITHUB_SHA. Wait for CI on this commit."
+              exit 1
+            fi
+          fi
+
           if [ "$PRERELEASE" = "true" ]; then
             # Published tags plus every release, so a cancelled draft rc still
             # advances the counter instead of colliding with itself.
@@ -142,7 +151,7 @@ jobs:
 
   build-wine:
     name: Build (Wine cross-compile)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     needs: [validate]
     defaults:
@@ -152,31 +161,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-llvm
-        with:
-          llvm-version: ${{ env.LLVM_VERSION }}
 
-      - name: Clone msvc-wine
-        run: git clone https://github.com/mstorsjo/msvc-wine.git /tmp/msvc-wine && git -C /tmp/msvc-wine checkout $MSVC_WINE_COMMIT
-
-      - name: Get MSVC version
-        id: msvc-version
-        run: |
-          MSVC_VER=$(/tmp/msvc-wine/vsdownload.py --print-version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?' | tail -1)
-          echo "version=$MSVC_VER" >> "$GITHUB_OUTPUT"
-
-      - name: Restore msvc-wine cache
-        id: msvc-wine-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.msvc
-          key: msvc-wine-${{ steps.msvc-version.outputs.version }}-${{ hashFiles('cmake/toolchains/*.cmake') }}
-          restore-keys: msvc-wine-
-
-      - name: Install msvc-wine
-        if: steps.msvc-wine-cache.outputs.cache-hit != 'true'
-        run: |
-          /tmp/msvc-wine/vsdownload.py --accept-license --dest ~/.msvc
-          /tmp/msvc-wine/install.sh ~/.msvc
+      - uses: ./.github/actions/setup-msvc-wine
 
       - name: Configure
         run: cmake --preset wine-${{ needs.validate.outputs.arch }} "-DPATCHFIX_VERSION_SUFFIX=${{ needs.validate.outputs.version_suffix }}"
@@ -193,7 +179,7 @@ jobs:
 
   release:
     name: Create Release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     needs: [validate, build-windows, build-wine]
     permissions:

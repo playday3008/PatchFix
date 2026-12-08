@@ -5,8 +5,26 @@ permissions: {}
 on:
   push:
     branches: [main, master]
+    paths:
+      - core/**
+      - games/**
+      - tests/**
+      - cmake/**
+      - CMakeLists.txt
+      - CMakePresets.json
+      - .github/workflows/**
+      - .github/actions/**
   pull_request:
     branches: [main, master]
+    paths:
+      - core/**
+      - games/**
+      - tests/**
+      - cmake/**
+      - CMakeLists.txt
+      - CMakePresets.json
+      - .github/workflows/**
+      - .github/actions/**
   schedule:
     - cron: "0 4 * * 1"
   workflow_dispatch:
@@ -17,51 +35,50 @@ concurrency:
 
 jobs:
   cpp:
-    name: Analyze (c-cpp ${{ matrix.preset }} ${{ matrix.arch }})
-    runs-on: ${{ matrix.os }}
+    name: Analyze (c-cpp ${{ matrix.arch }})
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: windows-2025-vs2026
     timeout-minutes: 30
     permissions:
+      actions: read
       contents: read
       security-events: write
     strategy:
       fail-fast: false
       matrix:
-        # One analysis per configure preset family and arch. Adding a family
-        # takes a `preset` value, its runner below and any setup steps.
-        preset: [windows]
         arch: [x64, x86]
-        include:
-          - preset: windows
-            os: windows-2025-vs2026
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/vs-devenv
-        if: matrix.preset == 'windows'
         with:
           arch: ${{ matrix.arch }}
+
+      # Dependencies are fetched outside the checkout so their headers resolve
+      # but their code is not reported as this repository's. Configuring before
+      # init keeps the compiler probes out of the traced build.
+      - name: Configure windows-${{ matrix.arch }}
+        run: cmake --preset windows-${{ matrix.arch }} -DFETCHCONTENT_BASE_DIR="${{ runner.temp }}/deps"
 
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: c-cpp
           build-mode: manual
 
-      # Dependencies are fetched outside the checkout so their headers resolve
-      # but their code is not reported as this repository's.
-      - name: Build ${{ matrix.preset }}-${{ matrix.arch }} Release
-        run: |
-          cmake --preset ${{ matrix.preset }}-${{ matrix.arch }} -DFETCHCONTENT_BASE_DIR="${{ runner.temp }}/deps"
-          cmake --build --preset ${{ matrix.preset }}-${{ matrix.arch }}-release
+      - name: Build windows-${{ matrix.arch }} Release
+        run: cmake --build --preset windows-${{ matrix.arch }}-release
 
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          category: /language:c-cpp/${{ matrix.preset }}-${{ matrix.arch }}
+          category: /language:c-cpp/windows-${{ matrix.arch }}
 
   actions:
     name: Analyze (actions)
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
       security-events: write
     steps:
