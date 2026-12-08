@@ -62,9 +62,9 @@ jobs:
           fi
           BASE=$(sed -n 's/^version=//p' <<< "$INFO")
           ARCH=$(sed -n 's/^arch=//p' <<< "$INFO")
+          TARGET=$(sed -n 's/^target=//p' <<< "$INFO")
           BUILD_DIR="build/$ARCH"
 
-          TARGET=${GAME//\//-}
           PREFIX="$TARGET/v"
 
           if git rev-parse -q --verify "refs/tags/$PREFIX$BASE" >/dev/null; then
