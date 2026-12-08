@@ -6,16 +6,16 @@ Assassin's Creed Syndicate plugin of [PatchFix](../../../README.md). See the mai
 
 ## Features
 
-- **Controller prompt override** — force PlayStation or Xbox button prompts regardless of connected controller
-- **DualShock 4 v2 fix** — recognize DS4v2 (PID 0x09CC) for correct PlayStation prompts
-- **Camera smoothing toggle** — disable the smoothing applied to look input so the camera tracks the mouse directly
-- **Platform specs fix** — stub DxDiag COM initialization to prevent a startup freeze/deadlock
-- **FPS unlock** — remove or adjust the built-in frame rate cap
-- **Resolution fix** — hide display modes with known-bad aspect ratios (4096x2160 / 256:135 by default) from the mode list
-- **Aspect ratio fix** — correct the stretched image at ultrawide resolutions in fullscreen and borderless
-- **Language unlock** — all languages available regardless of purchase region
-- **Hot-reload** — edit the INI file while the game is running, changes apply immediately
-- **Per-hook toggles** — enable or disable individual fixes at runtime
+- **Controller prompt override** - force PlayStation or Xbox button prompts regardless of connected controller
+- **DualShock 4 v2 fix** - recognize DS4v2 (PID 0x09CC) for correct PlayStation prompts
+- **Camera smoothing toggle** - disable the smoothing applied to look input so the camera tracks the mouse directly
+- **Platform specs fix** - stub DxDiag COM initialization to prevent a startup freeze/deadlock
+- **FPS unlock** - remove or adjust the built-in frame rate cap
+- **Resolution fix** - hide display modes with known-bad aspect ratios (4096x2160 / 256:135 by default) from the mode list
+- **Aspect ratio fix** - correct the stretched image at ultrawide resolutions in fullscreen and borderless
+- **Language unlock** - all languages available regardless of purchase region
+- **Hot-reload** - edit the INI file while the game is running; keys that apply later say so
+- **Per-hook toggles** - enable or disable individual fixes
 
 ## Installation
 
@@ -23,7 +23,7 @@ Place `AC.Syndicate.PatchFix.asi` and `AC.Syndicate.PatchFix.ini` into `<path-to
 
 ## Configuration
 
-All settings are in `AC.Syndicate.PatchFix.ini`. Changes are picked up automatically while the game is running.
+All settings are in `AC.Syndicate.PatchFix.ini`. Keys outside `[Hooks]` apply while the game is running unless they say otherwise.
 
 ### \[Input\]
 
@@ -37,7 +37,7 @@ All settings are in `AC.Syndicate.PatchFix.ini`. Changes are picked up automatic
 | Key           | Default | Values | Description |
 |---------------|---------| ------ | ----------- |
 | `HiddenRatios` | `256:135` | Comma-separated `W:H` or `WxH` ratios, up to 8 | Ratios removed from the display mode list by `ResolutionFix`. Takes effect the next time the game builds the list. |
-| `AspectRatio` | `0`     | `0` = auto, a ratio like `21:9` or `32:9`, or a decimal like `2.389` | Aspect ratio used for rendering. Auto derives it from the resolution the game applies, which is correct on every setup tested; override only if the detected value is wrong. |
+| `AspectRatio` | `0`     | `0` = auto, a ratio like `21:9` or `32:9`, or a decimal like `2.389` | Aspect ratio used for rendering. Auto derives it from the resolution the game applies; override only if that is wrong. Applies at the next resolution or window mode change. |
 
 ### \[FPS\]
 
@@ -81,7 +81,7 @@ The patch hooks the PID comparison and extends it to accept both `0x05C4` and `0
 
 ### Controller Prompt Override
 
-The engine determines button prompt style through `get_active_device_type`, which walks the input context chain (`InputContext` → `InputSystemState` → `DeviceManager` → active `DeviceSlot`) and returns a device type code: 0 for keyboard, 1 for a generic DirectInput device, 2 for XInput, 3 for a known DirectInput pad, 4 for a DualShock 3 and 5 for a DualShock 4. The prompt code shows keyboard prompts for 0, PlayStation prompts for 5 and Xbox prompts for anything else. Most other callers only test for 0, to tell keyboard from controller.
+The engine determines button prompt style through `get_active_device_type`, which walks the input context chain (`InputContext` -> `InputSystemState` -> `DeviceManager` -> active `DeviceSlot`) and returns a device type code: 0 for keyboard, 1 for a generic DirectInput device, 2 for XInput, 3 for a known DirectInput pad, 4 for a DualShock 3 and 5 for a DualShock 4. The prompt code shows keyboard prompts for 0, PlayStation prompts for 5 and Xbox prompts for anything else. Most other callers only test for 0, to tell keyboard from controller.
 
 The patch hooks `get_active_device_type` at its entry point. When a controller is active and the hook is enabled, it replaces the return value with the configured device type and skips the rest of the function. This is hot-reloadable and respects the per-hook toggle.
 
@@ -113,17 +113,17 @@ The patch hooks the insert function and drops modes whose reduced aspect ratio i
 
 At an ultrawide resolution the game renders a stretched 16:9 image in fullscreen and borderless, while windowed mode looks correct.
 
-The view surface (`DX11ViewSurface`) holds three aspect-ratio blocks, one per display topology. The mode-change handler computes the correct ratio and writes it to the block at `+0x958`, but the viewport code reads the one at `+0x928` — which only the AMD Eyefinity and NVIDIA Surround paths ever write, and both are gated off on a single monitor. It therefore keeps the hardcoded 16:9 value it was initialized with, so the viewport computes `1.7777778 / 1.7777778 = 1.0`, concludes no correction is needed, and stretches a 16:9 projection across the wider buffer.
+The view surface (`DX11ViewSurface`) holds three aspect-ratio blocks, one per display topology. The mode-change handler computes the correct ratio and writes it to the block at `+0x958`, but the viewport code reads the one at `+0x928` - which only the AMD Eyefinity and NVIDIA Surround paths ever write, and both are gated off on a single monitor. It therefore keeps the hardcoded 16:9 value it was initialized with, so the viewport computes `1.7777778 / 1.7777778 = 1.0`, concludes no correction is needed, and stretches a 16:9 projection across the wider buffer.
 
 The patch hooks the tail of the recompute and mirrors the computed ratio, with its gate bytes, into the block the viewport actually reads; `AspectRatio` overrides the value instead. It runs before the Eyefinity and Surround paths, so a multi-monitor span still has the final say.
 
 ### FPS Unlock
 
-Syndicate's frame limiter works differently from Rogue — it uses inline code rather than a data-driven timing struct. Three locations are patched:
+Syndicate's frame limiter works differently from Rogue - it uses inline code rather than a data-driven timing struct. Three locations are patched:
 
-1. **Flag gate** — a 6-byte instruction sequence that guards the frame limiter. NOP'd to uncap, restored to re-enable.
-2. **Sleep branch** — a conditional `jnb` that enters the sleep path. Changed to an unconditional `jmp` when uncapping (always sleeps 0 ms), restored to `jnb` when capping (sleeps based on remaining budget).
-3. **Frame time constant** — a `float` used by `mulss` to compute the per-frame time budget. Set to `1000 / target` for a custom cap, or restored to the original value (~32.33 ms, corresponding to ~30.9 FPS stock) when uncapping.
+1. **Flag gate** - a 6-byte `je` that skips the limiter while a flag byte is clear. NOPed when capping so the limiter always runs, restored when uncapping.
+2. **Sleep branch** - a `jnb` that skips the wait loop once the frame deadline has passed. Changed to `jmp` when uncapping so the loop never waits, restored when capping.
+3. **Frame time constant** - a `float` used by `mulss` to compute the per-frame time budget. Set to `1000 / target` for a custom cap, or restored to the original value (~32.33 ms, corresponding to ~30.9 FPS stock) when uncapping.
 
 ### Language Unlock
 
@@ -133,9 +133,9 @@ The game loads the bitfields at startup, before the patch installs; the patch th
 
 The list is not filtered by what is installed. An install's `localization.lang` already lists the languages whose data it ships, so every language the patch adds needs data copied from another SKU: without its text the menus go blank, and without its voice pack (`sounddata/PC/sounds_<code>*.pck`) or subtitles the game crashes as soon as the language is selected. Voice packs are Wwise packages that name their language in the header (`russian`, `english(us)`), and the game plays a pack only under the language it names, so a pack copied to another language's file name needs that name patched as well.
 
-Unlike Rogue, Syndicate does not require a Game ID fixup — DLC entitlements are handled through a different backend mechanism that doesn't derive the SKU from language bitfields.
+Unlike Rogue, Syndicate does not require a Game ID fixup - DLC entitlements are handled through a different backend mechanism that doesn't derive the SKU from language bitfields.
 
 ## Known Limitations
 
-- **UI and HUD scale with the render aspect** — the engine stores a single aspect ratio that both the 3D world and the UI derive from, so the UI cannot be given an aspect of its own
-- **London Drift perk bug at high FPS** — the perk doesn't count drifts reliably above ~60 FPS; cap FPS to 60 as a workaround
+- **UI and HUD scale with the render aspect** - the engine stores a single aspect ratio that both the 3D world and the UI derive from, so the UI cannot be given an aspect of its own
+- **London Drift perk bug at high FPS** - the perk doesn't count drifts reliably above ~60 FPS; cap FPS to 60 as a workaround

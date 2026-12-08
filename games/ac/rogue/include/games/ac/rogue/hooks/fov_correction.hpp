@@ -25,16 +25,16 @@ namespace games::ac::rogue {
     /// How `FOVCorrection` adapts the FOV to the aspect ratio.
     // NOLINTNEXTLINE(readability-enum-initial-value)
     enum class FovMode : std::uint8_t {
-        Auto     = 0, ///< Applies `compute_hor_plus_correction` only below 16:9.
-        VertPlus = 1, ///< Never applies `compute_hor_plus_correction`.
-        HorPlus  = 2, ///< Always applies `compute_hor_plus_correction`.
+        Auto     = 0, ///< 16:9 horizontal FOV below 16:9, the game's vertical FOV above.
+        VertPlus = 1, ///< The game's vertical FOV at every aspect.
+        HorPlus  = 2, ///< 16:9 horizontal FOV at every aspect.
         _count,
     };
     static_assert(util::bitfield::counted_enum<FovMode>);
 
-    /// FOV multiplier for `aspect`: `2 * atan(k_fov_base_zoom * (16/9) / aspect)` over
-    /// `2 * atan(k_fov_base_zoom)`, so above 1 below 16:9 and below 1 above it. Returns 1 at 16:9
-    /// or when the aspect is not positive.
+    /// Vertical FOV multiplier that keeps the 16:9 horizontal FOV at `aspect`:
+    /// `2 * atan(k_fov_base_zoom * (16/9) / aspect)` over `2 * atan(k_fov_base_zoom)`, so above 1
+    /// below 16:9 and below 1 above it. Returns 1 at 16:9 or when the aspect is not positive.
     [[nodiscard]] inline auto compute_hor_plus_correction(float aspect) -> float {
         using Data = games::game_data<games::ac::Rogue>;
 

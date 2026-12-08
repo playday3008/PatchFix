@@ -58,19 +58,21 @@ namespace hooks {
         auto fn_addr = addrs.get_active_device_type.value();
         g_ret_addr   = fn_addr + 0x1F;
 
-        logger::get()->trace("PromptOverrideHook: get_active_device_type at 0x{:X}, ret at 0x{:X}",
-                             fn_addr,
-                             g_ret_addr);
+        logger::get()->trace(
+            "Syndicate PromptOverrideHook: get_active_device_type at 0x{:X}, ret at 0x{:X}",
+            fn_addr,
+            g_ret_addr);
 
         auto hook_result = mem::hook::make<OverrideDeviceType>(fn_addr);
         if (!hook_result) {
-            logger::get()->error("PromptOverrideHook: hook failed: {}", hook_result.error());
+            logger::get()->error("Syndicate PromptOverrideHook: hook failed: {}",
+                                 hook_result.error());
             return false;
         }
         g_hook = std::move(*hook_result);
 
         const auto &cfg = games::ac::syndicate::registry().config<Tag>();
-        logger::get()->info("PromptOverrideHook: installed (type={})",
+        logger::get()->info("Syndicate PromptOverrideHook: installed (type={})",
                             std::to_underlying(cfg.type.get()));
         return true;
     }

@@ -6,18 +6,18 @@ Assassin's Creed Rogue plugin of [PatchFix](../../../README.md). See the main RE
 
 ## Features
 
-- **Ultrawide and non-standard aspect ratio support** — 21:9, 32:9, 16:10, 4:3, 5:4, and any custom ratio
-- **FOV correction** — Vert+ and Hor+ modes with adjustable multiplier
-- **Multi-monitor / triple-screen detection** — configurable threshold and manual override
-- **FPS unlock** — remove the ~64 FPS cap entirely or set a custom target (e.g., 120, 144)
-- **Full display mode list** — every refresh rate the monitor reports is selectable, instead of one entry per resolution collapsed to 60 Hz
-- **Settings menu crash fix** — the display mode lookup is bounds checked, so a saved mode that is no longer in the list no longer faults
-- **UI scaling** — configurable horizontal and vertical stretch to fill pillarbox/letterbox areas
-- **Sprint camera lean fix** — the lean is scaled by frame time, so it no longer over-rolls at high frame rates
-- **Language unlock** — all languages available regardless of purchase region
-- **UI language override** — force any language; it is saved like the game's own setting
-- **Hot-reload** — edit the INI file while the game is running, changes apply immediately
-- **Per-hook toggles** — enable or disable individual fixes at runtime
+- **Ultrawide and non-standard aspect ratio support** - 21:9, 32:9, 16:10, 4:3, 5:4, and any custom ratio
+- **FOV correction** - narrow screens keep the 16:9 horizontal view; adjustable multiplier
+- **Multi-monitor / triple-screen detection** - auto-detected at 4:1 or wider, with manual override
+- **FPS unlock** - remove the ~64 FPS cap entirely or set a custom target (e.g., 120, 144)
+- **Full display mode list** - every refresh rate the monitor reports is selectable, instead of one entry per resolution collapsed to 60 Hz
+- **Settings menu crash fix** - the display mode lookup is bounds checked, so a saved mode that is no longer in the list no longer faults
+- **UI scaling** - configurable horizontal and vertical stretch to fill pillarbox/letterbox areas
+- **Sprint camera lean fix** - the lean is scaled by frame time, so it no longer over-rolls at high frame rates
+- **Language unlock** - all languages available regardless of purchase region
+- **UI language override** - force any language; it is saved like the game's own setting
+- **Hot-reload** - edit the INI file while the game is running; keys outside `[Hooks]` apply immediately
+- **Per-hook toggles** - enable or disable individual fixes
 
 ## Installation
 
@@ -45,7 +45,7 @@ All settings are in `AC.Rogue.PatchFix.ini`. Changes are picked up automatically
 
 | Key          | Default | Values | Description |
 |--------------|---------| ------ | ----------- |
-| `Mode`       | `Auto`  | `Auto`, `VertPlus`, `HorPlus` | Auto = Hor+ when narrower than 16:9, Vert+ when wider. |
+| `Mode`       | `Auto`  | `Auto`, `VertPlus`, `HorPlus` | Which FOV stays constant; see [Viewport and FOV](#viewport-and-fov). |
 | `Multiplier` | `1.0`   | any positive float | Additional FOV multiplier. `1.0` = default, `>1.0` = wider, `<1.0` = narrower. |
 
 ### \[FPS\]
@@ -70,7 +70,7 @@ All settings are in `AC.Rogue.PatchFix.ini`. Changes are picked up automatically
 
 | Key          | Default | Values | Description |
 |--------------|---------| ------ | ----------- |
-| `UnlockAll`  | `false` (shipped INI sets `true`) | `true`, `false` | Make all languages available regardless of purchase region. Requires language data files to be present. |
+| `UnlockAll`  | `false` (shipped INI sets `true`) | `true`, `false` | Make all languages available regardless of purchase region. Requires language data files to be present. Applies at the next launch. |
 | `UILanguage` | `None`  | `None`, `English`, `French`, `Spanish`, `Polish`, `German`, `ChineseTrad`, `Hungarian`, `Italian`, `Japanese`, `Czech`, `Korean`, `Russian`, `Dutch`, `Danish`, `Norwegian`, `Swedish`, `Portuguese`, `Brazil`, `Finnish`, `Arabic`, `Mexican`, or index `1`-`21` | Override UI language. It is saved like the game's own setting; with `UnlockAll=true`, `None` keeps the last language set. |
 
 ### \[Hooks\]
@@ -79,11 +79,11 @@ Toggle individual hooks. Accepts `true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`
 
 | Key                | Default | Description |
 |--------------------|---------| ----------- |
-| `GameState`        | `true`  | Tracks pause/unpause state for viewport fixes |
+| `GameState`        | `true`  | Tracks pause/unpause state |
 | `ViewportFitting`  | `true`  | Aspect ratio correction |
 | `ViewportScaling`  | `true`  | UI coordinate scaling |
 | `DisplayDetection` | `true`  | Multi-monitor detection |
-| `FOVCorrection`    | `true`  | FOV adjustment |
+| `FOVCorrection`    | `true`  | FOV adjustment (needs `ViewportFitting`) |
 | `FPSUnlock`        | `true`  | FPS cap removal / custom cap |
 | `LanguageUnlock`   | `true`  | Language unlock and override |
 | `ModeIndexGuard`   | `true`  | Bounds check the display mode index the settings menu reads |
@@ -95,11 +95,11 @@ Toggle individual hooks. Accepts `true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`
 
 ### Language Region Lock
 
-Assassin's Creed Rogue defines 22 language slots in its engine, but gates which ones are selectable behind a pair of bitfield values loaded at startup. Each language is assigned a bit position, and the game maintains two separate bitfields — one for subtitles and one for audio:
+Assassin's Creed Rogue defines 22 language slots in its engine, but gates which ones are selectable behind a pair of bitfield values loaded at startup. Each language is assigned a bit position, and the game maintains two separate bitfields - one for the menu and subtitles, one for audio:
 
 ```c
-uint32_t subtitle_languages;   // bit N set = language N available for subtitles
-uint32_t audio_languages;      // bit N set = language N available for audio
+uint32_t menu_languages;    // bit N set = language N available for menu and subtitles
+uint32_t audio_languages;   // bit N set = language N available for audio
 
 // Bit assignment (1 << index):
 //   English=1, French=2, Spanish=3, Polish=4, German=5,
@@ -109,9 +109,9 @@ uint32_t audio_languages;      // bit N set = language N available for audio
 //   Mexican=21, LocTest=22
 ```
 
-A worldwide Steam copy might have bits set for English, French, Spanish, German, Italian, etc. — but not Russian, Korean, or ChineseTrad. A Russian retail copy will have Russian set but not others.
+A worldwide Steam copy might have bits set for English, French, Spanish, German, Italian, etc. - but not Russian, Korean, or ChineseTrad. A Russian retail copy will have Russian set but not others.
 
-Not all 22 enum values correspond to actual localization data. Eight languages (Hungarian, Czech, Danish, Norwegian, Swedish, Portuguese, Finnish, LocTest) are defined in the engine but never shipped with any retail SKU. The game loads the bitfields at startup, before the patch installs; the patch then adds the union of all languages that actually exist across any SKU: `0x00343B7E` for menu/subtitles (14 languages) and `0x0004112E` for audio (7 languages: English, French, Spanish, German, Italian, Russian, Brazilian Portuguese). The option menus read the bitfields live, so the extra languages show up and a saved choice among them persists. An optional `UILanguage` setting picks the UI language, which the game has no menu for: the patch adds it to the menu bitfield, sets the UI and install language globals, reloads the UI strings, and saves it the way the options screen does. Changed at runtime, text already on screen switches on the next load. With `None`, the patch restores the saved language if the game rejected it at startup for missing from the stock bitfield.
+Not all 22 enum values correspond to actual localization data. Eight languages (Hungarian, Czech, Danish, Norwegian, Swedish, Portuguese, Finnish, LocTest) are defined in the engine but never shipped with any retail SKU. The game loads the bitfields at startup, before the patch installs; the patch then adds the union of all languages that actually exist across any SKU: `0x00343B7E` for menu/subtitles (14 languages) and `0x0004112E` for audio (7 languages: English, French, Spanish, German, Italian, Russian, Brazilian Portuguese). The option menus read the bitfields live, so the extra languages show up and a saved choice among them persists. An optional `UILanguage` setting picks the UI language, which the game has no menu for: the patch adds it to the menu bitfield, sets the UI and install language globals, reloads the UI strings, and saves it the way the options screen does. Changed at runtime, text already on screen switches on the next load. With `None` and `UnlockAll=true`, the patch restores the saved language if the game rejected it at startup for missing from the stock bitfield.
 
 ### Game ID Detection
 
@@ -119,10 +119,10 @@ The game determines its regional SKU at startup by inspecting the language bitfi
 
 ```c
 uint16_t get_game_id(void) {
-    if (subtitle_languages & (1 << RUSSIAN))
+    if (menu_languages & (1 << RUSSIAN))
         return is_steam ? 0x4A3 : 0x4A2;   // RU region
-    if ((subtitle_languages & (1 << KOREAN)) &&
-        (subtitle_languages & (1 << CHINESE_TRAD)))
+    if ((menu_languages & (1 << KOREAN)) &&
+        (menu_languages & (1 << CHINESE_TRAD)))
         return is_steam ? 0x67E : 0x67D;   // Asia region
     return is_steam ? 0x3A6 : 0x37F;       // Worldwide
 }
@@ -138,13 +138,13 @@ The game is built around a fixed 16:9 (1280x720 base) viewport. The rendering pi
 
 The patch intercepts two points in the ratio calculation: where the game loads the inverse aspect ratio (9/16), substituting the actual display reciprocal, and where it multiplies by the aspect ratio (16/9), substituting the real width/height ratio. A coordinate-transform hook adjusts UI element positioning so mouse input and HUD elements map correctly.
 
-For FOV, the game writes a single value to a camera structure. Without correction, non-16:9 displays get vertical cropping (Vert-) on ultrawide or horizontal cropping on narrow displays. Three modes are available:
+For FOV, the game writes the vertical FOV to the camera and derives the horizontal one from the aspect ratio, so wider screens see more at the sides and narrower ones less. Three modes are available:
 
-- **Auto** — Hor+ when narrower than 16:9, Vert+ when wider
-- **Vert+** — vertical FOV stretches/compresses with the aspect ratio
-- **Hor+** — horizontal FOV stays constant; vertical view expands on wider screens
+- **Auto** - keeps the 16:9 horizontal FOV below 16:9 and the vertical FOV above it
+- **VertPlus** - keeps the vertical FOV at every aspect ratio, as the game does
+- **HorPlus** - keeps the 16:9 horizontal FOV at every aspect ratio; wider screens lose vertical view
 
-The Hor+ correction uses `atan(0.768 * (16/9) / current_aspect) / atan(0.768)`, where `0.768` is the game's base zoom factor. A configurable multiplier is applied on top.
+The `HorPlus` correction scales the vertical FOV by `atan(0.768 * (16/9) / current_aspect) / atan(0.768)`, where `0.768` is the game's base zoom factor. A configurable multiplier is applied on top.
 
 ### FPS Unlock
 
@@ -152,7 +152,7 @@ The game's frame pacing is controlled by a `FrameTiming` struct that selects bet
 
 In vsync mode the frame deadline is `current_time + trunc(ticks_per_ms * period)`, where `period` is a millisecond constant read by a `mulss` inside `UpdateFrameTiming`. That constant has a single reference in the binary, so the patch retunes it rather than changing the timing mode: `1000 / target` for a custom cap, or zero to uncap, which leaves the deadline at "now" so the wait loop never waits. The pending deadline is cleared alongside it, since it was computed from the previous period and would otherwise stall the loop once.
 
-Capping also raises the process timer resolution to 1 ms so the engine's own frame wait can pace accurately; the game never does this itself. Uncapped there is no wait at all, so the resolution is left alone. Both paths are hot-reloadable — changing the INI value re-applies the patch without restarting.
+Capping also raises the process timer resolution to 1 ms so the engine's own frame wait can pace accurately; the game never does this itself. Uncapped there is no wait at all, so the resolution is left alone. Both paths are hot-reloadable - changing the INI value re-applies the patch without restarting.
 
 ### Display Mode List
 
@@ -173,4 +173,4 @@ Two caveats. Every consumer of the right stick sees the pre-emphasised delta, no
 
 ## Known Limitations
 
-- **menus, cutscenes, and loading screens stay at 16:9** — engine limitation; stretching these breaks mouse input
+- **menus, cutscenes, and loading screens stay at 16:9** - engine limitation; stretching these breaks mouse input

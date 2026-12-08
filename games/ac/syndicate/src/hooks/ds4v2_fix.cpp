@@ -48,8 +48,9 @@ namespace hooks {
                 auto pid = static_cast<std::uint16_t>(regs.rax & 0xFFFFU);
 
                 if (pid == k_ds4_v1_pid || pid == k_ds4_v2_pid) {
-                    logger::get()->trace("DS4v2FixHook: DS4 controller detected (PID=0x{:04X})",
-                                         pid);
+                    logger::get()->trace(
+                        "Syndicate DS4v2FixHook: DS4 controller detected (PID=0x{:04X})",
+                        pid);
                     return;
                 }
 
