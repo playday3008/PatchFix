@@ -51,10 +51,15 @@ namespace mem {
         return start_lifetime_as<T>(reinterpret_cast<void *>(addr));
     }
 
+// Nor does std::span's constructor, which the array views return through.
+#if __has_warning("-Wlifetime-safety-lifetimebound-violation")
+#    pragma clang diagnostic ignored "-Wlifetime-safety-lifetimebound-violation"
+#endif
     /// Views `count` contiguous `T` at `p`, as `start_lifetime_as` does for one.
     template<typename T>
         requires std::is_implicit_lifetime_v<T>
-    [[nodiscard]] auto start_lifetime_as_array(void *p, std::size_t count) noexcept
+    [[nodiscard]] auto
+        start_lifetime_as_array(void *p [[clang::lifetimebound]], std::size_t count) noexcept
         -> std::span<T> {
 #ifdef __cpp_lib_start_lifetime_as
         T *const first = std::start_lifetime_as_array<T>(p, count);
@@ -70,7 +75,8 @@ namespace mem {
     /// As above, for read-only bytes.
     template<typename T>
         requires std::is_implicit_lifetime_v<T>
-    [[nodiscard]] auto start_lifetime_as_array(const void *p, std::size_t count) noexcept
+    [[nodiscard]] auto
+        start_lifetime_as_array(const void *p [[clang::lifetimebound]], std::size_t count) noexcept
         -> std::span<const T> {
 #ifdef __cpp_lib_start_lifetime_as
         const T *const first = std::start_lifetime_as_array<T>(p, count);

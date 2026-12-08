@@ -2,3 +2,5 @@ InheritParentConfig: true
 Checks: >
   -misc-use-anonymous-namespace,
   -misc-non-private-member-variables-in-classes,
+  -cppcoreguidelines-pro-type-union-access,
+  -cppcoreguidelines-pro-type-reinterpret-cast,

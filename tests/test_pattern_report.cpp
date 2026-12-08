@@ -18,8 +18,6 @@
 // A miniature stand-in for a real game_data: two scanned patterns, one of which
 // a hook treats as optional.
 namespace {
-    struct MockGame {};
-
     struct MockAddrs {
         std::optional<std::uintptr_t> required_addr;
         std::optional<std::uintptr_t> optional_addr;

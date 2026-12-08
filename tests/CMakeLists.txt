@@ -7,6 +7,7 @@ add_executable(PatchFix.Tests
     test_module_version.cpp
     resources/version.rc
     test_topo_sort.cpp
+    test_patch_registry.cpp
     test_pattern_report.cpp
     test_registry_reload.cpp
     test_pe.cpp
@@ -15,6 +16,7 @@ add_executable(PatchFix.Tests
     test_unhandled_filter.cpp
     test_seh_guard.cpp
     test_mem_read.cpp
+    test_mem.cpp
     test_lifetime.cpp
     test_notify_records.cpp
     test_registry_install.cpp
@@ -72,3 +74,31 @@ set_target_properties(PatchFix.Tests PROPERTIES
 list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 include(Catch)
 catch_discover_tests(PatchFix.Tests DISCOVERY_MODE PRE_TEST)
+
+# A dependency cycle is rejected by a static_assert, so the test is a build that must fail with
+# that message. Kept out of the compile database, where clang-tidy would report the error.
+add_library(PatchFix.Tests.RegistryCycle OBJECT EXCLUDE_FROM_ALL compile_fail/registry_cycle.cpp)
+target_link_libraries(PatchFix.Tests.RegistryCycle PRIVATE mINI safetyhook spdlog::spdlog_header_only)
+target_include_directories(PatchFix.Tests.RegistryCycle PRIVATE
+    "${PATCHFIX_CORE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+target_compile_definitions(PatchFix.Tests.RegistryCycle PRIVATE ${SHARED_COMPILE_DEFINITIONS})
+set_target_properties(PatchFix.Tests.RegistryCycle PROPERTIES
+    CXX_STANDARD 23
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    EXPORT_COMPILE_COMMANDS OFF
+)
+add_test(NAME "A hook dependency cycle fails to compile"
+    COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --config $<CONFIG>
+            --target PatchFix.Tests.RegistryCycle
+)
+set_tests_properties("A hook dependency cycle fails to compile" PROPERTIES
+    PASS_REGULAR_EXPRESSION "static assertion failed.*Dependency cycle detected"
+)
+
+# Hidden from the default run: it leaves the report gate held.
+add_test(NAME "A report gate destroyed without end() stays held"
+    COMMAND PatchFix.Tests "A report gate destroyed without end() stays held"
+)

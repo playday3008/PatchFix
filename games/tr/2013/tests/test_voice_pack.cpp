@@ -1,3 +1,8 @@
+#include <cstddef>
+
+#include <array>
+#include <string_view>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "games/tr/2013/hooks/voice_language.hpp"
@@ -17,12 +22,29 @@ TEST_CASE("is_voice_pack accepts the full bigfiles", "[tr2013][voice]") {
     CHECK(is_voice_pack(1'067'450'000));
 }
 
-TEST_CASE("voice_bigfile names the file the menu checks by default", "[tr2013][voice]") {
-    CHECK(voice_bigfile(0, false) == "BIGFILE_ENGLISH.000.tiger");
-    CHECK(voice_bigfile(9, false) == "BIGFILE_RUSSIAN.000.tiger");
-    CHECK(voice_bigfile(10, false) == "BIGFILE_CZECH.000.tiger");
-    CHECK(voice_bigfile(15, false) == "BIGFILE_CHINESE.000.tiger");
-    CHECK(voice_bigfile(5, false) == "Japanese\\BIGFILE_JAPANESE.000.tiger");
+TEST_CASE("voice_bigfile names the file the menu checks for every language id", "[tr2013][voice]") {
+    constexpr std::array<std::string_view, 16> expected {
+        "BIGFILE_ENGLISH.000.tiger",
+        "BIGFILE_FRENCH.000.tiger",
+        "BIGFILE_GERMAN.000.tiger",
+        "BIGFILE_ITALIAN.000.tiger",
+        "BIGFILE_SPANISH.000.tiger",
+        "Japanese\\BIGFILE_JAPANESE.000.tiger",
+        "BIGFILE_PORTUGUESE.000.tiger",
+        "BIGFILE_POLISH.000.tiger",
+        "BIGFILE_UKENGLISH.000.tiger",
+        "BIGFILE_RUSSIAN.000.tiger",
+        "BIGFILE_CZECH.000.tiger",
+        "BIGFILE_DUTCH.000.tiger",
+        "BIGFILE_HUNGARIAN.000.tiger",
+        "BIGFILE_ARABIC.000.tiger",
+        "BIGFILE_KOREAN.000.tiger",
+        "BIGFILE_CHINESE.000.tiger",
+    };
+    for (std::size_t id = 0; id < expected.size(); ++id) {
+        CAPTURE(id);
+        CHECK(voice_bigfile(static_cast<int>(id), false) == expected.at(id));
+    }
 }
 
 TEST_CASE("voice_bigfile has no file for ids outside the language table", "[tr2013][voice]") {

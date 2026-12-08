@@ -103,3 +103,16 @@ TEST_CASE("Crash lines follow the logger through shutdown and a second init", "[
     CHECK_FALSE(rotated.contains("VEH: too late"));
     CHECK_FALSE(test::read_file(path).contains("VEH: too late"));
 }
+
+static_assert(logger::detail::extract_logger_name("/src/core/hooks/fov_scale.cpp") ==
+              "hooks/fov_scale");
+static_assert(logger::detail::extract_logger_name(R"(C:\src\hooks\fov_scale.cpp)") ==
+              R"(hooks\fov_scale)");
+static_assert(logger::detail::extract_logger_name(R"(C:\src/hooks\fov_scale.cpp)") ==
+              R"(hooks\fov_scale)");
+static_assert(logger::detail::extract_logger_name("hooks/fov_scale.cpp") == "hooks/fov_scale");
+static_assert(logger::detail::extract_logger_name("fov_scale.cpp") == "fov_scale");
+static_assert(logger::detail::extract_logger_name("/fov_scale.cpp") == "fov_scale");
+static_assert(logger::detail::extract_logger_name("src/game.v2/Makefile") == "game.v2/Makefile");
+static_assert(logger::detail::extract_logger_name("src/hooks/archive.tar.gz") ==
+              "hooks/archive.tar");

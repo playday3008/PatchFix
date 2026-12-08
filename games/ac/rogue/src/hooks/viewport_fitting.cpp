@@ -1,9 +1,6 @@
 #include "games/ac/rogue/hooks/viewport_fitting.hpp"
 
-#include <cstdint>
-
 #include <atomic>
-#include <compare>
 #include <string_view>
 #include <utility>
 
@@ -13,6 +10,7 @@
 
 #include "games/ac/rogue/game_data.hpp"
 #include "games/ac/rogue/registry.hpp"
+#include "games/ac/rogue/replay.hpp"
 #include "games/ac/rogue/structs.hpp"
 
 namespace hooks {
@@ -105,50 +103,9 @@ namespace hooks {
             [[maybe_unused]] static constexpr std::string_view name =
                 "ViewportFitting/CoordTransform";
 
-            /// Replays the erased `movaps xmm2, xmm0` and `mulss xmm2, [rip+disp32]` (9/16), then
-            /// `comiss xmm1, xmm2` with its `ja` taken to `mulss xmm3, xmm1`, `divss xmm3, xmm2`
-            /// and `movss [r10+4], xmm3` or else `mulss xmm0, [r10]`, `mulss xmm1, [rip+disp32]`
-            /// (16/9) together with `divss xmm0, xmm1` and `movss [r10], xmm0`.
-            ///
-            /// The `ja` target lies before the hook and both paths end in `ret`, with `end` on the
-            /// fall-through `ret`, so the target block runs here in place of a rip redirect. An
-            /// unordered (NaN) compare does not take the `ja`.
+            /// Replays the erased 16:9 fit; see `replay::coord_transform`.
             [[maybe_unused]] static void replay(mem::Registers &regs) {
-                constexpr std::uintptr_t k_cf = 1U << 0U;
-                constexpr std::uintptr_t k_pf = 1U << 2U;
-                constexpr std::uintptr_t k_af = 1U << 4U;
-                constexpr std::uintptr_t k_zf = 1U << 6U;
-                constexpr std::uintptr_t k_sf = 1U << 7U;
-                constexpr std::uintptr_t k_of = 1U << 11U;
-
-                auto *a5 = reinterpret_cast<games::ac::rogue::Vec2f *>(regs.r10);
-
-                regs.xmm2 = regs.xmm0;
-                regs.xmm2.f32[0] *= Data::k_inv_default_aspect;
-
-                const float    h        = regs.xmm1.f32[0];
-                const float    fitted_h = regs.xmm2.f32[0];
-                std::uintptr_t flags    = regs.rflags & ~(k_cf | k_pf | k_af | k_zf | k_sf | k_of);
-                const auto     order    = h <=> fitted_h;
-                if (order == std::partial_ordering::unordered) {
-                    flags |= k_zf | k_pf | k_cf;
-                } else if (order < 0) {
-                    flags |= k_cf;
-                } else if (order == 0) {
-                    flags |= k_zf;
-                }
-                regs.rflags = flags;
-
-                if ((flags & (k_cf | k_zf)) == 0) {
-                    regs.xmm3.f32[0] *= regs.xmm1.f32[0];
-                    regs.xmm3.f32[0] /= regs.xmm2.f32[0];
-                    a5->y = regs.xmm3.f32[0];
-                } else {
-                    regs.xmm0.f32[0] *= a5->x;
-                    regs.xmm1.f32[0] *= Data::k_default_aspect;
-                    regs.xmm0.f32[0] /= regs.xmm1.f32[0];
-                    a5->x = regs.xmm0.f32[0];
-                }
+                games::ac::rogue::replay::coord_transform(regs);
             }
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {

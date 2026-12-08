@@ -99,6 +99,32 @@ namespace {
         RtlCaptureContext(&ctx);
         log_report(ctx);
     }
+
+    [[gnu::noinline]] void read(std::uintptr_t addr) {
+        static_cast<void>(*reinterpret_cast<const volatile int *>(addr));
+    }
+
+    // Reads `addr` under the hook filter; true when the filter handled the fault. The read is a
+    // call, as a hook callback is, because clang's __try only covers faults inside calls.
+    [[gnu::noinline]] auto read_under_filter(std::uintptr_t addr) -> bool {
+        __try {
+            read(addr);
+        } __except (diagnostics::fault_filter(GetExceptionInformation(), "test")) {
+            return true;
+        }
+        return false;
+    }
+
+    // Whether a new thread can take the report gate. It gives the gate back if it took it.
+    auto gate_free_on_new_thread() -> bool {
+        bool taken = false;
+        std::thread([&] -> void {
+            diagnostics::ReportGate gate;
+            taken = static_cast<bool>(gate);
+            gate.end();
+        }).join();
+        return taken;
+    }
 } // namespace
 
 TEST_CASE("Lightweight report names the module and offset when there is one", "[crash_report]") {
@@ -364,39 +390,33 @@ TEST_CASE("A busy registry says attribution was skipped, no match says nothing",
     CHECK_FALSE(none.contains("VEH:"));
 }
 
-TEST_CASE("attribute prefers a containing patch, then the nearest one", "[patch_registry]") {
-    // Fake addresses: the registry only records them, it never reads them.
-    constexpr std::uintptr_t base = 0x6F00'0000;
-    patch_registry::add(base, 8, {}, "Contained", patch_registry::Type::byte_write);
-    patch_registry::add(base + 0x100, 8, {}, "Later", patch_registry::Type::byte_write);
+TEST_CASE("A hardware fault the filter handled leaves the report gate free", "[crash_report]") {
+    void *reserved = VirtualAlloc(nullptr, 4096, MEM_RESERVE, PAGE_NOACCESS);
+    REQUIRE(reserved != nullptr);
 
-    const auto inside = patch_registry::attribute(base + 4);
-    CHECK(inside.match == patch_registry::Match::contains);
-    CHECK(std::string {inside.entry.hook_name} == "Contained");
-    CHECK(inside.distance == 0);
+    bool       handled = false;
+    const auto text    = logged(
+        [&] -> void { handled = read_under_filter(reinterpret_cast<std::uintptr_t>(reserved)); });
+    VirtualFree(reserved, 0, MEM_RELEASE);
 
-    const auto after = patch_registry::attribute(base + 0x10);
-    CHECK(after.match == patch_registry::Match::nearby);
-    CHECK(std::string {after.entry.hook_name} == "Contained");
-    CHECK(after.distance == 8);
-
-    const auto before = patch_registry::attribute(base + 0xF0);
-    CHECK(before.match == patch_registry::Match::nearby);
-    CHECK(std::string {before.entry.hook_name} == "Later");
-    CHECK(before.distance == 0x10);
-
-    CHECK(patch_registry::attribute(base + 0x80, 16).match == patch_registry::Match::none);
+    REQUIRE(handled);
+    CHECK(text.contains(crash_line("=== CRASH in test ===")));
+    CHECK(gate_free_on_new_thread());
 }
 
-TEST_CASE("attribute gives an equidistant address to the patch before, threshold inclusive",
-          "[patch_registry]") {
-    constexpr std::uintptr_t base = 0x6F00'0000;
-    patch_registry::add(base, 8, {}, "Contained", patch_registry::Type::byte_write);
-    patch_registry::add(base + 0x100, 8, {}, "Later", patch_registry::Type::byte_write);
+// Hidden: the gate it leaves held cannot be released, so it runs alone, by name.
+TEST_CASE("A report gate destroyed without end() stays held", "[crash_report][.]") {
+    REQUIRE(gate_free_on_new_thread());
 
-    // 0x7C past the end of the first patch and 0x7C before the start of the second.
-    const auto tie = patch_registry::attribute(base + 0x84, 0x7C);
-    CHECK(tie.match == patch_registry::Match::nearby);
-    CHECK(std::string {tie.entry.hook_name} == "Contained");
-    CHECK(tie.distance == 0x7C);
+    bool took = false;
+    std::thread([&] -> void {
+        const diagnostics::ReportGate gate;
+        took = static_cast<bool>(gate);
+    }).join();
+    REQUIRE(took);
+
+    CHECK_FALSE(gate_free_on_new_thread());
+    const diagnostics::ReportGate here;
+    CHECK_FALSE(here);
+    CHECK_FALSE(here.reentered());
 }

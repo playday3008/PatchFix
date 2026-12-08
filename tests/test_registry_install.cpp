@@ -152,8 +152,7 @@ namespace {
         auto operator=(LogCapture &&) -> LogCapture &      = delete;
         ~LogCapture() { logger::shutdown(); }
 
-        // Shuts the logger down, so every line is flushed and the file closed, and returns what
-        // it wrote.
+        // Shuts the logger down, which closes the file, and returns what it wrote.
         auto finish() -> std::string {
             logger::shutdown();
             return test::read_file(m_file);

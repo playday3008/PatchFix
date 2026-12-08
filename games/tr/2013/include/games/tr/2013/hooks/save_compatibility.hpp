@@ -14,6 +14,22 @@
 
 namespace games::tr::tr2013 {
     struct SaveCompatibilityHook {};
+
+    constexpr std::uint32_t k_slot_info_size = 40;
+    constexpr int           k_z_ok           = 0;
+
+    /// Whether a re-inflated save is taken: zlib success and exactly the state plus slot info.
+    [[nodiscard]] constexpr auto
+        accept_reinflated(int z_result, std::uint32_t got, std::uint32_t dest_size) -> bool {
+        return z_result == k_z_ok && got == dest_size + k_slot_info_size;
+    }
+
+    /// Whether a cloud save inflated to the bare state size lacks the slot info the request wants.
+    [[nodiscard]] constexpr auto cloud_needs_slot_info(std::uint32_t state_size,
+                                                       std::uint32_t slot_info_size,
+                                                       std::uint32_t inflated_size) -> bool {
+        return slot_info_size != 0 && inflated_size == state_size;
+    }
 } // namespace games::tr::tr2013
 
 namespace hooks {

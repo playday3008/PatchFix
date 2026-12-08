@@ -29,8 +29,6 @@ namespace hooks {
         // menu from that trailer. Non-Steam builds (local files; checked on Epic)
         // write the game state only and read the slot info from its first 40
         // bytes, which usually match the trailer.
-        constexpr std::uint32_t k_slot_info_size = 40;
-
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
@@ -62,7 +60,9 @@ namespace hooks {
                 const auto slot_info_size = request.slot_info_size;
                 const auto inflated_size =
                     mem::read<std::uint32_t>(regs.ebp - k_inflated_size_offset);
-                if (slot_info_size == 0 || inflated_size != state_size) {
+                if (!games::tr::tr2013::cloud_needs_slot_info(state_size,
+                                                              slot_info_size,
+                                                              inflated_size)) {
                     return;
                 }
                 // Backward so the copy stays correct even if the slot info were
@@ -80,7 +80,6 @@ namespace hooks {
         // skipping that check, it is inflated again into a buffer with room for
         // the slot info, and taken only if that succeeds, checksum included, at
         // exactly the Steam size. The trailing slot info is dropped.
-        constexpr int  k_z_ok        = 0;
         constexpr auto k_z_buf_error = static_cast<std::uintptr_t>(-5);
 
         // The hook sits right after a 5-byte call to the game's zlib uncompress.
@@ -113,7 +112,7 @@ namespace hooks {
                 const auto  src_len   = static_cast<std::uint32_t>(stack_arg(regs.esp, 3));
                 const auto  dest_size = *dest_len;
 
-                const auto scratch_size = dest_size + k_slot_info_size;
+                const auto scratch_size = dest_size + games::tr::tr2013::k_slot_info_size;
                 // An exception cannot unwind through the hook stub, so a failed
                 // allocation is caught here and leaves the stock rejection.
                 std::vector<std::byte> scratch;
@@ -126,7 +125,7 @@ namespace hooks {
                 }
                 auto       scratch_len = scratch_size;
                 const auto result      = g_uncompress(scratch.data(), &scratch_len, src, src_len);
-                if (result != k_z_ok || scratch_len != scratch_size) {
+                if (!games::tr::tr2013::accept_reinflated(result, scratch_len, dest_size)) {
                     logger::get()->warn(
                         "TR2013 SaveCompatibilityHook: save rejected (zlib {}, {} bytes)",
                         result,

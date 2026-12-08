@@ -73,8 +73,8 @@ namespace mem::detail {
 namespace mem::hook {
     /// Installs `Functor` as a mid-function hook at `addr` and records it in the patch registry
     /// under the running hook's name. `Functor` runs under an SEH guard: a hardware fault other
-    /// than a stack overflow writes a crash report and minidump and disables that callback for the
-    /// rest of the session. The error names the SafetyHook failure.
+    /// than a stack overflow is reported through `diagnostics::fault_filter()` and disables that
+    /// callback for the rest of the session. The error names the SafetyHook failure.
     template<diagnostics::HookCallback Functor>
     [[nodiscard]] auto make(std::uintptr_t addr) -> std::expected<MidHook, std::string> {
         return detail::make_mid_hook<Functor>(addr);

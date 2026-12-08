@@ -1,7 +1,4 @@
-#include <cstdint>
-
 #include <array>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -10,19 +7,17 @@
 
 #include <mini/ini.h>
 
-#include "core/hooks/registry/config_base.hpp"
 #include "core/hooks/registry/dep_list.hpp"
 #include "core/hooks/registry/hook_traits.hpp"
 #include "core/hooks/registry/registry.hpp"
 
 #include "games/game_data.hpp"
 
-namespace {
-    struct MockAddrs {
-        std::optional<std::uintptr_t> addr;
-    };
+#include "mock_hook_traits.hpp"
 
-    using MockField = std::optional<std::uintptr_t> MockAddrs::*;
+namespace {
+    using test::MockAddrs;
+    using test::MockTraits;
 
     struct MockGame {
         using ResolvedAddresses = MockAddrs;
@@ -55,19 +50,6 @@ namespace {
         g_dependent = {};
         g_disable_order.clear();
     }
-
-    template<typename HardDeps>
-    struct MockTraits {
-        using Addrs     = MockAddrs;
-        using Config    = hooks::empty_config;
-        using hard_deps = HardDeps;
-        using soft_deps = hooks::dep_list<>;
-
-        static constexpr auto required_patterns = std::array<MockField, 0> {};
-        static constexpr auto optional_patterns = std::array<MockField, 0> {};
-
-        static auto install(const Addrs & /*addrs*/) -> bool { return true; }
-    };
 } // namespace
 
 namespace hooks {
