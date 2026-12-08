@@ -404,8 +404,8 @@ TEST_CASE("A hardware fault the filter handled leaves the report gate free", "[c
     CHECK(gate_free_on_new_thread());
 }
 
-// Hidden: the gate it leaves held cannot be released, so it runs alone, by name.
-TEST_CASE("A report gate destroyed without end() stays held", "[crash_report][.]") {
+// The gate it leaves held cannot be released.
+TEST_CASE("A report gate destroyed without end() stays held", "[crash_report][.isolated]") {
     REQUIRE(gate_free_on_new_thread());
 
     bool took = false;

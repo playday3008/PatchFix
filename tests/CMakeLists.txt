@@ -74,6 +74,9 @@ set_target_properties(PatchFix.Tests PROPERTIES
 list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 include(Catch)
 catch_discover_tests(PatchFix.Tests DISCOVERY_MODE PRE_TEST)
+# Tests tagged [.isolated] leave process state behind: hidden from the default run, each gets its
+# own ctest entry and so its own process.
+catch_discover_tests(PatchFix.Tests TEST_SPEC "[isolated]" DISCOVERY_MODE PRE_TEST)
 
 # Each compile_fail/*.cpp must fail to build with the error its `// expect: <regex>` line names.
 # Kept out of the compile database, where clang-tidy would report the error.
@@ -105,8 +108,3 @@ foreach(source IN LISTS compile_fail_sources)
     )
     set_tests_properties("compile_fail/${name}" PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
 endforeach()
-
-# Hidden from the default run: it leaves the report gate held.
-add_test(NAME "A report gate destroyed without end() stays held"
-    COMMAND PatchFix.Tests "A report gate destroyed without end() stays held"
-)
