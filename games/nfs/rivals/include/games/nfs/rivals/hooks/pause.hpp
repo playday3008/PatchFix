@@ -70,8 +70,32 @@ namespace games::nfs::rivals {
     /// menu.
     inline constexpr std::size_t k_menu_data_in_garage = 0xC0;
 
-    /// Client entity updaters skipped while the world is frozen: race and countdown timers,
-    /// distant cars' simplified movement and AI driving, tire sounds and marks, and the time of
+    /// Client network time: the client context's peer manager (`[[context+68h]+38h]`), and its
+    /// stopwatch. The server's peer manager is `[server+68h]`, with its stopwatch at the same
+    /// offset. A stopwatch counts `QueryPerformanceCounter` time from its last read at `+0x00`,
+    /// with the total in seconds at `+0x18` (double).
+    inline constexpr std::size_t k_context_peers   = 0x68;
+    inline constexpr std::size_t k_client_peer     = 0x38;
+    inline constexpr std::size_t k_peer_stopwatch  = 0xA8;
+    inline constexpr std::size_t k_stopwatch_total = 0x18;
+    /// Particle emitter manager: the time scale every emitter update multiplies its frame time
+    /// by (float, 1 unless changed); a frame time of 0 or less skips the update altogether.
+    inline constexpr std::size_t k_emitter_time_scale = 0x3A18;
+    /// Ginsu player: channels (byte), whether it has engine data (byte) and the samples asked for
+    /// this block (`int`); render context: the output buffer (data at `+0x08`, channel stride in
+    /// floats as a `uint16` at `+0x12`), and the samples and the sample rate the render produced.
+    inline constexpr std::size_t k_ginsu_channels      = 0x52;
+    inline constexpr std::size_t k_ginsu_has_data      = 0x88;
+    inline constexpr std::size_t k_ginsu_sample_rate   = 0x210;
+    inline constexpr std::size_t k_render_output       = 0xC490;
+    inline constexpr std::size_t k_render_samples      = 0xC4B4;
+    inline constexpr std::size_t k_render_sample_rate  = 0xC4B8;
+    inline constexpr std::size_t k_audio_buffer_data   = 0x08;
+    inline constexpr std::size_t k_audio_buffer_stride = 0x12;
+    inline constexpr std::size_t k_ginsu_early_return  = 0x0B;
+
+    /// Client entity updaters skipped while the world is frozen: countdown timers, distant cars'
+    /// simplified movement, AI driving and map markers, tire sounds and marks, and the time of
     /// day. Everything else, the menu's updaters and generic logic among them, keeps running.
     inline constexpr auto k_frozen_updaters = std::to_array<std::string_view>({
         "StopWatchEntity",
@@ -84,6 +108,7 @@ namespace games::nfs::rivals {
         "ContactTrailManagerEntity",
         "ClientTimeOfDayGlobalTimeEntity",
         "ClientTimeOfDayManagerEntity",
+        "ClientParticipantMap",
     });
 
     /// Whether the updater of class `name` is skipped while the world is frozen.
@@ -172,7 +197,9 @@ namespace games::nfs::rivals {
     /// are frozen instead. The local server (spawning, heat, pursuit timers) takes the path the
     /// engine takes while the player is not ready yet, with no time passing and no ticks. The
     /// client's physics world, which steps every car, takes the engine's own path for physics
-    /// switched off. Controller rumble is stopped, and the race cameras hold their last shot.
+    /// switched off. The client's and the server's network clocks, which race times and pursuit
+    /// tech run on, stand still. Particles slow to a standstill, engine sounds go silent,
+    /// controller rumble is stopped, and the race cameras hold their last shot.
     struct PauseHook {};
 } // namespace games::nfs::rivals
 
@@ -202,6 +229,11 @@ namespace hooks {
             &Addrs::audio_mixer_ref,
             &Addrs::mix_group_pause,
             &Addrs::stopwatch_update,
+            &Addrs::stopwatch_advance,
+            &Addrs::client_clock_ref,
+            &Addrs::server_clock_ref,
+            &Addrs::emitter_manager_ref,
+            &Addrs::ginsu_render_active,
         });
 
         struct Config : config_base<Config> {

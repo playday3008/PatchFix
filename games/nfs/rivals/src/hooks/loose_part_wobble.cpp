@@ -24,8 +24,20 @@ namespace games::nfs::rivals {
             [[maybe_unused]] static constexpr std::string_view name = "LoosePartWobble";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                // Turned off at runtime, the hook leaves the hinge to the game, frozen world or
+                // not.
                 auto &reg = registry();
-                if (!reg.enabled<LoosePartWobbleHook>() || !reg.enabled<SettingsOverrideHook>() ||
+                if (!reg.enabled<LoosePartWobbleHook>()) {
+                    return;
+                }
+                // While the world is frozen the hinge still gets the real frame time; with no
+                // time and no wobble, its angle, swing and phase stay as they are.
+                if (world_frozen()) {
+                    regs.xmm6.f32[0]  = 0.0F;
+                    regs.xmm10.f32[0] = 0.0F;
+                    return;
+                }
+                if (!reg.enabled<SettingsOverrideHook>() ||
                     !reg.config<SettingsOverrideHook>().unlock.get()) {
                     return;
                 }

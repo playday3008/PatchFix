@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -21,6 +22,7 @@
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/hooks/engine_sound.hpp"
 #include "games/nfs/rivals/registry.hpp"
 
 namespace games::nfs::rivals {
@@ -56,6 +58,19 @@ namespace games::nfs::rivals {
         std::uintptr_t g_prepare_return = 0; ///< Where a skipped updater prepare returns to.
         std::uintptr_t g_update_return  = 0; ///< Where a skipped updater update returns to.
 
+        std::uintptr_t g_client_context_global = 0; ///< Global holding the client context.
+        std::uintptr_t g_server_global         = 0; ///< Global holding the server.
+
+        /// Emitter time scale while frozen: barely above 0, since 0 skips every emitter update.
+        constexpr float k_frozen_particle_scale = 1e-6F;
+
+        // Particle hold; main thread only.
+        std::uintptr_t g_emitter_manager_global = 0;    ///< Global holding the emitter manager.
+        std::uintptr_t g_held_emitter_manager   = 0;    ///< Manager whose time scale is held.
+        float          g_emitter_time_scale     = 1.0F; ///< Its scale before the hold.
+
+        std::uintptr_t g_ginsu_return = 0; ///< Where a silenced Ginsu render returns through.
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
@@ -66,6 +81,8 @@ namespace games::nfs::rivals {
         mem::MidHook g_prepare_hook;
         mem::MidHook g_update_hook;
         mem::MidHook g_stopwatch_trace_hook;
+        mem::MidHook g_clock_hook;
+        mem::MidHook g_ginsu_hook;
         std::mutex   g_trace_mutex;
         std::mutex   g_updater_mutex;
         // The mixer the audio pause was applied to, and the groups it left playing; main thread.
@@ -228,6 +245,52 @@ namespace games::nfs::rivals {
             g_playing_groups.clear();
         }
 
+        // The client's and the server's network time stopwatches, or 0 while either is not up or
+        // was not found. Race times and pursuit tech durations are deadlines on these clocks.
+        auto client_stopwatch() -> std::uintptr_t {
+            if (g_client_context_global == 0) {
+                return 0;
+            }
+            const auto context = mem::read<std::uintptr_t>(g_client_context_global);
+            const auto peers   = context != 0 ? mem::read<std::uintptr_t>(context + k_context_peers)
+                                              : 0;
+            const auto peer    = peers != 0 ? mem::read<std::uintptr_t>(peers + k_client_peer) : 0;
+            return peer != 0 ? peer + k_peer_stopwatch : 0;
+        }
+
+        auto server_stopwatch() -> std::uintptr_t {
+            if (g_server_global == 0) {
+                return 0;
+            }
+            const auto server = mem::read<std::uintptr_t>(g_server_global);
+            const auto peers  = server != 0 ? mem::read<std::uintptr_t>(server + k_context_peers)
+                                            : 0;
+            return peers != 0 ? peers + k_peer_stopwatch : 0;
+        }
+
+        // Slows every particle emitter to a near standstill, or puts its time scale back, on the
+        // same manager only.
+        void hold_particles(bool hold) {
+            if (g_emitter_manager_global == 0) {
+                return;
+            }
+            const auto manager = mem::read<std::uintptr_t>(g_emitter_manager_global);
+            if (hold) {
+                if (manager != 0 && g_held_emitter_manager == 0) {
+                    g_held_emitter_manager = manager;
+                    g_emitter_time_scale   = std::exchange(
+                        mem::span_at<float>(manager + k_emitter_time_scale, 1).front(),
+                        k_frozen_particle_scale);
+                }
+                return;
+            }
+            const auto held = std::exchange(g_held_emitter_manager, 0);
+            if (held != 0 && held == manager) {
+                mem::span_at<float>(manager + k_emitter_time_scale, 1).front() =
+                    g_emitter_time_scale;
+            }
+        }
+
         // Whether each client updater seen so far is skipped while frozen.
         auto updater_skips() -> std::unordered_map<std::uintptr_t, bool> & {
 #pragma clang diagnostic push
@@ -285,6 +348,7 @@ namespace games::nfs::rivals {
                     } else {
                         resume_audio();
                     }
+                    hold_particles(freeze);
                 }
                 if (freeze) {
                     trace_frozen(server);
@@ -298,17 +362,21 @@ namespace games::nfs::rivals {
                 if (!tracing() || now - last < std::chrono::seconds(1)) {
                     return;
                 }
-                last             = now;
-                const auto timer = mem::read<std::uintptr_t>(server + k_server_timer);
-                const auto step  = player_vehicle_step();
+                last                    = now;
+                const auto timer        = mem::read<std::uintptr_t>(server + k_server_timer);
+                const auto step         = player_vehicle_step();
+                const auto client_clock = client_stopwatch();
+                const auto server_clock = server_stopwatch();
                 logger::get()->info(
                     "[Trace] pause: server ticks={} client physics skipped={} player=({:.2f}, "
-                    "{:.2f}, {:.2f})",
+                    "{:.2f}, {:.2f}) clocks client={:.3f} server={:.3f}",
                     timer != 0 ? mem::read<std::uint32_t>(timer) : 0U,
                     g_physics_skipped.load(std::memory_order_relaxed),
                     step ? step->latest.trans.at(0) : 0.0F,
                     step ? step->latest.trans.at(1) : 0.0F,
-                    step ? step->latest.trans.at(2) : 0.0F);
+                    step ? step->latest.trans.at(2) : 0.0F,
+                    client_clock != 0 ? mem::read<double>(client_clock + k_stopwatch_total) : 0.0,
+                    server_clock != 0 ? mem::read<double>(server_clock + k_stopwatch_total) : 0.0);
             }
         };
 
@@ -354,6 +422,61 @@ namespace games::nfs::rivals {
                     regs.rax = 0;
                     regs.rip = g_rumble_return;
                 }
+            }
+        };
+
+        // Network clock stopwatch update, before it takes the time since its last read;
+        // QueryPerformanceCounter in rax, stopwatch in rbx. While frozen, the client's and the
+        // server's clocks are read as if no time had passed, so deadlines on them (race times,
+        // pursuit tech) hold, and they go on from the same time afterwards.
+        struct ClockAdvance {
+            [[maybe_unused]] static constexpr std::string_view name = "Pause";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                if (!g_freeze.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                const std::uintptr_t stopwatch = regs.rbx;
+                if (stopwatch == client_stopwatch() || stopwatch == server_stopwatch()) {
+                    mem::span_at<std::uintptr_t>(stopwatch, 1).front() = regs.rax;
+                }
+            }
+        };
+
+        // Ginsu player's render on the audio thread, before its check for engine data; player in
+        // rbx, render context in r13. The mixer's pause stops a sound's updates but not its
+        // render, so a paused engine would keep repeating its last grains. While frozen, the
+        // render of a player with engine data instead returns a block of silence of the
+        // requested length as rendered, leaving the player's state as it was. A player without
+        // engine data renders nothing either way and is left to the game, so its voice ends.
+        struct GinsuRender {
+            [[maybe_unused]] static constexpr std::string_view name = "Pause";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                if (!g_freeze.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                const std::uintptr_t player  = regs.rbx;
+                const std::uintptr_t context = regs.r13;
+                if (mem::read<std::uint8_t>(player + k_ginsu_has_data) == 0) {
+                    return;
+                }
+                const auto samples  = mem::read<std::int32_t>(player + k_ginsu_samples_requested);
+                const auto channels = mem::read<std::uint8_t>(player + k_ginsu_channels);
+                const auto buffer   = mem::read<std::uintptr_t>(context + k_render_output);
+                const auto data     = mem::read<std::uintptr_t>(buffer + k_audio_buffer_data);
+                const auto stride   = mem::read<std::uint16_t>(buffer + k_audio_buffer_stride);
+                for (std::uint8_t channel = 0; channel < channels && samples > 0; ++channel) {
+                    std::ranges::fill(mem::span_at<float>(data + (std::uintptr_t {channel} *
+                                                                  stride * sizeof(float)),
+                                                          static_cast<std::size_t>(samples)),
+                                      0.0F);
+                }
+                mem::span_at<std::int32_t>(context + k_render_samples, 1).front() = samples;
+                mem::span_at<float>(context + k_render_sample_rate, 1).front() =
+                    mem::read<float>(player + k_ginsu_sample_rate);
+                regs.rax = 1;
+                regs.rip = g_ginsu_return;
             }
         };
 
@@ -535,6 +658,30 @@ namespace hooks {
             logger::get()->warn("NFSRivals PauseHook: audio mixer not found, game audio left "
                                 "playing while paused");
         }
+        if (addrs.client_clock_ref && addrs.server_clock_ref) {
+            // mov rax, [global]: disp32 at +3.
+            nr::g_client_context_global = mem::insn::read_rel(*addrs.client_clock_ref + 3);
+            nr::g_server_global         = mem::insn::read_rel(*addrs.server_clock_ref + 3);
+            nr::install_optional<nr::ClockAdvance>(nr::g_clock_hook,
+                                                   addrs.stopwatch_advance,
+                                                   "network clock update");
+        } else {
+            logger::get()->warn("NFSRivals PauseHook: network clocks not found, race times and "
+                                "pursuit tech left running while paused");
+        }
+        if (addrs.emitter_manager_ref) {
+            // mov [manager], rdi: disp32 at +3.
+            nr::g_emitter_manager_global = mem::insn::read_rel(*addrs.emitter_manager_ref + 3);
+        } else {
+            logger::get()->warn("NFSRivals PauseHook: particle emitter manager not found, "
+                                "particles left moving while paused");
+        }
+        if (addrs.ginsu_render_active) {
+            nr::g_ginsu_return = *addrs.ginsu_render_active + nr::k_ginsu_early_return;
+        }
+        nr::install_optional<nr::GinsuRender>(nr::g_ginsu_hook,
+                                              addrs.ginsu_render_active,
+                                              "engine sound render");
         // Updaters are skipped only with both gates, so none is ever prepared without its update.
         if (addrs.entity_prepare_call && addrs.entity_update_call) {
             nr::g_prepare_return = *addrs.entity_prepare_call + nr::k_prepare_call_return;

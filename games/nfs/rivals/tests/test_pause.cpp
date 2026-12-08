@@ -10,6 +10,7 @@ TEST_CASE("pause skips the updaters that move the world", "[nfs-rivals][pause]")
     CHECK(pause_skips_updater("ClientVehicleLodSystemEntity"));
     CHECK(pause_skips_updater("ClientRaceSoundEntity"));
     CHECK(pause_skips_updater("ClientTimeOfDayManagerEntity"));
+    CHECK(pause_skips_updater("ClientParticipantMap"));
 }
 
 TEST_CASE("pause keeps the menu's updaters running", "[nfs-rivals][pause]") {

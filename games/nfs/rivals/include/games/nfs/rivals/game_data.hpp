@@ -90,6 +90,22 @@ namespace games {
             std::optional<std::uintptr_t> mix_group_pause;
             /// Entry of `StopWatchEntity`'s updater, `update(updater, info)`.
             std::optional<std::uintptr_t> stopwatch_update;
+            /// In the network clock's stopwatch update, `sub rdx, [rbx]` taking the time since the
+            /// last read: `QueryPerformanceCounter` in `rax` and `rdx`, stopwatch in `rbx`.
+            std::optional<std::uintptr_t> stopwatch_advance;
+            /// In the client's network time getter, `mov rax, [clientContext]`; the stopwatch is
+            /// `[[[context]+68h]+38h]+0A8h`.
+            std::optional<std::uintptr_t> client_clock_ref;
+            /// Entry of the server's network time getter, `mov rax, [server]`; the stopwatch is
+            /// `[[server]+68h]+0A8h`.
+            std::optional<std::uintptr_t> server_clock_ref;
+            /// In the particle emitter manager's constructor, `mov [manager], rdi` storing it to
+            /// its global.
+            std::optional<std::uintptr_t> emitter_manager_ref;
+            /// In the Ginsu player's render, `cmp byte [rcx+88h], 0` checking it has engine data;
+            /// player in `rbx` and `rcx`, render context in `r13`. 0x0B bytes later is the
+            /// epilogue (`add rsp, 0D8h; pop r13; pop rbx; ret`) of its early return.
+            std::optional<std::uintptr_t> ginsu_render_active;
             /// Entry of `ClientRaceVehicleComponent::onPostPhysicsUpdateSync(component, info)`, run
             /// once per sim tick per race vehicle.
             std::optional<std::uintptr_t> rvc_post_physics_update;
@@ -220,6 +236,8 @@ namespace games {
             {.name="GAMETIME_SETTINGS_REF",     .field=&ResolvedAddresses::gametime_settings_ref,     .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? B9 FF 7F 00 00"},
             {.name="ANT_SETTINGS_REF",          .field=&ResolvedAddresses::ant_settings_ref,          .offset=0x00, .bytes="48 8D 15 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 80 78 47 00 B8 01 00 00 00"},
             {.name="RENDERDEVICE_SETTINGS_REF", .field=&ResolvedAddresses::renderdevice_settings_ref, .offset=0x00, .bytes="48 8B 0D ? ? ? ? 48 8D 15 ? ? ? ? E8 ? ? ? ? 48 89 05 ? ? ? ? 45 33 C0 48 8D 15"},
+            {.name="FRAME_LIMIT_ACTIVE",        .field=&ResolvedAddresses::frame_limit_active,        .offset=0x20, .bytes="F3 0F 10 75 34 0F 28 C6 F3 41 0F 5C C6 41 0F 2F C1 73 08 F3 0F 10 35 ? ? ? ? E8 ? ? ? ? 84 C0 75 0E F3 0F 10 45 38"},
+            {.name="WINDOW_FOCUSED",            .field=&ResolvedAddresses::window_focused,            .offset=0x00, .bytes="48 83 EC 28 48 83 3D ? ? ? ? 00 0F B6 05 ? ? ? ? 74 13 84 C0 74 2C FF 15"},
             {.name="BASE_WNDPROC",              .field=&ResolvedAddresses::base_wndproc,              .offset=0x00, .bytes="4C 89 4C 24 58 4D 8B F0 44 8B EA 4C 8B F9 81 FA 0D 03 00 00"},
             {.name="RENDERER_PRESENT",          .field=&ResolvedAddresses::renderer_present,          .offset=0x0C, .bytes="44 0F B6 EA 48 8B D9 E8 ? ? ? ? 48 8B 43 10 48 89 43 20 48 8B 8B F0 00 00 00"},
             {.name="PROFILE_SAVE_FULLSCREEN",   .field=&ResolvedAddresses::profile_save_fullscreen,   .offset=0x08, .bytes="44 38 40 71 41 0F 95 C0 48 8B 5C 24 30 48 83 C4 20 5F E9"},
@@ -234,10 +252,13 @@ namespace games {
             {.name="MIX_GROUP_PAUSE",           .field=&ResolvedAddresses::mix_group_pause,           .offset=-0x0A, .bytes="4C 8B D9 48 85 D2 74 06 0F B7 4A 20 EB 02 33 C9 41 0F AF 8B F8 16 00 00 49 03 8B F0 16 00 00 45 84 C0"},
             {.name="AUDIO_MIXER_REF",           .field=&ResolvedAddresses::audio_mixer_ref,           .offset=0x0F, .bytes="48 8B 53 68 48 85 D2 74 28 F6 47 7C 08 75 14 48 8B 0D ? ? ? ? E8"},
             {.name="STOPWATCH_UPDATE",          .field=&ResolvedAddresses::stopwatch_update,          .offset=0x00, .bytes="48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 81 EC 80 00 00 00 4C 8B F2 48 8B D9 E8 ? ? ? ? 48 8B 7B 18 48 8B 73 20 48 3B FE 0F 84 ? ? ? ? 48 89 AC 24 90 00 00 00 0F 29 74 24 70 0F 57 F6"},
+            {.name="STOPWATCH_ADVANCE",         .field=&ResolvedAddresses::stopwatch_advance,         .offset=0x11, .bytes="48 8B D9 E8 ? ? ? ? 0F 57 C0 0F 57 C9 48 8B D0 48 2B 13 48 89 03 48 01 53 08 F2 48 0F 2A C2"},
+            {.name="CLIENT_CLOCK_REF",          .field=&ResolvedAddresses::client_clock_ref,          .offset=0x00, .bytes="48 8B 05 ? ? ? ? 48 8B 48 68 E8 ? ? ? ? 48 8D 48 08 48 83 C4 28 E9"},
+            {.name="SERVER_CLOCK_REF",          .field=&ResolvedAddresses::server_clock_ref,          .offset=0x00, .bytes="48 8B 05 ? ? ? ? 48 8B 48 68 48 83 C1 08 E9"},
+            {.name="EMITTER_MANAGER_REF",       .field=&ResolvedAddresses::emitter_manager_ref,       .offset=0x21, .bytes="66 C7 87 10 3A 00 00 00 01 C6 87 12 3A 00 00 00 89 AF 14 3A 00 00 48 C7 87 18 3A 00 00 00 00 80 3F 48 89 3D"},
+            {.name="GINSU_RENDER_ACTIVE",       .field=&ResolvedAddresses::ginsu_render_active,       .offset=0x10, .bytes="0F B6 41 52 4C 8B EA 48 8B D9 88 82 C0 C4 00 00 80 B9 88 00 00 00 00 75 0D 33 C0 48 81 C4 D8 00 00 00 41 5D 5B C3"},
             {.name="RVC_POST_PHYSICS_UPDATE",   .field=&ResolvedAddresses::rvc_post_physics_update,        .offset=0x00,  .bytes="40 55 53 41 54 48 8D 6C 24 B0 48 81 EC 50 01 00 00"},
             {.name="RVC_DESTRUCTOR",            .field=&ResolvedAddresses::rvc_destructor,                 .offset=-0x24, .bytes="48 8D 05 ? ? ? ? 48 89 01 48 8D 05 ? ? ? ? 48 89 41 70 48 8D 05 ? ? ? ? 48 89 81 10"},
-            {.name="FRAME_LIMIT_ACTIVE",        .field=&ResolvedAddresses::frame_limit_active,        .offset=0x20, .bytes="F3 0F 10 75 34 0F 28 C6 F3 41 0F 5C C6 41 0F 2F C1 73 08 F3 0F 10 35 ? ? ? ? E8 ? ? ? ? 84 C0 75 0E F3 0F 10 45 38"},
-            {.name="WINDOW_FOCUSED",            .field=&ResolvedAddresses::window_focused,            .offset=0x00, .bytes="48 83 EC 28 48 83 3D ? ? ? ? 00 0F B6 05 ? ? ? ? 74 13 84 C0 74 2C FF 15"},
             {.name="CLIENT_TICK",               .field=&ResolvedAddresses::client_tick,                    .offset=0x00,  .bytes="48 89 74 24 10 57 48 83 EC 30 F3 0F 10 0A 41 B0 01"},
             {.name="CAMERA_VIEWS_POST_FRAME",   .field=&ResolvedAddresses::camera_views_post_frame_update, .offset=0x00,  .bytes="48 89 5C 24 10 57 48 83 EC 60 0F 29 74 24 50 0F 29 7C 24 40 33 DB 48 8B F9"},
             {.name="ENTITY_SET_TRANSFORM",      .field=&ResolvedAddresses::entity_set_transform,           .offset=0x00,  .bytes="48 89 5C 24 08 57 48 83 EC 60 4C 8B 59 38 48 8B DA"},
