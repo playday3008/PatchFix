@@ -23,7 +23,8 @@ namespace games::ac::syndicate {
     /// Fixed-capacity so it stays trivially copyable and fits `ini_field`'s atomic.
     struct HiddenRatios {
         std::array<Ratio, 8> items {};
-        std::size_t          count = 0;
+        std::size_t          count   = 0;
+        std::size_t          skipped = 0; ///< Non-blank entries that were invalid or past capacity.
     };
 
     namespace detail {
@@ -49,14 +50,20 @@ namespace games::ac::syndicate {
         }
     } // namespace detail
 
-    /// Parses a comma-separated list of `W:H` or `WxH` ratios. Invalid entries and entries past the
-    /// capacity are skipped.
+    /// Parses a comma-separated list of `W:H` or `WxH` ratios. Blank entries are ignored; invalid
+    /// entries and entries past the capacity are skipped and counted in `skipped`.
     inline auto parse_hidden_ratios(std::string_view list) -> HiddenRatios {
         HiddenRatios out;
-        while (!list.empty() && out.count < out.items.size()) {
+        while (true) {
             const auto comma = list.find(',');
-            if (const auto ratio = detail::parse_ratio(list.substr(0, comma))) {
-                out.items.at(out.count++) = *ratio;
+            const auto token = hooks::detail::trim(list.substr(0, comma));
+            if (!token.empty()) {
+                const auto ratio = detail::parse_ratio(token);
+                if (ratio && out.count < out.items.size()) {
+                    out.items.at(out.count++) = *ratio;
+                } else {
+                    ++out.skipped;
+                }
             }
             if (comma == std::string_view::npos) {
                 break;

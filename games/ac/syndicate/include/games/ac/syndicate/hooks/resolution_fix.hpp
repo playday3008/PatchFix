@@ -54,5 +54,6 @@ namespace hooks {
         };
 
         static auto install(const Addrs &addrs) -> bool;
+        static void on_reload(const Config &cfg);
     };
 } // namespace hooks
