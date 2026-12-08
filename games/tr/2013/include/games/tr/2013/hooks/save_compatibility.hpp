@@ -16,7 +16,9 @@ namespace games::tr::tr2013 {
     struct SaveCompatibilityHook {};
 
     constexpr std::uint32_t k_slot_info_size = 40;
-    constexpr int           k_z_ok           = 0;
+    /// zlib's `Z_OK` and `Z_BUF_ERROR`.
+    constexpr int k_z_ok        = 0;
+    constexpr int k_z_buf_error = -5;
 
     /// Whether a re-inflated save is taken: zlib success and exactly the state plus slot info.
     [[nodiscard]] constexpr auto
