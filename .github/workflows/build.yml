@@ -123,10 +123,10 @@ jobs:
         run: cmake --build --preset windows-${{ matrix.arch }}-debug
 
       - name: Run ${{ matrix.arch }} tests
-        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error -j $env:NUMBER_OF_PROCESSORS --timeout 120
+        run: ctest --preset windows-${{ matrix.arch }}-release -j $env:NUMBER_OF_PROCESSORS
 
       - name: Run ${{ matrix.arch }} Debug tests
-        run: ctest --test-dir build/${{ matrix.arch }} -C Debug --output-on-failure --no-tests=error -j $env:NUMBER_OF_PROCESSORS --timeout 120
+        run: ctest --preset windows-${{ matrix.arch }}-debug -j $env:NUMBER_OF_PROCESSORS
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -195,10 +195,10 @@ jobs:
         run: cmake --build --preset wine-${{ matrix.arch }}-debug
 
       - name: Run ${{ matrix.arch }} tests
-        run: ctest --test-dir build/${{ matrix.arch }} -C Release --output-on-failure --no-tests=error -j "$(nproc)" --timeout 120
+        run: ctest --preset wine-${{ matrix.arch }}-release -j "$(nproc)"
 
       - name: Run ${{ matrix.arch }} Debug tests
-        run: ctest --test-dir build/${{ matrix.arch }} -C Debug --output-on-failure --no-tests=error -j "$(nproc)" --timeout 120
+        run: ctest --preset wine-${{ matrix.arch }}-debug -j "$(nproc)"
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

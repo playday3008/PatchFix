@@ -95,7 +95,7 @@ Output: one `.asi` per game in `build/<arch>/bin/Release/` (`x64` or `x86`, per 
 The presets build the tests; run them per architecture:
 
 ```sh
-ctest --test-dir build/x64 -C Release --output-on-failure
+ctest --preset wine-x64-release
 ```
 
 On Linux the tests run under wine, which has to be installed before configuring (32-bit wine as well for `build/x86`); without it they build but cannot run.

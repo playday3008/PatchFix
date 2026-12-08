@@ -119,5 +119,66 @@
             "configurePreset": "windows-x86",
             "configuration": "Debug"
         }
+    ],
+    "testPresets": [
+        {
+            "name": "tests",
+            "hidden": true,
+            "output": {
+                "outputOnFailure": true
+            },
+            "execution": {
+                "noTestsAction": "error",
+                "timeout": 120
+            }
+        },
+        {
+            "name": "wine-x64-release",
+            "inherits": "tests",
+            "configurePreset": "wine-x64",
+            "configuration": "Release"
+        },
+        {
+            "name": "wine-x64-debug",
+            "inherits": "tests",
+            "configurePreset": "wine-x64",
+            "configuration": "Debug"
+        },
+        {
+            "name": "windows-x64-release",
+            "inherits": "tests",
+            "configurePreset": "windows-x64",
+            "configuration": "Release"
+        },
+        {
+            "name": "windows-x64-debug",
+            "inherits": "tests",
+            "configurePreset": "windows-x64",
+            "configuration": "Debug"
+        },
+        {
+            "name": "wine-x86-release",
+            "inherits": "tests",
+            "configurePreset": "wine-x86",
+            "configuration": "Release"
+        },
+        {
+            "name": "wine-x86-debug",
+            "inherits": "tests",
+            "configurePreset": "wine-x86",
+            "configuration": "Debug"
+        },
+        {
+            "name": "windows-x86-release",
+            "inherits": "tests",
+            "configurePreset": "windows-x86",
+            "configuration": "Release"
+        },
+        {
+            "name": "windows-x86-debug",
+            "inherits": "tests",
+            "configurePreset": "windows-x86",
+            "configuration": "Debug"
+        }
     ]
 }
