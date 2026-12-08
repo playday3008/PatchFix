@@ -5,7 +5,7 @@ permissions: {}
 on:
   push:
     branches: [main, master]
-    paths:
+    paths: &code-paths
       - core/**
       - games/**
       - tests/**
@@ -16,15 +16,7 @@ on:
       - .github/actions/**
   pull_request:
     branches: [main, master]
-    paths:
-      - core/**
-      - games/**
-      - tests/**
-      - cmake/**
-      - CMakeLists.txt
-      - CMakePresets.json
-      - .github/workflows/**
-      - .github/actions/**
+    paths: *code-paths
   schedule:
     - cron: "0 4 * * 1"
   workflow_dispatch:
@@ -36,7 +28,8 @@ concurrency:
 jobs:
   cpp:
     name: Analyze (c-cpp ${{ matrix.preset }} ${{ matrix.arch }})
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    # Uploads need write access to code scanning, which fork and Dependabot PRs lack.
+    if: &can-upload github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -83,7 +76,7 @@ jobs:
 
   actions:
     name: Analyze (actions)
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    if: *can-upload
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
