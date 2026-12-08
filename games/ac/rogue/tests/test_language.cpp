@@ -23,8 +23,8 @@ namespace {
 TEST_CASE("should_restore restores only a saved language the stock mask lacked",
           "[rogue][language]") {
     CHECK_FALSE(should_restore(0, k_ui, k_stock));
-    CHECK(should_restore(idx(Language::LocTest), k_ui, k_stock));
-    CHECK_FALSE(should_restore(idx(Language::LocTest) + 1, k_ui, k_stock));
+    CHECK(should_restore(idx(Language::_count) - 1, k_ui, k_stock));
+    CHECK_FALSE(should_restore(idx(Language::_count), k_ui, k_stock));
     CHECK_FALSE(should_restore(idx(Language::Russian), idx(Language::Russian), k_stock));
     CHECK_FALSE(should_restore(idx(Language::French), k_ui, k_stock));
     CHECK(should_restore(idx(Language::Russian), k_ui, k_stock));

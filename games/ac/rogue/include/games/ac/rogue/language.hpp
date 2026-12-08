@@ -81,7 +81,7 @@ namespace games::ac::rogue {
     /// Whether install restores the saved language.
     [[nodiscard]] constexpr auto
         should_restore(std::uint32_t saved, std::uint32_t ui, LanguageMask stock_mask) -> bool {
-        return saved != ui && saved != 0 && saved <= std::to_underlying(Language::LocTest) &&
+        return saved != ui && saved != 0 && saved < std::to_underlying(Language::_count) &&
                !util::bitfield::has(stock_mask, static_cast<Language>(saved));
     }
 } // namespace games::ac::rogue
