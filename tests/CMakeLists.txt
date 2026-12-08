@@ -26,6 +26,7 @@ add_executable(PatchFix.Tests
     test_minidump.cpp
     test_crash_line.cpp
     test_rotating_file.cpp
+    test_x86_eflags.cpp
 )
 
 target_sources(PatchFix.Tests PRIVATE ${PATCHFIX_CORE_SOURCES})

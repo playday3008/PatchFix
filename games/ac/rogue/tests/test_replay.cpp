@@ -8,10 +8,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "core/mem/hook.hpp"
+#include "core/mem/x64/rflags.hpp"
 
 #include "games/ac/rogue/replay.hpp"
 #include "games/ac/rogue/structs.hpp"
 
+namespace rflags = mem::x64::rflags;
 namespace replay = games::ac::rogue::replay;
 
 namespace {
@@ -19,14 +21,14 @@ namespace {
 
     // IF, DF and the reserved bit 1, which comiss keeps, plus OF, SF and AF, which it clears.
     constexpr std::uintptr_t k_kept    = 0x602;
-    constexpr std::uintptr_t k_cleared = replay::k_of | replay::k_sf | replay::k_af;
+    constexpr std::uintptr_t k_cleared = rflags::k_of | rflags::k_sf | rflags::k_af;
 
     constexpr std::uint64_t k_rsi = 0xAAAABBBBCCCCDDDDULL;
     constexpr std::uint64_t k_rdx = 0x1111222233334444ULL;
 
     auto display_flag(float xmm1, float xmm0) -> mem::Registers {
         mem::Registers regs {};
-        regs.rflags      = k_kept | k_cleared | replay::k_cf | replay::k_zf | replay::k_pf;
+        regs.rflags      = k_kept | k_cleared | rflags::k_cf | rflags::k_zf | rflags::k_pf;
         regs.rsi         = k_rsi;
         regs.rdx         = k_rdx;
         regs.xmm1.f32[0] = xmm1;
@@ -50,27 +52,15 @@ namespace {
     }
 } // namespace
 
-TEST_CASE("comiss_flags sets ZF, PF and CF like comiss", "[rogue][replay]") {
-    const auto flags = [](float a, float b) -> std::uintptr_t {
-        return replay::comiss_flags(k_kept | k_cleared, a, b);
-    };
-    CHECK(flags(2.0F, 1.0F) == k_kept);
-    CHECK(flags(1.0F, 2.0F) == (k_kept | replay::k_cf));
-    CHECK(flags(1.0F, 1.0F) == (k_kept | replay::k_zf));
-    CHECK(flags(0.0F, -0.0F) == (k_kept | replay::k_zf));
-    CHECK(flags(k_nan, 1.0F) == (k_kept | replay::k_zf | replay::k_pf | replay::k_cf));
-    CHECK(flags(1.0F, k_nan) == (k_kept | replay::k_zf | replay::k_pf | replay::k_cf));
-}
-
 TEST_CASE("display_flag runs mov edx, esi unless xmm1 >= xmm0", "[rogue][replay]") {
     SECTION("below") {
         const auto regs = display_flag(1.0F, 4.0F);
-        CHECK(regs.rflags == (k_kept | replay::k_cf));
+        CHECK(regs.rflags == (k_kept | rflags::k_cf));
         CHECK(regs.rdx == 0xCCCCDDDDULL);
     }
     SECTION("equal") {
         const auto regs = display_flag(4.0F, 4.0F);
-        CHECK(regs.rflags == (k_kept | replay::k_zf));
+        CHECK(regs.rflags == (k_kept | rflags::k_zf));
         CHECK(regs.rdx == k_rdx);
     }
     SECTION("above") {
@@ -80,7 +70,7 @@ TEST_CASE("display_flag runs mov edx, esi unless xmm1 >= xmm0", "[rogue][replay]
     }
     SECTION("NaN") {
         const auto regs = display_flag(k_nan, 4.0F);
-        CHECK(regs.rflags == (k_kept | replay::k_zf | replay::k_pf | replay::k_cf));
+        CHECK(regs.rflags == (k_kept | rflags::k_zf | rflags::k_pf | rflags::k_cf));
         CHECK(regs.rdx == 0xCCCCDDDDULL);
     }
 }
@@ -125,7 +115,7 @@ TEST_CASE("coord_transform takes the ja path only when xmm1 > xmm0 * 9/16", "[ro
         replay::coord_transform(regs);
         CHECK(std::isnan(a5.x));
         CHECK(a5.y == 3.0F);
-        CHECK((regs.rflags & replay::k_pf) != 0);
+        CHECK((regs.rflags & rflags::k_pf) != 0);
     }
 }
 
