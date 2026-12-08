@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-#include <bit>
 #include <string_view>
 #include <utility>
 
@@ -10,6 +9,8 @@
 
 #include "core/mem/hook.hpp"
 #include "core/mem/write.hpp"
+
+#include "games/ac/syndicate/cmp_flags.hpp"
 
 namespace hooks {
     namespace {
@@ -31,31 +32,14 @@ namespace hooks {
 
             /// Replays the erased `mov ecx, 0x5C4; cmp ax, cx; jnz skip`.
             [[maybe_unused]] static void replay(mem::Registers &regs) {
-                constexpr std::uint32_t k_cf = 1U << 0;
-                constexpr std::uint32_t k_pf = 1U << 2;
-                constexpr std::uint32_t k_af = 1U << 4;
-                constexpr std::uint32_t k_zf = 1U << 6;
-                constexpr std::uint32_t k_sf = 1U << 7;
-                constexpr std::uint32_t k_of = 1U << 11;
-
                 regs.rcx = k_ds4_v1_pid;
 
-                const auto          lhs = static_cast<std::uint32_t>(regs.rax & 0xFFFFU);
-                const std::uint32_t rhs = k_ds4_v1_pid;
-                const std::uint32_t res = (lhs - rhs) & 0xFFFFU;
-
-                std::uint32_t flags = 0;
-                flags |= lhs < rhs ? k_cf : 0;
-                flags |= std::popcount(res & 0xFFU) % 2 == 0 ? k_pf : 0;
-                flags |= ((lhs ^ rhs ^ res) & 0x10U) != 0 ? k_af : 0;
-                flags |= res == 0 ? k_zf : 0;
-                flags |= (res & 0x8000U) != 0 ? k_sf : 0;
-                flags |= ((lhs ^ rhs) & (lhs ^ res) & 0x8000U) != 0 ? k_of : 0;
+                const auto lhs = static_cast<std::uint16_t>(regs.rax & 0xFFFFU);
                 regs.rflags =
-                    (regs.rflags & ~std::uintptr_t {k_cf | k_pf | k_af | k_zf | k_sf | k_of}) |
-                    flags;
+                    (regs.rflags & ~std::uintptr_t {games::ac::syndicate::k_cmp_flags_mask}) |
+                    games::ac::syndicate::cmp16_flags(lhs, k_ds4_v1_pid);
 
-                if (res != 0) {
+                if (lhs != k_ds4_v1_pid) {
                     regs.rip = g_skip_target;
                 }
             }

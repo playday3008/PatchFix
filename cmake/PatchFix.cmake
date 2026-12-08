@@ -8,7 +8,7 @@ else()
     if(GIT_FOUND)
         execute_process(
             COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD
-            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
             OUTPUT_VARIABLE patchfix_commit
             OUTPUT_STRIP_TRAILING_WHITESPACE
             ERROR_QUIET
@@ -22,6 +22,8 @@ else()
         set(PATCHFIX_RESOLVED_VERSION_SUFFIX "-dev")
     endif()
 endif()
+# A release suffix applies to one configure, not to later ones in the same build directory.
+unset(PATCHFIX_VERSION_SUFFIX CACHE)
 
 # patchfix_add_game(ARCH <x64|x86> [LIBRARIES <target>...])
 #

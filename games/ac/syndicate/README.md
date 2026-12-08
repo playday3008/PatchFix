@@ -11,7 +11,7 @@ Assassin's Creed Syndicate plugin of [PatchFix](../../../README.md). See the mai
 - **Camera smoothing toggle** — disable the smoothing applied to look input so the camera tracks the mouse directly
 - **Platform specs fix** — stub DxDiag COM initialization to prevent a startup freeze/deadlock
 - **FPS unlock** — remove or adjust the built-in frame rate cap
-- **Resolution fix** — filter non-standard aspect ratio resolutions (e.g., 4096x2160 / 256:135) from the display mode list
+- **Resolution fix** — hide display modes with known-bad aspect ratios (4096x2160 / 256:135 by default) from the mode list
 - **Aspect ratio fix** — correct the stretched image at ultrawide resolutions in fullscreen and borderless
 - **Language unlock** — all languages available regardless of purchase region
 - **Hot-reload** — edit the INI file while the game is running, changes apply immediately
@@ -36,6 +36,7 @@ All settings are in `AC.Syndicate.PatchFix.ini`. Changes are picked up automatic
 
 | Key           | Default | Values | Description |
 |---------------|---------| ------ | ----------- |
+| `HiddenRatios` | `256:135` | Comma-separated `W:H` or `WxH` ratios, up to 8 | Ratios removed from the display mode list by `ResolutionFix`. Takes effect the next time the game builds the list. |
 | `AspectRatio` | `0`     | `0` = auto, a ratio like `21:9` or `32:9`, or a decimal like `2.389` | Aspect ratio used for rendering. Auto derives it from the resolution the game applies, which is correct on every setup tested; override only if the detected value is wrong. |
 
 ### \[FPS\]
@@ -61,7 +62,7 @@ Toggle individual hooks. Accepts `true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`
 | `DS4v2Fix`         | `true`  | DualShock 4 v2 controller recognition |
 | `PromptOverride`   | `false` | Force controller prompt type. Off by default because `DS4v2Fix` already handles DS4 detection; enable it when Steam Input remapping interferes. |
 | `CameraSmoothing`  | `true`  | Camera smoothing disable |
-| `ResolutionFix`    | `true`  | Filter non-standard aspect ratio resolutions |
+| `ResolutionFix`    | `true`  | Hide display modes with the ratios in `HiddenRatios` |
 | `AspectRatioFix`   | `true`  | Correct the render aspect ratio at ultrawide resolutions |
 | `FPSUnlock`        | `true`  | FPS cap removal / custom cap |
 | `LanguageUnlock`   | `true`  | Language unlock |
@@ -104,9 +105,9 @@ The branch was identified by [@lnx00](https://github.com/lnx00) in [game-patches
 
 ### Resolution Fix
 
-The game populates its display mode list by calling `ModeList_InsertSorted` for each resolution the display driver reports. Some monitors report non-standard aspect ratios (e.g., 4096x2160 which reduces to 256:135) that the engine doesn't handle correctly, causing rendering artifacts or broken UI.
+The game populates its display mode list by calling `ModeList_InsertSorted` for each resolution the display driver reports. 4K TVs report 4096x2160 (256:135), which the engine doesn't handle correctly.
 
-The patch hooks the insert function and checks each mode's reduced aspect ratio against a whitelist of standard ratios: 16:9, 16:10, 8:5, 21:9, 64:27, 43:18, 32:9, 5:4, 4:3, and 3:2. Non-matching entries are silently dropped.
+The patch hooks the insert function and drops modes whose reduced aspect ratio is listed in `HiddenRatios`; every other mode is kept.
 
 ### Aspect Ratio Fix
 

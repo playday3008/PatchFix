@@ -6,10 +6,7 @@ FetchContent_Declare(mINI
     GIT_TAG        0.9.20
     GIT_SHALLOW    TRUE
     GIT_PROGRESS   TRUE
+    SYSTEM
     EXCLUDE_FROM_ALL
 )
 FetchContent_MakeAvailable(mINI)
-
-# Promote mINI includes to SYSTEM to suppress warnings from its headers.
-get_target_property(_mini_inc mINI INTERFACE_INCLUDE_DIRECTORIES)
-set_target_properties(mINI PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_mini_inc}")

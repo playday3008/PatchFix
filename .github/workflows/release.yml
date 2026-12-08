@@ -59,18 +59,12 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           CMAKE_FILE="games/$GAME/CMakeLists.txt"
-          BASE=$(sed -n '/^project(/,/)/p' "$CMAKE_FILE" \
-                 | grep -m1 -oP '^\s*VERSION \K[0-9]+\.[0-9]+\.[0-9]+' || true)
-          if [ -z "$BASE" ]; then
-            echo "::error::No project() VERSION found in $CMAKE_FILE. Expected: X.Y.Z"
+          if ! INFO=$(cmake -DGAME_DIR="games/$GAME" -P cmake/game_info.cmake 2>&1); then
+            echo "::error::$(tr -s '[:space:]' ' ' <<< "$INFO")"
             exit 1
           fi
-
-          ARCH=$(grep -m1 -oP 'patchfix_add_game\(ARCH \K(x64|x86)' "$CMAKE_FILE" || true)
-          if [ -z "$ARCH" ]; then
-            echo "::error::No patchfix_add_game(ARCH x64|x86) found in $CMAKE_FILE"
-            exit 1
-          fi
+          BASE=$(sed -n 's/^version=//p' <<< "$INFO")
+          ARCH=$(sed -n 's/^arch=//p' <<< "$INFO")
           BUILD_DIR="build/$ARCH"
 
           TARGET=${GAME//\//-}

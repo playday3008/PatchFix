@@ -1,8 +1,8 @@
 diff --git a/src/os.windows.cpp b/src/os.windows.cpp
-index 82f6080..bb72eb4 100644
+index 64eb0bb..cd65d2b 100644
 --- a/src/os.windows.cpp
 +++ b/src/os.windows.cpp
-@@ -18,6 +18,43 @@
+@@ -21,6 +21,47 @@
  
  #include "safetyhook/os.hpp"
  
@@ -13,27 +13,31 @@ index 82f6080..bb72eb4 100644
 +                                                ULONG   NewProtection,
 +                                                PULONG  OldProtection);
 +
-+NtProtectVirtualMemory_t *pNtProtectVirtualMemory = nullptr;
-+HANDLE                    g_self_process           = nullptr;
++struct NtProtect {
++    NtProtectVirtualMemory_t *fn;
++    HANDLE                    process;
++};
 +
-+void ensure_nt_protect() {
-+    if (pNtProtectVirtualMemory != nullptr) {
-+        return;
-+    }
-+    pNtProtectVirtualMemory = reinterpret_cast<NtProtectVirtualMemory_t *>(
-+        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtProtectVirtualMemory"));
-+    if (pNtProtectVirtualMemory != nullptr) {
-+        g_self_process = OpenProcess(PROCESS_VM_OPERATION, FALSE, GetCurrentProcessId());
-+    }
++// A real handle, not the GetCurrentProcess() pseudo-handle: VMProtect's NtProtectVirtualMemory
++// hook only inspects calls whose handle compares equal to the pseudo-handle, and denies those
++// that overlap its CRC table. A real handle is forwarded. Opened once and kept.
++const NtProtect &nt_protect() {
++    static const NtProtect state = [] {
++        auto *const fn = reinterpret_cast<NtProtectVirtualMemory_t *>(
++            GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtProtectVirtualMemory"));
++        const HANDLE process =
++            fn != nullptr ? OpenProcess(PROCESS_VM_OPERATION, FALSE, GetCurrentProcessId()) : nullptr;
++        return NtProtect{fn, process};
++    }();
++    return state;
 +}
 +
 +BOOL nt_virtual_protect(LPVOID addr, SIZE_T size, DWORD protect, PDWORD old_protect) {
-+    ensure_nt_protect();
-+    if (pNtProtectVirtualMemory != nullptr && g_self_process != nullptr) {
++    if (const auto &nt = nt_protect(); nt.fn != nullptr && nt.process != nullptr) {
 +        void  *base   = addr;
 +        SIZE_T region = size;
 +        ULONG  old    = 0;
-+        const LONG status = pNtProtectVirtualMemory(g_self_process, &base, &region, protect, &old);
++        const LONG status = nt.fn(nt.process, &base, &region, protect, &old);
 +        if (status >= 0) {
 +            *old_protect = old;
 +            return TRUE;
@@ -46,7 +50,7 @@ index 82f6080..bb72eb4 100644
  namespace safetyhook {
  std::expected<uint8_t*, OsError> vm_allocate(uint8_t* address, size_t size, VmAccess access) {
      DWORD protect = 0;
-@@ -68,7 +105,7 @@ std::expected<uint32_t, OsError> vm_protect(uint8_t* address, size_t size, VmAcc
+@@ -71,7 +112,7 @@ std::expected<uint32_t, OsError> vm_protect(uint8_t* address, size_t size, VmAcc
  std::expected<uint32_t, OsError> vm_protect(uint8_t* address, size_t size, uint32_t protect) {
      DWORD old_protect = 0;
  
@@ -55,7 +59,7 @@ index 82f6080..bb72eb4 100644
          return std::unexpected{OsError::FAILED_TO_PROTECT};
      }
  
-@@ -306,15 +343,15 @@ void trap_threads(uint8_t* from, uint8_t* to, size_t len, const std::function<vo
+@@ -313,15 +354,15 @@ void trap_threads(uint8_t* from, uint8_t* to, size_t len, const std::function<vo
      DWORD from_protect;
      DWORD to_protect;
  

@@ -6,11 +6,9 @@ FetchContent_Declare(Catch2
     GIT_TAG        v3.15.1
     GIT_SHALLOW    TRUE
     GIT_PROGRESS   TRUE
+    SYSTEM
     EXCLUDE_FROM_ALL
 )
 FetchContent_MakeAvailable(Catch2)
 
-# Promote Catch2 includes to SYSTEM to suppress warnings from its headers.
-get_target_property(_c2_inc Catch2 INTERFACE_INCLUDE_DIRECTORIES)
-set_target_properties(Catch2 PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "")
-target_include_directories(Catch2 SYSTEM INTERFACE ${_c2_inc})
+set_target_properties(Catch2 PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)

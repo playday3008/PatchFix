@@ -176,9 +176,8 @@ namespace hooks::detail {
 
             /// Loads the hook's `Config` fields from `ini` through `load_all`.
             void (*load_config)(Registry<HookList> &r, mINI::INIStructure &ini) {};
-            /// Sets the enabled flag from the hook's `[Hooks]` key, or to true when the key or
-            /// the section is absent.
-            void (*load_enabled)(Registry<HookList> &r, mINI::INIStructure &ini) {};
+            /// The hook's `[Hooks]` key, or true when the key or the section is absent.
+            bool (*read_enabled)(mINI::INIStructure &ini) {};
             /// True when every `required_patterns` entry in the `Data::ResolvedAddresses` that
             /// `addrs` points at resolved.
             bool (*check_required_fn)(const void *addrs) {};
@@ -229,14 +228,10 @@ namespace hooks::detail {
                 // Hooks default to enabled, so an absent [Hooks] section or a
                 // deleted key restores that rather than freezing the value the
                 // key had before it was removed.
-                .load_enabled = [](Registry<HookList> &r, mINI::INIStructure &ini) -> void {
+                .read_enabled = [](mINI::INIStructure &ini) -> bool {
                     const std::string key(HookTraits<Tag>::name);
                     const auto        hooks = ini.get("Hooks");
-                    if (hooks.has(key)) {
-                        r.template set_enabled<Tag>(default_parser<bool> {}(hooks.get(key)));
-                        return;
-                    }
-                    r.template set_enabled<Tag>(true);
+                    return hooks.has(key) ? default_parser<bool> {}(hooks.get(key)) : true;
                 },
 
                 .check_required_fn = []() -> bool (*)(const void *) {
@@ -321,20 +316,22 @@ namespace hooks::detail {
         }
 
         /// Reads each hook's enabled flag from the `[Hooks]` section of `ini` (an absent key means
-        /// enabled), then disables every hook with a disabled hard dependency, transitively.
+        /// enabled), then disables every hook with a disabled hard dependency, transitively. Each
+        /// flag is stored once, so a hook callback never sees an intermediate value. With
+        /// `installed_only`, a hook that is not installed is stored disabled.
         static void apply_enabled_flags(Registry<HookList>           &reg,
                                         const std::array<HookOps, N> &ops,
-                                        mINI::INIStructure           &ini) {
-            for (const auto &op : ops) {
-                op.load_enabled(reg, ini);
-            }
+                                        mINI::INIStructure           &ini,
+                                        bool                          installed_only = false) {
             std::array<bool, N> enabled_flags {};
             for (std::size_t i = 0; i < N; ++i) {
-                enabled_flags.at(i) = ops.at(i).is_enabled(reg);
+                enabled_flags.at(i) = ops.at(i).read_enabled(ini);
             }
             cascade_disable(ops, enabled_flags);
             for (std::size_t i = 0; i < N; ++i) {
-                ops.at(i).set_enabled(reg, enabled_flags.at(i));
+                ops.at(i).set_enabled(reg,
+                                      enabled_flags.at(i) &&
+                                          (!installed_only || ops.at(i).is_installed(reg)));
             }
         }
 
@@ -465,7 +462,7 @@ namespace hooks {
             was_enabled.at(i) = ops.at(i).is_enabled(*this);
         }
 
-        Ops::apply_enabled_flags(*this, ops, ini);
+        Ops::apply_enabled_flags(*this, ops, ini, true);
 
         // The callbacks run on the watcher thread, where the hook-name context
         // is unset, so any byte they patch would go unrecorded in the patch
