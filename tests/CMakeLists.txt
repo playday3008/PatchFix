@@ -30,22 +30,7 @@ add_executable(PatchFix.Tests
 
 target_sources(PatchFix.Tests PRIVATE ${PATCHFIX_CORE_SOURCES})
 
-target_link_libraries(PatchFix.Tests PRIVATE
-    Catch2::Catch2WithMain
-    mINI
-    safetyhook
-    spdlog::spdlog_header_only
-    version
-    HookingPatterns
-    winmm
-)
-
-target_include_directories(PatchFix.Tests PRIVATE
-    "${PATCHFIX_CORE_DIR}/include"
-)
-
-target_compile_definitions(PatchFix.Tests PRIVATE ${SHARED_COMPILE_DEFINITIONS})
-target_compile_options(PatchFix.Tests PRIVATE ${SHARED_COMPILE_OPTIONS})
+target_link_libraries(PatchFix.Tests PRIVATE Catch2::Catch2WithMain PatchFix.Core.Interface)
 
 # UB checks, so undefined behaviour such as a misaligned load fails a test
 # instead of passing silently. Trap mode needs no sanitizer runtime and works
@@ -91,12 +76,8 @@ foreach(source IN LISTS compile_fail_sources)
 
     set(target PatchFix.Tests.CompileFail.${name})
     add_library(${target} OBJECT EXCLUDE_FROM_ALL "${source}")
-    target_link_libraries(${target} PRIVATE mINI safetyhook spdlog::spdlog_header_only)
-    target_include_directories(${target} PRIVATE
-        "${PATCHFIX_CORE_DIR}/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}"
-    )
-    target_compile_definitions(${target} PRIVATE ${SHARED_COMPILE_DEFINITIONS})
+    target_link_libraries(${target} PRIVATE PatchFix.Core.Interface)
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     set_target_properties(${target} PROPERTIES
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED ON

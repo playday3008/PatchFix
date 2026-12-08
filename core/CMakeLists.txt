@@ -28,13 +28,11 @@ list(TRANSFORM PATCHFIX_CORE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 # Tests compile these themselves so they carry the test sanitizer flags.
 set(PATCHFIX_CORE_SOURCES ${PATCHFIX_CORE_SOURCES} PARENT_SCOPE)
 
-add_library(PatchFix.Core OBJECT
-    ${PATCHFIX_CORE_SOURCES}
-    src/dllmain.cpp
-)
-
-target_include_directories(PatchFix.Core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(PatchFix.Core PUBLIC
+# Everything compiling against core needs, for PatchFix.Core and for the tests that compile
+# PATCHFIX_CORE_SOURCES again.
+add_library(PatchFix.Core.Interface INTERFACE)
+target_include_directories(PatchFix.Core.Interface INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(PatchFix.Core.Interface INTERFACE
     safetyhook
     HookingPatterns
     mINI
@@ -42,8 +40,14 @@ target_link_libraries(PatchFix.Core PUBLIC
     version
     winmm
 )
-target_compile_definitions(PatchFix.Core PUBLIC ${SHARED_COMPILE_DEFINITIONS})
-target_compile_options(PatchFix.Core PUBLIC ${SHARED_COMPILE_OPTIONS})
+target_compile_definitions(PatchFix.Core.Interface INTERFACE ${SHARED_COMPILE_DEFINITIONS})
+target_compile_options(PatchFix.Core.Interface INTERFACE ${SHARED_COMPILE_OPTIONS})
+
+add_library(PatchFix.Core OBJECT
+    ${PATCHFIX_CORE_SOURCES}
+    src/dllmain.cpp
+)
+target_link_libraries(PatchFix.Core PUBLIC PatchFix.Core.Interface)
 set_target_properties(PatchFix.Core PROPERTIES
     CXX_STANDARD 23
     CXX_STANDARD_REQUIRED ON
