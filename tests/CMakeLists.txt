@@ -75,28 +75,36 @@ list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 include(Catch)
 catch_discover_tests(PatchFix.Tests DISCOVERY_MODE PRE_TEST)
 
-# A dependency cycle is rejected by a static_assert, so the test is a build that must fail with
-# that message. Kept out of the compile database, where clang-tidy would report the error.
-add_library(PatchFix.Tests.RegistryCycle OBJECT EXCLUDE_FROM_ALL compile_fail/registry_cycle.cpp)
-target_link_libraries(PatchFix.Tests.RegistryCycle PRIVATE mINI safetyhook spdlog::spdlog_header_only)
-target_include_directories(PatchFix.Tests.RegistryCycle PRIVATE
-    "${PATCHFIX_CORE_DIR}/include"
-    "${CMAKE_CURRENT_SOURCE_DIR}"
-)
-target_compile_definitions(PatchFix.Tests.RegistryCycle PRIVATE ${SHARED_COMPILE_DEFINITIONS})
-set_target_properties(PatchFix.Tests.RegistryCycle PROPERTIES
-    CXX_STANDARD 23
-    CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF
-    EXPORT_COMPILE_COMMANDS OFF
-)
-add_test(NAME "A hook dependency cycle fails to compile"
-    COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --config $<CONFIG>
-            --target PatchFix.Tests.RegistryCycle
-)
-set_tests_properties("A hook dependency cycle fails to compile" PROPERTIES
-    PASS_REGULAR_EXPRESSION "static assertion failed.*Dependency cycle detected"
-)
+# Each compile_fail/*.cpp must fail to build with the error its `// expect: <regex>` line names.
+# Kept out of the compile database, where clang-tidy would report the error.
+file(GLOB compile_fail_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/*.cpp")
+foreach(source IN LISTS compile_fail_sources)
+    cmake_path(GET source STEM name)
+    file(STRINGS "${source}" expect REGEX "^// expect: " LIMIT_COUNT 1)
+    if(NOT expect)
+        message(FATAL_ERROR "${source}: needs a `// expect: <regex>` line")
+    endif()
+    string(REGEX REPLACE "^// expect: " "" expect "${expect}")
+
+    set(target PatchFix.Tests.CompileFail.${name})
+    add_library(${target} OBJECT EXCLUDE_FROM_ALL "${source}")
+    target_link_libraries(${target} PRIVATE mINI safetyhook spdlog::spdlog_header_only)
+    target_include_directories(${target} PRIVATE
+        "${PATCHFIX_CORE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    target_compile_definitions(${target} PRIVATE ${SHARED_COMPILE_DEFINITIONS})
+    set_target_properties(${target} PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF
+        EXPORT_COMPILE_COMMANDS OFF
+    )
+    add_test(NAME "compile_fail/${name}"
+        COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --config $<CONFIG> --target ${target}
+    )
+    set_tests_properties("compile_fail/${name}" PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+endforeach()
 
 # Hidden from the default run: it leaves the report gate held.
 add_test(NAME "A report gate destroyed without end() stays held"
