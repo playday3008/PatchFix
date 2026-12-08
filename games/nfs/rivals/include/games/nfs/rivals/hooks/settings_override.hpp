@@ -37,7 +37,8 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_gametime_force_sim_rate = 0x30;
     /// `GameTimeSettings.MaxVariableFps` (float): frame cap in that mode; below 1 is uncapped.
     inline constexpr std::size_t k_gametime_max_variable_fps = 0x34;
-    /// `GameTimeSettings.MaxInactiveVariableFps` (float): frame cap while the window is unfocused.
+    /// `GameTimeSettings.MaxInactiveVariableFps` (float): frame cap in that mode while the window
+    /// is minimized or hidden, when above 0; the plugin extends this to an unfocused window.
     inline constexpr std::size_t k_gametime_max_inactive_variable_fps = 0x38;
     /// `DxDisplaySettings.VSyncEnable` (bool), registered as `RenderDevice`; read on every Present.
     inline constexpr std::size_t k_renderdevice_vsync_enable = 0x72;
@@ -176,6 +177,8 @@ namespace hooks {
         });
         static constexpr auto optional_patterns = std::to_array<PatternField>({
             &Addrs::ant_settings_ref,
+            &Addrs::frame_limit_active,
+            &Addrs::window_focused,
         });
 
         struct Config : config_base<Config> {

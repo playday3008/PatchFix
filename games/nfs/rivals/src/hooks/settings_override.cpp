@@ -60,6 +60,7 @@ namespace hooks {
         std::mutex   g_mutex;
         mem::MidHook g_capture_hook;
         mem::MidHook g_apply_hook;
+        mem::MidHook g_frame_limit_hook;
 #pragma clang diagnostic pop
 
         // The settings object being applied on this thread, set before the reflection applier
@@ -74,7 +75,7 @@ namespace hooks {
 
         template<typename T>
         auto field(std::uintptr_t object, std::size_t offset) -> T & {
-            return *reinterpret_cast<T *>(object + offset);
+            return mem::span_at<T>(object + offset, 1).front();
         }
 
         // Writes the overrides `cfg` asks for into a settings object of type `type_info`, or puts
@@ -124,6 +125,26 @@ namespace hooks {
                 }
             }
         }
+
+        /// The engine's window focus test.
+        using WindowFocused = bool (*)();
+
+        WindowFocused g_window_focused = nullptr; ///< Set once by install(), before its hook.
+
+        // Frame timer, right after its check that the window is neither minimized nor hidden,
+        // result in al. The engine only applies its inactive cap then; while unlocked, an
+        // unfocused window counts as inactive too, the same focus the audio mute goes by.
+        struct FrameLimitActive {
+            [[maybe_unused]] static constexpr std::string_view name = "SettingsOverride";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                auto &registry = games::nfs::rivals::registry();
+                if ((regs.rax & 0xFFU) != 0 && registry.enabled<Tag>() &&
+                    registry.config<Tag>().unlock.get() && !g_window_focused()) {
+                    regs.rax &= ~std::uintptr_t {0xFF};
+                }
+            }
+        };
 
         struct CaptureApply {
             [[maybe_unused]] static constexpr std::string_view name = "SettingsOverride";
@@ -214,6 +235,18 @@ namespace hooks {
         }
         g_apply_hook   = std::move(*apply_hook);
         g_capture_hook = std::move(*capture_hook);
+
+        if (addrs.frame_limit_active && addrs.window_focused) {
+            g_window_focused = reinterpret_cast<WindowFocused>(*addrs.window_focused);
+            if (auto limit = mem::hook::make<FrameLimitActive>(*addrs.frame_limit_active)) {
+                g_frame_limit_hook = std::move(*limit);
+            } else {
+                logger::get()->warn("NFSRivals SettingsOverrideHook: {}", limit.error());
+            }
+        } else {
+            logger::get()->warn("NFSRivals SettingsOverrideHook: frame limiter not found, "
+                                "BackgroundFrameCap only applies while minimized");
+        }
 
         apply_registered(&games::nfs::rivals::registry().config<Tag>());
 

@@ -50,6 +50,13 @@ namespace games {
             /// `lea rdx, AntSettings TypeInfo`; `mov rcx, [SettingsManager]`; `call getByType`,
             /// followed by a read of `InterpolatePoses`.
             std::optional<std::uintptr_t> ant_settings_ref;
+            /// In the frame timer's variable frame rate cap, `test al, al` on the result of the
+            /// check that the window is neither minimized nor hidden; zero makes the timer cap at
+            /// `GameTimeSettings.MaxInactiveVariableFps`.
+            std::optional<std::uintptr_t> frame_limit_active;
+            /// Entry of the engine's window focus test: its activation flag is set and the game
+            /// window is the foreground window. The audio mute on focus loss uses it.
+            std::optional<std::uintptr_t> window_focused;
             /// In the main update, the `movsd xmm8, 1.0` just before `cmp [rsi+22h], r14b` picks
             /// the simulation timer's scale from the paused flag, with the main object in `rsi`.
             std::optional<std::uintptr_t> main_pause_scale;
@@ -229,6 +236,8 @@ namespace games {
             {.name="STOPWATCH_UPDATE",          .field=&ResolvedAddresses::stopwatch_update,          .offset=0x00, .bytes="48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 81 EC 80 00 00 00 4C 8B F2 48 8B D9 E8 ? ? ? ? 48 8B 7B 18 48 8B 73 20 48 3B FE 0F 84 ? ? ? ? 48 89 AC 24 90 00 00 00 0F 29 74 24 70 0F 57 F6"},
             {.name="RVC_POST_PHYSICS_UPDATE",   .field=&ResolvedAddresses::rvc_post_physics_update,        .offset=0x00,  .bytes="40 55 53 41 54 48 8D 6C 24 B0 48 81 EC 50 01 00 00"},
             {.name="RVC_DESTRUCTOR",            .field=&ResolvedAddresses::rvc_destructor,                 .offset=-0x24, .bytes="48 8D 05 ? ? ? ? 48 89 01 48 8D 05 ? ? ? ? 48 89 41 70 48 8D 05 ? ? ? ? 48 89 81 10"},
+            {.name="FRAME_LIMIT_ACTIVE",        .field=&ResolvedAddresses::frame_limit_active,        .offset=0x20, .bytes="F3 0F 10 75 34 0F 28 C6 F3 41 0F 5C C6 41 0F 2F C1 73 08 F3 0F 10 35 ? ? ? ? E8 ? ? ? ? 84 C0 75 0E F3 0F 10 45 38"},
+            {.name="WINDOW_FOCUSED",            .field=&ResolvedAddresses::window_focused,            .offset=0x00, .bytes="48 83 EC 28 48 83 3D ? ? ? ? 00 0F B6 05 ? ? ? ? 74 13 84 C0 74 2C FF 15"},
             {.name="CLIENT_TICK",               .field=&ResolvedAddresses::client_tick,                    .offset=0x00,  .bytes="48 89 74 24 10 57 48 83 EC 30 F3 0F 10 0A 41 B0 01"},
             {.name="CAMERA_VIEWS_POST_FRAME",   .field=&ResolvedAddresses::camera_views_post_frame_update, .offset=0x00,  .bytes="48 89 5C 24 10 57 48 83 EC 60 0F 29 74 24 50 0F 29 7C 24 40 33 DB 48 8B F9"},
             {.name="ENTITY_SET_TRANSFORM",      .field=&ResolvedAddresses::entity_set_transform,           .offset=0x00,  .bytes="48 89 5C 24 08 57 48 83 EC 60 4C 8B 59 38 48 8B DA"},
