@@ -9,8 +9,7 @@
 
 #include "core/mem/hook.hpp"
 #include "core/mem/write.hpp"
-
-#include "games/ac/syndicate/cmp_flags.hpp"
+#include "core/mem/x64/rflags.hpp"
 
 namespace hooks {
     namespace {
@@ -35,9 +34,7 @@ namespace hooks {
                 regs.rcx = k_ds4_v1_pid;
 
                 const auto lhs = static_cast<std::uint16_t>(regs.rax & 0xFFFFU);
-                regs.rflags =
-                    (regs.rflags & ~std::uintptr_t {games::ac::syndicate::k_cmp_flags_mask}) |
-                    games::ac::syndicate::cmp16_flags(lhs, k_ds4_v1_pid);
+                regs.rflags    = mem::x64::rflags::cmp16(regs.rflags, lhs, k_ds4_v1_pid);
 
                 if (lhs != k_ds4_v1_pid) {
                     regs.rip = g_skip_target;

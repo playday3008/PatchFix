@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 #include <algorithm>
 #include <array>
@@ -27,6 +28,12 @@
 #include "core/hooks/registry/registry.hpp" // NOLINT(misc-header-include-cycle)
 
 namespace hooks::detail {
+    /// Which hooks `RegistryOps::apply_enabled_flags` may store enabled.
+    enum class EnableFilter : std::uint8_t {
+        Any,           ///< Every hook the INI enables.
+        InstalledOnly, ///< Only hooks that are also installed.
+    };
+
     /// Compile-time dependency graph and type-erased per-hook operations behind
     /// `Registry<HookList>`. Instantiating it fails to compile when any hook fails
     /// `validate_hook_deps` or the dependency graph has a cycle.
@@ -317,12 +324,11 @@ namespace hooks::detail {
 
         /// Reads each hook's enabled flag from the `[Hooks]` section of `ini` (an absent key means
         /// enabled), then disables every hook with a disabled hard dependency, transitively. Each
-        /// flag is stored once, so a hook callback never sees an intermediate value. With
-        /// `installed_only`, a hook that is not installed is stored disabled.
+        /// flag is stored once, so a hook callback never sees an intermediate value.
         static void apply_enabled_flags(Registry<HookList>           &reg,
                                         const std::array<HookOps, N> &ops,
                                         mINI::INIStructure           &ini,
-                                        bool                          installed_only = false) {
+                                        EnableFilter                  filter) {
             std::array<bool, N> enabled_flags {};
             for (std::size_t i = 0; i < N; ++i) {
                 enabled_flags.at(i) = ops.at(i).read_enabled(ini);
@@ -330,8 +336,8 @@ namespace hooks::detail {
             cascade_disable(ops, enabled_flags);
             for (std::size_t i = 0; i < N; ++i) {
                 ops.at(i).set_enabled(reg,
-                                      enabled_flags.at(i) &&
-                                          (!installed_only || ops.at(i).is_installed(reg)));
+                                      enabled_flags.at(i) && (filter == EnableFilter::Any ||
+                                                              ops.at(i).is_installed(reg)));
             }
         }
 
@@ -391,7 +397,7 @@ namespace hooks {
         }
 
         logger::get()->trace("install_all: loading enabled flags");
-        Ops::apply_enabled_flags(*this, ops, ini);
+        Ops::apply_enabled_flags(*this, ops, ini, detail::EnableFilter::Any);
 
         logger::get()->trace("install_all: installing in dependency order");
 
@@ -462,7 +468,7 @@ namespace hooks {
             was_enabled.at(i) = ops.at(i).is_enabled(*this);
         }
 
-        Ops::apply_enabled_flags(*this, ops, ini, true);
+        Ops::apply_enabled_flags(*this, ops, ini, detail::EnableFilter::InstalledOnly);
 
         // The callbacks run on the watcher thread, where the hook-name context
         // is unset, so any byte they patch would go unrecorded in the patch

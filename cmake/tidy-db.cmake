@@ -1,0 +1,26 @@
+# Usage: cmake -DINPUT=<compile_commands.json> -DOUTPUT=<file> -DCONFIG=<config> -P tidy-db.cmake
+# Writes the entries of INPUT compiled in CONFIG to OUTPUT. Their precompiled headers are
+# dropped for the textual header they were built from, so linting needs no build first.
+cmake_minimum_required(VERSION 3.29)
+
+file(READ "${INPUT}" input)
+string(JSON count LENGTH "${input}")
+set(entries)
+math(EXPR last "${count} - 1")
+foreach(i RANGE ${last})
+    string(JSON command GET "${input}" ${i} command)
+    if(NOT command MATCHES "/${CONFIG}/")
+        continue()
+    endif()
+    string(REGEX REPLACE " -Xclang -include-pch -Xclang [^ ]+" "" command "${command}")
+    string(REPLACE "\\" "\\\\" command "${command}")
+    string(REPLACE "\"" "\\\"" command "${command}")
+    string(JSON entry GET "${input}" ${i})
+    string(JSON entry SET "${entry}" command "\"${command}\"")
+    list(APPEND entries "${entry}")
+endforeach()
+if(NOT entries)
+    message(FATAL_ERROR "${INPUT} has no ${CONFIG} entries")
+endif()
+list(JOIN entries ",\n" entries)
+file(WRITE "${OUTPUT}" "[\n${entries}\n]\n")

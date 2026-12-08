@@ -95,25 +95,20 @@ Output: one `.asi` per game in `build/<arch>/bin/Release/` (`x64` or `x86`, per 
 The presets build the tests; run them per architecture:
 
 ```sh
-ctest --test-dir build/x64 -C Release --output-on-failure
+ctest --preset wine-x64-release
 ```
 
 On Linux the tests run under wine, which has to be installed before configuring (32-bit wine as well for `build/x86`); without it they build but cannot run.
 
 ### Lint
 
-The checks CI runs, after a Release build of both presets:
+The checks CI runs, once both presets are configured:
 
 ```sh
 find core games tests -type f \( -name '*.cpp' -o -name '*.hpp' \) -print0 | xargs -0 clang-format --dry-run --Werror
 
-for arch in x64 x86; do
-  mkdir -p build/$arch/tidy
-  python3 -c "import json,sys;json.dump([e for e in json.load(sys.stdin) if '/Release/' in e['command']],sys.stdout)" \
-    < build/$arch/compile_commands.json > build/$arch/tidy/compile_commands.json
-  jq -r '.[].file' build/$arch/tidy/compile_commands.json | grep -E "^$PWD/(core/src|games|tests)/.*\.cpp$" | sort -u \
-    | xargs -P "$(nproc)" -n 1 clang-tidy -p build/$arch/tidy --quiet --warnings-as-errors='*'
-done
+cmake --build --preset wine-x64-release --target tidy -- -k 0
+cmake --build --preset wine-x86-release --target tidy -- -k 0
 ```
 
 ### Adding a game

@@ -1,4 +1,5 @@
 // Must fail to compile: two hooks that depend on each other form a cycle.
+// expect: static assertion failed.*Dependency cycle detected
 
 #include "core/hooks/registry/dep_list.hpp"
 #include "core/hooks/registry/hook_traits.hpp"

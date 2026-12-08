@@ -54,6 +54,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GAME: ${{ inputs.game }}
           PRERELEASE: ${{ inputs.prerelease }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           CMAKE_FILE="games/$GAME/CMakeLists.txt"
           if ! INFO=$(cmake -DGAME_DIR="games/$GAME" -P cmake/game_info.cmake 2>&1); then
@@ -62,9 +63,9 @@ jobs:
           fi
           BASE=$(sed -n 's/^version=//p' <<< "$INFO")
           ARCH=$(sed -n 's/^arch=//p' <<< "$INFO")
+          TARGET=$(sed -n 's/^target=//p' <<< "$INFO")
           BUILD_DIR="build/$ARCH"
 
-          TARGET=${GAME//\//-}
           PREFIX="$TARGET/v"
 
           if git rev-parse -q --verify "refs/tags/$PREFIX$BASE" >/dev/null; then
@@ -87,8 +88,8 @@ jobs:
           RELEASES=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
 
           if [ "$PRERELEASE" != "true" ]; then
-            if [ "$GITHUB_REF" != refs/heads/master ]; then
-              echo "::error::Final releases are cut from master, not '$GITHUB_REF'. Tick prerelease for other refs."
+            if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+              echo "::error::Final releases are cut from $DEFAULT_BRANCH, not '$GITHUB_REF'. Tick prerelease for other refs."
               exit 1
             fi
             GREEN=$(gh run list --workflow build.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)

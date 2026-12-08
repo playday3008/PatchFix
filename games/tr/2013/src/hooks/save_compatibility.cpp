@@ -80,7 +80,6 @@ namespace hooks {
         // skipping that check, it is inflated again into a buffer with room for
         // the slot info, and taken only if that succeeds, checksum included, at
         // exactly the Steam size. The trailing slot info is dropped.
-        constexpr auto k_z_buf_error = static_cast<std::uintptr_t>(-5);
 
         // The hook sits right after a 5-byte call to the game's zlib uncompress.
         constexpr std::uintptr_t k_call_size = 5;
@@ -103,7 +102,9 @@ namespace hooks {
             [[maybe_unused]] static constexpr std::string_view name = "SaveCompatibility/Local";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                if (regs.eax != k_z_buf_error || !games::tr::tr2013::registry().enabled<Tag>()) {
+                const auto z_result = static_cast<int>(regs.eax);
+                if (z_result != games::tr::tr2013::k_z_buf_error ||
+                    !games::tr::tr2013::registry().enabled<Tag>()) {
                     return;
                 }
                 const auto  dest      = stack_arg(regs.esp, 0);

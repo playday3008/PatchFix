@@ -22,6 +22,8 @@ else()
         set(PATCHFIX_RESOLVED_VERSION_SUFFIX "-dev")
     endif()
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/game_args.cmake")
+
 # This build's architecture as `ARCH` spells it: x64, x86 or arm64. Pointer size alone
 # cannot tell x64 from ARM64 or ARM64EC.
 string(TOLOWER "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}" PATCHFIX_ARCH)
@@ -37,16 +39,12 @@ unset(PATCHFIX_VERSION_SUFFIX CACHE)
 # LIBRARIES are linked privately, to the game and to its tests.
 # tests/*.cpp, if present, are added to PatchFix.Tests.
 function(patchfix_add_game)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "ARCH" "LIBRARIES")
-    if(NOT ARG_ARCH MATCHES "^(x64|x86)$")
-        message(FATAL_ERROR "patchfix_add_game: ARCH must be x64 or x86, got '${ARG_ARCH}'")
-    endif()
+    patchfix_parse_game_args(${ARGV})
     if(NOT PROJECT_VERSION)
         message(FATAL_ERROR "patchfix_add_game: ${CMAKE_CURRENT_SOURCE_DIR} needs project(... VERSION X.Y.Z)")
     endif()
 
-    file(RELATIVE_PATH game_path "${PATCHFIX_GAMES_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
-    string(REPLACE "/" "-" target "${game_path}")
+    patchfix_game_target(target "${CMAKE_CURRENT_SOURCE_DIR}")
 
     if(NOT PATCHFIX_ARCH STREQUAL ARG_ARCH)
         message(STATUS "Skipping ${target}: ${ARG_ARCH} plugin, this build is ${PATCHFIX_ARCH}")

@@ -51,8 +51,9 @@ jobs:
             for cmake_file in games/*/*/CMakeLists.txt; do
               GAME=${cmake_file#games/}
               GAME=${GAME%/CMakeLists.txt}
-              PREFIX="${GAME//\//-}/v"
-              NAME=$(grep -m1 -oP '^project\(\K[^\s)]+' "$cmake_file")
+              INFO=$(cmake -DGAME_DIR="games/$GAME" -P cmake/game_info.cmake 2>&1)
+              PREFIX="$(sed -n 's/^target=//p' <<< "$INFO")/v"
+              NAME=$(sed -n 's/^name=//p' <<< "$INFO")
               TAG=$(echo "$RELEASES" | grep -P "^\Q$PREFIX\E[0-9]+\.[0-9]+\.[0-9]+$" | sort -V | tail -1 || true)
               if [ -n "$TAG" ]; then
                 LINK="[$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)"

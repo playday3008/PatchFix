@@ -81,3 +81,4 @@ endif()
 add_subdirectory(games)
 
 include(cmake/docs.cmake)
+include(cmake/tidy.cmake)

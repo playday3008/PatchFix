@@ -23,7 +23,8 @@ runs:
           default { throw "Unsupported host architecture '$hostArch'" }
         }
         $target = '${{ inputs.arch }}'
-        if ($target -notin 'x64', 'x86') { throw "Unsupported arch '$target', expected x64 or x86" }
+        $targets = 'x64', 'x86'
+        if ($target -notin $targets) { throw "Unsupported arch '$target', expected one of: $($targets -join ', ')" }
         $arch = if ($target -eq $hostVc) { $target } else { "${hostVc}_$target" }
         $before = @{}
         Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }

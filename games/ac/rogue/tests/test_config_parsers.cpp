@@ -1,4 +1,5 @@
 #include <string>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -26,11 +27,12 @@ TEST_CASE("Language parser accepts every name in any case", "[rogue][parsers]") 
     CHECK(parse<Language>("loctest") == Language::LocTest);
 }
 
-TEST_CASE("Language parser takes indices 0 to 22", "[rogue][parsers]") {
+TEST_CASE("Language parser takes every index below Language::_count", "[rogue][parsers]") {
+    constexpr auto count = std::to_underlying(Language::_count);
     CHECK(parse<Language>("0") == Language::None);
     CHECK(parse<Language>("12") == Language::Russian);
-    CHECK(parse<Language>("22") == Language::LocTest);
-    CHECK(parse<Language>("23") == Language::None);
+    CHECK(parse<Language>(std::to_string(count - 1)) == static_cast<Language>(count - 1));
+    CHECK(parse<Language>(std::to_string(count)) == Language::None);
 }
 
 TEST_CASE("MultiMonitor parser takes names, the Triple alias and indices", "[rogue][parsers]") {

@@ -93,11 +93,16 @@ namespace {
         log_report(ctx, rec);
     }
 
-    // Reports from this function's own context, so frame 0 lies in the test executable.
-    [[gnu::noinline]] void log_report_here() {
+    [[gnu::noinline]] void capture_and_log_report() {
         CONTEXT ctx {};
         RtlCaptureContext(&ctx);
         log_report(ctx);
+    }
+
+    // Reports from a context captured one call down. x64's RtlCaptureContext gives its caller's
+    // context and x86's the one its caller returns to, so this is frame 1 or frame 0.
+    [[gnu::noinline]] void log_report_here() {
+        capture_and_log_report();
     }
 
     [[gnu::noinline]] void read(std::uintptr_t addr) {
@@ -221,13 +226,24 @@ TEST_CASE("Full report names a frame's module and offset, and its symbol when th
 
     const auto text = logged([] -> void { log_report_here(); });
 
-    const std::regex frame0(
-        R"(\] \[crash\] \[critical\]     #00  PatchFix\.Tests\.exe\+0x[0-9A-F]+)"
+    const std::regex frame(
+        R"(\] \[crash\] \[critical\]     #0[01]  PatchFix\.Tests\.exe\+0x[0-9A-F]+)"
         R"(( \((.+) \+0x[0-9A-F]+\))?\r\n)");
-    std::smatch match;
-    REQUIRE(std::regex_search(text, match, frame0));
-    if (match[1].matched) {
-        CHECK(match[2].str().contains("log_report_here"));
+    bool found      = false;
+    bool symbolized = false;
+    bool named      = false;
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), frame);
+         it != std::sregex_iterator();
+         ++it) {
+        found = true;
+        if ((*it)[1].matched) {
+            symbolized = true;
+            named      = named || (*it)[2].str().contains("log_report_here");
+        }
+    }
+    REQUIRE(found);
+    if (symbolized) {
+        CHECK(named);
     }
     CHECK(text.find(crash_line("=== END CRASH REPORT ===")) > text.find("#00"));
 }
@@ -404,8 +420,8 @@ TEST_CASE("A hardware fault the filter handled leaves the report gate free", "[c
     CHECK(gate_free_on_new_thread());
 }
 
-// Hidden: the gate it leaves held cannot be released, so it runs alone, by name.
-TEST_CASE("A report gate destroyed without end() stays held", "[crash_report][.]") {
+// The gate it leaves held cannot be released.
+TEST_CASE("A report gate destroyed without end() stays held", "[crash_report][.isolated]") {
     REQUIRE(gate_free_on_new_thread());
 
     bool took = false;
