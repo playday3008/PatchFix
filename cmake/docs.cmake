@@ -57,9 +57,12 @@ set(DOXYGEN_PREDEFINED ${docs_arch_macro})
 set(DOXYGEN_INCLUDE_PATH ${include_dirs})
 set(DOXYGEN_QUIET YES)
 set(DOXYGEN_WARN_IF_UNDOCUMENTED NO)
-if(NOT CMAKE_HOST_WIN32)
-    set(DOXYGEN_INPUT_FILTER "sed -E 's/^#elifdef ([A-Za-z0-9_]+)/#elif defined(\\1)/'")
-endif()
+# Quoted here, inner quotes escaped, for paths with spaces: doxygen_add_docs would wrap the
+# value in quotes but leave the inner ones bare.
+set(DOXYGEN_INPUT_FILTER
+    "\"\\\"${CMAKE_COMMAND}\\\" \\\"-DOUT=${CMAKE_BINARY_DIR}/docs/filtered\\\" -P \\\"${CMAKE_CURRENT_LIST_DIR}/doxygen-filter.cmake\\\"\""
+)
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/docs/filtered")
 if(PATCHFIX_DOCS_WERROR)
     set(DOXYGEN_WARN_AS_ERROR YES)
 endif()
