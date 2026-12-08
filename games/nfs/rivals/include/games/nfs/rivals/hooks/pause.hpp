@@ -41,11 +41,6 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_update_info_pass = 0x14;
     /// Entity updater: its class name, or its type info whose first field is the name.
     inline constexpr std::size_t k_updater_name = 0x08;
-    /// `StopWatchEntity` updater: its running instances (pointers, `+0x18` to `+0x20`); an
-    /// instance's elapsed time is at `+0x30`.
-    inline constexpr std::size_t k_stopwatch_instances_begin = 0x18;
-    inline constexpr std::size_t k_stopwatch_instances_end   = 0x20;
-    inline constexpr std::size_t k_stopwatch_elapsed         = 0x30;
     /// Entity update dispatcher: how far past the hooked instructions the prepare and update
     /// calls return.
     inline constexpr std::size_t k_prepare_call_return = 0x0D;
@@ -94,11 +89,13 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_audio_buffer_stride = 0x12;
     inline constexpr std::size_t k_ginsu_early_return  = 0x0B;
 
-    /// Client entity updaters skipped while the world is frozen: countdown timers, distant cars'
-    /// simplified movement, AI driving and map markers, tire sounds and marks, and the time of
-    /// day. Everything else, the menu's updaters and generic logic among them, keeps running.
+    /// Update info: the frame time (float).
+    inline constexpr std::size_t k_update_info_dt = 0x08;
+
+    /// Client entity updaters skipped while the world is frozen: distant cars' simplified
+    /// movement, AI driving and map markers, tire sounds and marks, effect timelines and the time
+    /// of day. Everything else, the menu's updaters and generic logic among them, keeps running.
     inline constexpr auto k_frozen_updaters = std::to_array<std::string_view>({
-        "StopWatchEntity",
         "ClientGameModeDnfHandlerBaseEntity",
         "ClientVehicleLodSystemEntity",
         "PhysicsTimeslicedUpdater",
@@ -109,6 +106,7 @@ namespace games::nfs::rivals {
         "ClientTimeOfDayGlobalTimeEntity",
         "ClientTimeOfDayManagerEntity",
         "ClientParticipantMap",
+        "Effect",
     });
 
     /// Whether the updater of class `name` is skipped while the world is frozen.
@@ -228,12 +226,12 @@ namespace hooks {
             &Addrs::entity_prepare_call,
             &Addrs::audio_mixer_ref,
             &Addrs::mix_group_pause,
-            &Addrs::stopwatch_update,
             &Addrs::stopwatch_advance,
             &Addrs::client_clock_ref,
             &Addrs::server_clock_ref,
             &Addrs::emitter_manager_ref,
             &Addrs::ginsu_render_active,
+            &Addrs::ai_director_update,
         });
 
         struct Config : config_base<Config> {

@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -80,36 +81,44 @@ namespace games::nfs::rivals {
         mem::MidHook g_rumble_hook;
         mem::MidHook g_prepare_hook;
         mem::MidHook g_update_hook;
-        mem::MidHook g_stopwatch_trace_hook;
         mem::MidHook g_clock_hook;
         mem::MidHook g_ginsu_hook;
-        std::mutex   g_trace_mutex;
+        mem::MidHook g_ai_director_hook;
         std::mutex   g_updater_mutex;
         // The mixer the audio pause was applied to, and the groups it left playing; main thread.
         std::uintptr_t              g_paused_mixer = 0;
         std::vector<std::uintptr_t> g_playing_groups;
 #pragma clang diagnostic pop
 
-        // Whether `size` bytes at `addr` are committed, readable memory.
-        auto readable(std::uintptr_t addr, std::size_t size) -> bool {
+        // How many bytes from `addr` on are committed, readable memory, up to the end of its
+        // region; 0 when `addr` itself is not.
+        auto readable_bytes(std::uintptr_t addr) -> std::size_t {
             MEMORY_BASIC_INFORMATION info {};
             if (addr == 0 ||
                 VirtualQuery(reinterpret_cast<const void *>(addr), &info, sizeof(info)) == 0) {
-                return false;
+                return 0;
             }
             constexpr DWORD k_readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
                                          PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
                                          PAGE_EXECUTE_WRITECOPY;
-            const auto end = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
-            return info.State == MEM_COMMIT && (info.Protect & k_readable) != 0 &&
-                   (info.Protect & PAGE_GUARD) == 0 && addr + size <= end;
+            if (info.State != MEM_COMMIT || (info.Protect & k_readable) == 0 ||
+                (info.Protect & PAGE_GUARD) != 0) {
+                return 0;
+            }
+            return reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize - addr;
+        }
+
+        // Whether `size` bytes at `addr` are committed, readable memory.
+        auto readable(std::uintptr_t addr, std::size_t size) -> bool {
+            return readable_bytes(addr) >= size;
         }
 
         // The printable C string at `addr`, or an empty one when there is none.
         auto readable_text(std::uintptr_t addr) -> std::string {
             constexpr std::size_t k_max = 96;
+            const std::size_t     limit = std::min(k_max, readable_bytes(addr));
             std::string           text;
-            for (std::size_t i = 0; i < k_max && readable(addr + i, 1); ++i) {
+            for (std::size_t i = 0; i < limit; ++i) {
                 const auto c = mem::read<char>(addr + i);
                 if (c == '\0') {
                     return text;
@@ -192,6 +201,25 @@ namespace games::nfs::rivals {
             return reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get();
         }
 
+        // Whether a group above `group` plays while paused. A group is paused while the pause
+        // counts along its chain of parents add up above 0, so unpausing such a group already
+        // lets `group` play, and unpausing `group` as well would mask a pause of its own.
+        auto ancestor_plays(const MixGroup &group, const std::vector<MixGroup> &groups) -> bool {
+            constexpr int k_max_depth = 32;
+            auto          parent      = group.parent;
+            for (int depth = 0; parent != 0 && depth < k_max_depth; ++depth) {
+                const auto it = std::ranges::find(groups, parent, &MixGroup::index);
+                if (it == groups.end()) {
+                    return false;
+                }
+                if (mix_group_plays_while_paused(it->name)) {
+                    return true;
+                }
+                parent = it->parent;
+            }
+            return false;
+        }
+
         // Pauses game audio the way the engine's sound pause does, by pausing the root mix group,
         // then lets the menu, HUD and music groups play on. Without such a group, audio is left
         // alone rather than silencing the menu.
@@ -204,7 +232,7 @@ namespace games::nfs::rivals {
             std::vector<std::uintptr_t> playing;
             for (const MixGroup &group : groups) {
                 const bool plays = mix_group_plays_while_paused(group.name);
-                if (plays) {
+                if (plays && !ancestor_plays(group, groups)) {
                     playing.push_back(group.group);
                 }
                 if (tracing()) {
@@ -291,7 +319,9 @@ namespace games::nfs::rivals {
             }
         }
 
-        // Whether each client updater seen so far is skipped while frozen.
+        // Whether the client updaters of each class seen so far are skipped while frozen, by the
+        // class's name field, which points into static data. An updater's own address could be
+        // reused by another class after a level unloads.
         auto updater_skips() -> std::unordered_map<std::uintptr_t, bool> & {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
@@ -304,14 +334,16 @@ namespace games::nfs::rivals {
         auto skips_updater(std::uintptr_t updater, std::uint32_t pass) -> bool {
             const std::scoped_lock<std::mutex> lock(g_updater_mutex);
             auto                              &skips = updater_skips();
-            if (const auto it = skips.find(updater); it != skips.end()) {
+            const auto key = mem::read<std::uintptr_t>(updater + k_updater_name);
+            if (const auto it = skips.find(key); it != skips.end()) {
                 return it->second;
             }
             const auto name = updater_name(updater);
             const bool skip = pause_skips_updater(name);
-            skips.emplace(updater, skip);
+            skips.emplace(key, skip);
             if (skip) {
-                logger::get()->info("NFSRivals PauseHook: freezes updater {} (pass {}, {:#x})",
+                logger::get()->info("NFSRivals PauseHook: skips updater {} while frozen (pass {}, "
+                                    "{:#x})",
                                     name,
                                     pass,
                                     updater);
@@ -480,7 +512,32 @@ namespace games::nfs::rivals {
             }
         };
 
-        // Entity update dispatcher, before an updater's prepare; updater in rcx, pass in rsi.
+        // ClientAiDirectorEntity's update entry, update info in rdx. The director moves distant AI
+        // drivers, the moving arrows on the map, along their heading by the info's frame time;
+        // it is not run by the update dispatcher, so the updater gates miss it. While frozen it
+        // gets a copy of the info with no frame time, the only field it reads.
+        struct AiDirectorUpdate {
+            [[maybe_unused]] static constexpr std::string_view name = "Pause";
+
+            /// Covers the info past its frame time.
+            static constexpr std::size_t k_info_copy_size = 0x20;
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                if (!g_freeze.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                alignas(16) thread_local std::array<std::byte, k_info_copy_size> frozen_info {};
+                std::ranges::copy(mem::span_at(regs.rdx, k_info_copy_size), frozen_info.begin());
+                mem::span_at<float>(reinterpret_cast<std::uintptr_t>(frozen_info.data()) +
+                                        k_update_info_dt,
+                                    1)
+                    .front() = 0.0F;
+                regs.rdx     = reinterpret_cast<std::uintptr_t>(frozen_info.data());
+            }
+        };
+
+        // Entity update dispatcher, before an updater's prepare; updater in rcx, pass in rsi, info
+        // in r15.
         // While frozen, a client updater that moves the world is not prepared, and returns no
         // context, as if it had nothing to do.
         struct PrepareGate {
@@ -489,7 +546,8 @@ namespace games::nfs::rivals {
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 if (g_freeze.load(std::memory_order_relaxed) &&
                     mem::read<std::int32_t>(regs.rsi + k_update_pass_realm) == 0 &&
-                    skips_updater(regs.rcx, 0)) {
+                    skips_updater(regs.rcx,
+                                  mem::read<std::uint32_t>(regs.r15 + k_update_info_pass))) {
                     regs.rax = 0;
                     regs.rip = g_prepare_return;
                 }
@@ -514,41 +572,6 @@ namespace games::nfs::rivals {
                 const auto pass = mem::read<std::uint32_t>(regs.r13 + k_update_info_pass);
                 if (skips_updater(regs.rcx, pass) && frozen) {
                     regs.rip = g_update_return;
-                }
-            }
-        };
-
-        // StopWatchEntity updater entry, updater in rcx: while tracing and frozen, logs the
-        // running stopwatches once a second, to see whether a race timer is one of them.
-        struct StopWatchTrace {
-            [[maybe_unused]] static constexpr std::string_view name = "Pause";
-
-            [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                if (!g_freeze.load(std::memory_order_relaxed) || !tracing()) {
-                    return;
-                }
-                static std::chrono::steady_clock::time_point last {};
-                const std::scoped_lock<std::mutex>           lock(g_trace_mutex);
-                const auto                                   now = std::chrono::steady_clock::now();
-                if (now - last < std::chrono::seconds(1)) {
-                    return;
-                }
-                last = now;
-                const auto begin =
-                    mem::read<std::uintptr_t>(regs.rcx + k_stopwatch_instances_begin);
-                const auto end = mem::read<std::uintptr_t>(regs.rcx + k_stopwatch_instances_end);
-                constexpr std::uintptr_t k_max_logged = 16;
-                if (end < begin) {
-                    return;
-                }
-                const auto count = (end - begin) / sizeof(std::uintptr_t);
-                logger::get()->info("[Trace] stopwatch updater {:#x}: {} running", regs.rcx, count);
-                for (std::uintptr_t i = 0; i < count && i < k_max_logged; ++i) {
-                    const auto instance =
-                        mem::read<std::uintptr_t>(begin + (i * sizeof(std::uintptr_t)));
-                    logger::get()->info("[Trace]   stopwatch {:#x} elapsed={:.2f}",
-                                        instance,
-                                        mem::read<float>(instance + k_stopwatch_elapsed));
                 }
             }
         };
@@ -682,6 +705,9 @@ namespace hooks {
         nr::install_optional<nr::GinsuRender>(nr::g_ginsu_hook,
                                               addrs.ginsu_render_active,
                                               "engine sound render");
+        nr::install_optional<nr::AiDirectorUpdate>(nr::g_ai_director_hook,
+                                                   addrs.ai_director_update,
+                                                   "AI director update");
         // Updaters are skipped only with both gates, so none is ever prepared without its update.
         if (addrs.entity_prepare_call && addrs.entity_update_call) {
             nr::g_prepare_return = *addrs.entity_prepare_call + nr::k_prepare_call_return;
@@ -701,9 +727,6 @@ namespace hooks {
             logger::get()->warn("NFSRivals PauseHook: entity update dispatcher not found, race "
                                 "timers, tire sounds and distant cars left running while paused");
         }
-        nr::install_optional<nr::StopWatchTrace>(nr::g_stopwatch_trace_hook,
-                                                 addrs.stopwatch_update,
-                                                 "stopwatch update (trace only)");
 
         logger::get()->info("NFSRivals PauseHook: installed at 0x{:X}, 0x{:X} and 0x{:X}",
                             addrs.main_pause_scale.value(),

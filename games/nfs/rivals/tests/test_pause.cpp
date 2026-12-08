@@ -6,17 +6,18 @@ using games::nfs::rivals::mix_group_plays_while_paused;
 using games::nfs::rivals::pause_skips_updater;
 
 TEST_CASE("pause skips the updaters that move the world", "[nfs-rivals][pause]") {
-    CHECK(pause_skips_updater("StopWatchEntity"));
     CHECK(pause_skips_updater("ClientVehicleLodSystemEntity"));
     CHECK(pause_skips_updater("ClientRaceSoundEntity"));
     CHECK(pause_skips_updater("ClientTimeOfDayManagerEntity"));
     CHECK(pause_skips_updater("ClientParticipantMap"));
+    CHECK(pause_skips_updater("Effect"));
 }
 
 TEST_CASE("pause keeps the menu's updaters running", "[nfs-rivals][pause]") {
     CHECK_FALSE(pause_skips_updater("ClientUIEntityManagerEntity"));
     CHECK_FALSE(pause_skips_updater("ClientInputTriggerEntity"));
     CHECK_FALSE(pause_skips_updater("DelayEntity"));
+    CHECK_FALSE(pause_skips_updater("StopWatchEntity"));
     CHECK_FALSE(pause_skips_updater("TimelineEntityUpdater"));
     CHECK_FALSE(pause_skips_updater(""));
 }
