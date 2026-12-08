@@ -80,7 +80,7 @@ Toggle individual hooks. Accepts `true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`
 | Key                | Default | Description |
 |--------------------|---------| ----------- |
 | `GameState`        | `true`  | Tracks pause/unpause state |
-| `ViewportFitting`  | `true`  | Aspect ratio correction |
+| `ViewportFitting`  | `true`  | Aspect ratio correction (needs `GameState`) |
 | `ViewportScaling`  | `true`  | UI coordinate scaling |
 | `DisplayDetection` | `true`  | Multi-monitor detection |
 | `FOVCorrection`    | `true`  | FOV adjustment (needs `ViewportFitting`) |
