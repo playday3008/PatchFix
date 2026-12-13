@@ -22,6 +22,7 @@ namespace {
         std::optional<std::uintptr_t> required_addr;
         std::optional<std::uintptr_t> optional_addr;
         std::optional<std::uintptr_t> unscanned_addr;
+        std::optional<std::uintptr_t> alt_addr;
     };
 
     using MockField = std::optional<std::uintptr_t> MockAddrs::*;
@@ -32,6 +33,8 @@ namespace {
         static constexpr auto scan_entries = std::to_array<games::ScanEntry<MockAddrs>>({
             {.name = "REQUIRED_SIG", .field = &MockAddrs::required_addr, .offset = 0, .bytes = "90"},
             {.name = "OPTIONAL_SIG", .field = &MockAddrs::optional_addr, .offset = 0, .bytes = "91"},
+            {.name = "ALT_SIG", .field = &MockAddrs::alt_addr, .offset = 0, .bytes = "92"},
+            {.name = "ALT_SIG_GOG", .field = &MockAddrs::alt_addr, .offset = 0, .bytes = "93"},
         });
     };
 
@@ -63,7 +66,7 @@ namespace hooks {
 namespace {
     auto pattern_name(MockField field) -> std::string {
         using Ops = hooks::detail::RegistryOps<hooks::hook_list<MockHook>>;
-        return std::string(Ops::pattern_name<MockData>(field));
+        return Ops::pattern_name<MockData>(field);
     }
 } // namespace
 
@@ -76,6 +79,12 @@ TEST_CASE("pattern_name resolves a member pointer to its signature name", "[regi
 // optional is still useful, so the lookup degrades instead of reading past the end.
 TEST_CASE("pattern_name falls back when the field has no scan entry", "[registry][patterns]") {
     CHECK(pattern_name(&MockAddrs::unscanned_addr) == "<unscanned>");
+}
+
+// Alternatives for different builds share a field; a report names them all so
+// the log line can be matched against whichever one the build should have hit.
+TEST_CASE("pattern_name joins the names of alternative signatures", "[registry][patterns]") {
+    CHECK(pattern_name(&MockAddrs::alt_addr) == "ALT_SIG|ALT_SIG_GOG");
 }
 
 TEST_CASE("required and optional patterns are disjoint", "[registry][patterns]") {
