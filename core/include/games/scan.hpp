@@ -39,12 +39,12 @@ namespace games {
         std::vector<std::pair<std::optional<std::uintptr_t> Addrs::*, std::string>> failures;
 
         for (const auto &entry : entries) {
-            if ((out.addrs.*(entry.field)).has_value()) {
+            if ((out.addrs.*entry.field).has_value()) {
                 continue;
             }
             auto result = match(entry.name, entry.bytes, entry.offset);
             if (result) {
-                out.addrs.*(entry.field) = *result;
+                out.addrs.*entry.field = *result;
                 out.resolved.emplace_back(entry.name, *result);
             } else {
                 failures.emplace_back(entry.field, std::move(result.error()));
