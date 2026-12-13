@@ -105,9 +105,13 @@ namespace games {
             {.name="SHAKE_BONE_FOV_GATE_GOG", .field=&ResolvedAddresses::shake_bone_fov_gate,     .offset=0x07, .bytes="80 BE C0 01 00 00 00 74 ? 33 C0 8D 8B C8 00 00 00 F6 01 01 75 ? 40 81 C1 C0 00 00 00 83 F8 10 7C EF EB ? 8B BE 40 01 00 00 8B CB E8"},
             {.name="CINEMATIC_ASPECT_CALL",   .field=&ResolvedAddresses::cinematic_aspect_call,   .offset=0x0B, .bytes="8B 06 8B CE F2 0F 5A C0 8B 40 08 F3 0F 11 45 EC FF D0 F3 0F 10 45 EC F3 0F 11 45 EC D8 7D EC"},
             {.name="FOV_EXPLORATION_STORE",   .field=&ResolvedAddresses::fov_exploration_store,   .offset=0x0C, .bytes="F3 0F 59 8F 58 05 00 00 F3 0F 58 C8 F3 0F 11 88 A0 00 00 00"},
+            {.name="FOV_EXPLORATION_STORE_GOG", .field=&ResolvedAddresses::fov_exploration_store, .offset=0x18, .bytes="D8 8E 58 05 00 00 D9 86 5C 05 00 00 DE CA DE C1 D9 5C 24 ? D9 44 24 ? D9 99 A0 00 00 00"},
             {.name="FOV_AIM_STORE",           .field=&ResolvedAddresses::fov_aim_store,           .offset=0x0B, .bytes="8B 86 40 01 00 00 F3 0F 10 45 F4 F3 0F 11 80 A0 00 00 00 8B 86 40 01 00 00"},
+            {.name="FOV_AIM_STORE_GOG",       .field=&ResolvedAddresses::fov_aim_store,           .offset=0x0A, .bytes="D9 44 24 ? 8B 86 40 01 00 00 D9 98 A0 00 00 00 8B 8E 40 01 00 00 D9 44 24 ? D9 99 A4 00 00 00"},
             {.name="FOV_FORCE_STORE",         .field=&ResolvedAddresses::fov_force_store,         .offset=0x0B, .bytes="8B 86 40 01 00 00 F3 0F 10 45 C8 F3 0F 11 80 A0 00 00 00 0F 28 55 B0"},
+            {.name="FOV_FORCE_STORE_GOG",     .field=&ResolvedAddresses::fov_force_store,         .offset=0x18, .bytes="8B 96 40 01 00 00 0F 28 44 24 ? 0F 29 82 90 00 00 00 8B 86 40 01 00 00 D9 98 A0 00 00 00 0F 28 4C 24 ?"},
             {.name="FOV_ANCHORED_STORE",      .field=&ResolvedAddresses::fov_anchored_store,      .offset=0x05, .bytes="F3 0F 10 45 FC F3 0F 11 80 A0 00 00 00 33 C0 38 86 78 01 00 00"},
+            {.name="FOV_ANCHORED_STORE_GOG",  .field=&ResolvedAddresses::fov_anchored_store,      .offset=0x06, .bytes="8B 8E 40 01 00 00 D9 99 A0 00 00 00 0F B6 96 78 01 00 00"},
             {.name="FRAME_TIMESTEP",          .field=&ResolvedAddresses::frame_timestep,          .offset=0x00, .bytes="55 8B EC 83 EC 10 F7 05 ? ? ? ? 00 00 00 10 56 57 0F 85 ? ? ? ? 53 E8"},
             {.name="FRAME_TIMESTEP_GOG",      .field=&ResolvedAddresses::frame_timestep,          .offset=0x00, .bytes="83 EC 10 53 33 DB F7 05 ? ? ? ? 00 00 00 10 56 0F 85 ? ? ? ? 55 57 E8"},
             // Non-Steam builds only (checked on Epic): the Steam build takes its voice language from the Steam client and has no VOLanguage setting.

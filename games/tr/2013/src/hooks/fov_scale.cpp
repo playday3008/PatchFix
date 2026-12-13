@@ -1,8 +1,10 @@
 #include "games/tr/2013/hooks/fov_scale.hpp"
 
+#include <cstddef>
 #include <cstdint>
 
 #include <algorithm>
+#include <array>
 #include <numbers>
 #include <string_view>
 #include <utility>
@@ -10,7 +12,9 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
+#include "core/mem/write.hpp"
 
+#include "games/tr/2013/registers.hpp"
 #include "games/tr/2013/registry.hpp"
 
 namespace hooks {
@@ -96,14 +100,41 @@ namespace hooks {
             slot = std::move(*result);
             return true;
         }
+
+        // The GOG build stores the FOV with `fstp`, so it never sits in an SSE
+        // register at the store. There the hook goes on the next instruction and
+        // scales the stored value in place, through the store's base register.
+        std::array<std::uint8_t, 4> g_stored_base {};
+
+        template<std::size_t Site>
+        struct ScaleStored {
+            [[maybe_unused]] static constexpr std::string_view name = "FovScale";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const auto camera = games::tr::tr2013::gpr(regs, g_stored_base[Site]);
+                scale(
+                    mem::span_at<float>(camera + games::tr::tr2013::k_camera_fov_offset, 1).front());
+            }
+        };
+
+        template<typename SseFunctor, std::size_t Site>
+        auto install_site(mem::MidHook &slot, std::uintptr_t addr) -> bool {
+            constexpr std::size_t k_fstp_size = 6;
+            const auto            code = mem::read<std::array<std::uint8_t, k_fstp_size>>(addr);
+            if (const auto base = games::tr::tr2013::x87_fov_store_base(code)) {
+                g_stored_base[Site] = *base;
+                return install_one<ScaleStored<Site>>(slot, addr + k_fstp_size);
+            }
+            return install_one<SseFunctor>(slot, addr);
+        }
     } // namespace
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
-        if (!install_one<ScaleExploration>(g_exploration_hook,
-                                           addrs.fov_exploration_store.value()) ||
-            !install_one<ScaleAim>(g_aim_hook, addrs.fov_aim_store.value()) ||
-            !install_one<ScaleForce>(g_force_hook, addrs.fov_force_store.value()) ||
-            !install_one<ScaleAnchored>(g_anchored_hook, addrs.fov_anchored_store.value())) {
+        if (!install_site<ScaleExploration, 0>(g_exploration_hook,
+                                               addrs.fov_exploration_store.value()) ||
+            !install_site<ScaleAim, 1>(g_aim_hook, addrs.fov_aim_store.value()) ||
+            !install_site<ScaleForce, 2>(g_force_hook, addrs.fov_force_store.value()) ||
+            !install_site<ScaleAnchored, 3>(g_anchored_hook, addrs.fov_anchored_store.value())) {
             return false;
         }
 
