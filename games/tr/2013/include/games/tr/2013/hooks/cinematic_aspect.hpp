@@ -5,7 +5,6 @@
 
 #include <array>
 #include <optional>
-#include <span>
 #include <string_view>
 #include <tuple>
 
@@ -23,21 +22,22 @@ namespace games::tr::tr2013 {
     /// through 7 = edi), or nothing when `code` is any other instruction. That load fetches
     /// `PCGameShell::GetAspectRatio` from the vtable just before the cinematic camera calls it:
     /// into `eax` on Steam and Epic, into `edx` on GOG.
-    [[nodiscard]] inline auto vtable_slot_register(std::span<const std::uint8_t, 3> code)
+    [[nodiscard]] inline auto vtable_slot_register(const std::array<std::uint8_t, 3> &code)
         -> std::optional<std::uint8_t> {
-        constexpr std::uint8_t k_op_mov_r32_rm32 = 0x8B;
-        constexpr std::uint8_t k_mod_disp8       = 0b01;
-        constexpr std::uint8_t k_rm_sib          = 4;
-        constexpr std::uint8_t k_slot_offset     = 8;
+        constexpr std::uint32_t k_op_mov_r32_rm32 = 0x8BU;
+        constexpr std::uint32_t k_mod_disp8       = 0b01U;
+        constexpr std::uint32_t k_rm_sib          = 4U;
+        constexpr std::uint32_t k_slot_offset     = 8U;
 
-        if (code[0] != k_op_mov_r32_rm32) {
+        const auto [opcode, modrm_byte, disp] = code;
+        if (opcode != k_op_mov_r32_rm32) {
             return std::nullopt;
         }
-        const auto modrm = code[1];
-        if ((modrm >> 6) != k_mod_disp8 || (modrm & 0x7) == k_rm_sib || code[2] != k_slot_offset) {
+        const std::uint32_t modrm = modrm_byte;
+        if ((modrm >> 6U) != k_mod_disp8 || (modrm & 0x7U) == k_rm_sib || disp != k_slot_offset) {
             return std::nullopt;
         }
-        return static_cast<std::uint8_t>((modrm >> 3) & 0x7);
+        return static_cast<std::uint8_t>((modrm >> 3U) & 0x7U);
     }
 } // namespace games::tr::tr2013
 
