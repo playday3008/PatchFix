@@ -10,7 +10,8 @@
 namespace games {
     /// One signature to resolve at startup. `games::run()` scans the game's code for `bytes` and
     /// stores the match plus `offset` in `field`; a signature that matches zero or several times
-    /// leaves `field` empty and is logged under `name`.
+    /// leaves `field` empty and is logged under `name`. Several entries may name the same `field`
+    /// as alternatives for different builds; the first that resolves wins (`resolve_scan_entries`).
     template<typename Addrs>
     struct ScanEntry {
         /// Signature name, shown in the scan log and when the registry reports a missing optional

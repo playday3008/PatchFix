@@ -1,10 +1,15 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <string_view>
 
 #include <Windows.h>
 
@@ -27,6 +32,7 @@
 #include "core/win32/utf8.hpp"
 
 #include "games/game_data.hpp"
+#include "games/scan.hpp"
 
 namespace games::detail {
     /// The part of `games::run()` after logging and crash reporting are up. For a VMProtect game it
@@ -93,19 +99,23 @@ namespace games::detail {
         }
         logger::get()->trace("INI loaded from {}", win32::utf8::from_path(ini_path));
 
-        Addrs addrs;
-        bool  all_found = true;
-        for (const auto &entry : Data::scan_entries) {
-            auto result = patterns::find_unique(entry.name, entry.bytes, entry.offset);
-            if (result) {
-                addrs.*(entry.field) = *result;
-                logger::get()->trace("Pattern {}: 0x{:X}", entry.name, *result);
-            } else {
-                all_found = false;
-                logger::get()->warn("{}", result.error());
-            }
+        auto [addrs, resolved, missing, superseded] = resolve_scan_entries<Addrs>(
+            Data::scan_entries,
+            [](std::string_view name,
+               std::string_view bytes,
+               std::ptrdiff_t   offset) -> std::expected<std::uintptr_t, std::string> {
+                return patterns::find_unique(name, bytes, offset);
+            });
+        for (const auto &[name, address] : resolved) {
+            logger::get()->trace("Pattern {}: 0x{:X}", name, address);
         }
-        logger::get()->info("Pattern scan: {}", all_found ? "all found" : "some missing");
+        for (const auto &error : superseded) {
+            logger::get()->debug("{} (another signature for the same address matched)", error);
+        }
+        for (const auto &error : missing) {
+            logger::get()->warn("{}", error);
+        }
+        logger::get()->info("Pattern scan: {}", missing.empty() ? "all found" : "some missing");
 
         try {
             registry.template install_all<Data>(addrs, ini);

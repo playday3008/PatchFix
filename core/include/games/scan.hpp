@@ -1,0 +1,60 @@
+#pragma once
+
+#include <cstdint>
+
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "games/game_data.hpp"
+
+namespace games {
+    /// What `resolve_scan_entries` found.
+    template<typename Addrs>
+    struct ScanOutcome {
+        /// Every field some entry resolved; the rest stay empty.
+        Addrs addrs {};
+        /// Name and address of each entry that resolved its field, in scan order.
+        std::vector<std::pair<std::string_view, std::uintptr_t>> resolved;
+        /// Errors of entries whose field no entry resolved.
+        std::vector<std::string> missing;
+        /// Errors of entries whose field another entry resolved, so the miss is expected (an
+        /// alternative for a different build).
+        std::vector<std::string> superseded;
+    };
+
+    /// Resolves `entries` in order with `match`. Several entries may share a field as
+    /// alternatives for different builds: the first that resolves wins, and the field's later
+    /// entries are not scanned.
+    ///
+    /// @param match Callable as `match(name, bytes, offset)` returning
+    ///        `std::expected<std::uintptr_t, std::string>`, like `patterns::find_unique`.
+    template<typename Addrs, typename Match>
+    auto resolve_scan_entries(std::span<const ScanEntry<Addrs>> entries, Match match)
+        -> ScanOutcome<Addrs> {
+        ScanOutcome<Addrs>                                                          out;
+        std::vector<std::pair<std::optional<std::uintptr_t> Addrs::*, std::string>> failures;
+
+        for (const auto &entry : entries) {
+            if ((out.addrs.*(entry.field)).has_value()) {
+                continue;
+            }
+            auto result = match(entry.name, entry.bytes, entry.offset);
+            if (result) {
+                out.addrs.*(entry.field) = *result;
+                out.resolved.emplace_back(entry.name, *result);
+            } else {
+                failures.emplace_back(entry.field, std::move(result.error()));
+            }
+        }
+
+        for (auto &[field, error] : failures) {
+            auto &bucket = (out.addrs.*field).has_value() ? out.superseded : out.missing;
+            bucket.push_back(std::move(error));
+        }
+        return out;
+    }
+} // namespace games
