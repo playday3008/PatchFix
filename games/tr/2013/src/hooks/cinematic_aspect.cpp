@@ -1,5 +1,9 @@
 #include "games/tr/2013/hooks/cinematic_aspect.hpp"
 
+#include <cstddef>
+#include <cstdint>
+
+#include <array>
 #include <atomic>
 #include <string_view>
 #include <utility>
@@ -7,7 +11,9 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
+#include "core/mem/write.hpp"
 
+#include "games/tr/2013/registers.hpp"
 #include "games/tr/2013/registry.hpp"
 #include "games/tr/2013/structs.hpp"
 
@@ -40,7 +46,10 @@ namespace hooks {
             return aspect > k_max_aspect ? k_max_aspect : aspect;
         }
 
-        // Runs just before `call eax`, with eax holding the vtable entry.
+        // Register holding the vtable entry at the hook, read from the load before it.
+        std::uint8_t g_slot_register = 0;
+
+        // Runs just before the call, with the vtable entry in `g_slot_register`.
         struct SwapAspectCall {
             [[maybe_unused]] static constexpr std::string_view name = "CinematicAspect";
 
@@ -49,15 +58,25 @@ namespace hooks {
                 if (!registry.enabled<Tag>() || !registry.config<Tag>().clamp.get()) {
                     return;
                 }
-                g_original.store(reinterpret_cast<GetAspectRatio>(regs.eax),
-                                 std::memory_order_relaxed);
-                regs.eax = reinterpret_cast<std::uintptr_t>(&clamped_aspect);
+                auto &slot = games::tr::tr2013::gpr(regs, g_slot_register);
+                g_original.store(reinterpret_cast<GetAspectRatio>(slot), std::memory_order_relaxed);
+                slot = reinterpret_cast<std::uintptr_t>(&clamped_aspect);
             }
         };
     } // namespace
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
-        auto addr   = addrs.cinematic_aspect_call.value();
+        auto addr = addrs.cinematic_aspect_call.value();
+
+        constexpr std::size_t k_load_size = 3;
+        const auto load = mem::read<std::array<std::uint8_t, k_load_size>>(addr - k_load_size);
+        const auto slot = games::tr::tr2013::vtable_slot_register(load);
+        if (!slot) {
+            logger::get()->error("TR2013 CinematicAspectHook: no vtable load before 0x{:X}", addr);
+            return false;
+        }
+        g_slot_register = *slot;
+
         auto result = mem::hook::make<SwapAspectCall>(addr);
         if (!result) {
             logger::get()->error("TR2013 CinematicAspectHook: {}", result.error());

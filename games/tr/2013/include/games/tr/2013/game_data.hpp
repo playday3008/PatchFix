@@ -104,6 +104,7 @@ namespace games {
             {.name="SHAKE_BONE_FOV_GATE",         .field=&ResolvedAddresses::shake_bone_fov_gate,     .offset=0x07, .bytes="80 BF C0 01 00 00 00 74 ? 33 C9 8D 86 C8 00 00 00 F6 00 01 75 ? 41 05 C0 00 00 00 83 F9 10 7C F0 EB ? 8B 4B 0C 8B B7 40 01 00 00 E8"},
             {.name="SHAKE_BONE_FOV_GATE_GOG",     .field=&ResolvedAddresses::shake_bone_fov_gate,     .offset=0x07, .bytes="80 BE C0 01 00 00 00 74 ? 33 C0 8D 8B C8 00 00 00 F6 01 01 75 ? 40 81 C1 C0 00 00 00 83 F8 10 7C EF EB ? 8B BE 40 01 00 00 8B CB E8"},
             {.name="CINEMATIC_ASPECT_CALL",       .field=&ResolvedAddresses::cinematic_aspect_call,   .offset=0x0B, .bytes="8B 06 8B CE F2 0F 5A C0 8B 40 08 F3 0F 11 45 EC FF D0 F3 0F 10 45 EC F3 0F 11 45 EC D8 7D EC"},
+            {.name="CINEMATIC_ASPECT_CALL_GOG",   .field=&ResolvedAddresses::cinematic_aspect_call,   .offset=0x0A, .bytes="D9 84 24 ? ? ? ? 8B 50 08 D9 9C 24 ? ? ? ? 8B CF FF D2 D8 BC 24"},
             {.name="FOV_EXPLORATION_STORE",       .field=&ResolvedAddresses::fov_exploration_store,   .offset=0x0C, .bytes="F3 0F 59 8F 58 05 00 00 F3 0F 58 C8 F3 0F 11 88 A0 00 00 00"},
             {.name="FOV_EXPLORATION_STORE_GOG",   .field=&ResolvedAddresses::fov_exploration_store,   .offset=0x18, .bytes="D8 8E 58 05 00 00 D9 86 5C 05 00 00 DE CA DE C1 D9 5C 24 ? D9 44 24 ? D9 99 A0 00 00 00"},
             {.name="FOV_AIM_STORE",               .field=&ResolvedAddresses::fov_aim_store,           .offset=0x0B, .bytes="8B 86 40 01 00 00 F3 0F 10 45 F4 F3 0F 11 80 A0 00 00 00 8B 86 40 01 00 00"},
