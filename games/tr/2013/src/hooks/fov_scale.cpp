@@ -111,7 +111,7 @@ namespace hooks {
             [[maybe_unused]] static constexpr std::string_view name = "FovScale";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                const auto camera = games::tr::tr2013::gpr(regs, g_stored_base[Site]);
+                const auto camera = games::tr::tr2013::gpr(regs, std::get<Site>(g_stored_base));
                 scale(
                     mem::span_at<float>(camera + games::tr::tr2013::k_camera_fov_offset, 1).front());
             }
@@ -122,7 +122,7 @@ namespace hooks {
             constexpr std::size_t k_fstp_size = 6;
             const auto            code = mem::read<std::array<std::uint8_t, k_fstp_size>>(addr);
             if (const auto base = games::tr::tr2013::x87_fov_store_base(code)) {
-                g_stored_base[Site] = *base;
+                std::get<Site>(g_stored_base) = *base;
                 return install_one<ScaleStored<Site>>(slot, addr + k_fstp_size);
             }
             return install_one<SseFunctor>(slot, addr);
