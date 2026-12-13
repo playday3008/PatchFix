@@ -3,6 +3,7 @@
 #include "core/hooks/registry/registry.hpp"
 
 #include "games/nfs/rivals/hooks/borderless.hpp"
+#include "games/nfs/rivals/hooks/delayed_events.hpp"
 #include "games/nfs/rivals/hooks/engine_sound.hpp"
 #include "games/nfs/rivals/hooks/loose_part_wobble.hpp"
 #include "games/nfs/rivals/hooks/map_cursor.hpp"
@@ -28,6 +29,7 @@ namespace games::nfs::rivals {
                                       WindAnimationHook,
                                       MoviePlayerLockHook,
                                       NavMeshUnloadHook,
+                                      DelayedEventsHook,
                                       PauseHook,
                                       BorderlessHook,
                                       TraceHook>;

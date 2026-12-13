@@ -214,6 +214,12 @@ namespace games {
             std::optional<std::uintptr_t> navmesh_unregister_queue;
             /// `bfx::RemoveResource(handle)` on the default space.
             std::optional<std::uintptr_t> navpower_remove_resource;
+            /// In `DelayEntity`'s teardown, `mov rax, [rbx+28h]` after the base class's teardown,
+            /// entity in `rbx`, before it tail-calls its cancel.
+            std::optional<std::uintptr_t> delay_entity_teardown;
+            /// In `DelayEntity`'s cancel, `cmp byte [rcx+30h], 0` testing its pending count; 0x47
+            /// on is `lea rcx, [updaters]` and 0x61 on the `call` of the updater's remover.
+            std::optional<std::uintptr_t> delay_entity_cancel;
             /// `Entity::setTransform(entity, transform, notifyPhysics)`.
             std::optional<std::uintptr_t> entity_set_transform;
             /// `ProxyPropertyWriter<LinearTransform>::operator=(writer, value)`.
@@ -292,6 +298,8 @@ namespace games {
             {.name="AREA_ENTRY_LOAD",           .field=&ResolvedAddresses::area_entry_load,                .offset=0x00,  .bytes="49 8B 46 20 F3 0F 10 50 14 F3 41 0F 59 D0"},
             {.name="NAVMESH_UNREGISTER_QUEUE",  .field=&ResolvedAddresses::navmesh_unregister_queue,       .offset=0x05,  .bytes="48 3B DF 74 47 48 8D 53 10 48 83 C1 48 E8"},
             {.name="NAVPOWER_REMOVE_RESOURCE",  .field=&ResolvedAddresses::navpower_remove_resource,       .offset=0x00,  .bytes="40 53 48 83 EC 20 48 8B D9 48 8B 0D ? ? ? ? E8 ? ? ? ? 84 C0 74 0C 48 8D 0D ? ? ? ? E8 ? ? ? ? 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 8B D3 48 8B C8 48 83 C4 20 5B E9"},
+            {.name="DELAY_ENTITY_TEARDOWN",     .field=&ResolvedAddresses::delay_entity_teardown,          .offset=0x00,  .bytes="48 8B 43 28 80 78 22 00 48 8B CB 0F 94 C2 48 83 C4 20 5B E9"},
+            {.name="DELAY_ENTITY_CANCEL",       .field=&ResolvedAddresses::delay_entity_cancel,            .offset=0x00,  .bytes="80 79 30 00 0F B6 FA 48 8B D9 74 ? 48 8B 49 20 48 8D 54 24 30 E8 ? ? ? ? 48 8B 4B 28 4C 8D 44 24 30 48 8D 54 24 20 E8 ? ? ? ? 48 8D 15 ? ? ? ? 48 8B C8 E8 ? ? ? ? 0F 57 C0 0F 2F 00 73 ? 8B 43 18 48 8D 0D ? ? ? ? 83 E0 01 48 8B 0C C1 48 85 C9 74 ? 44 0F B6 C7 48 8B D3 E8"},
             {.name="MOVIE_POLL_PLAYER",         .field=&ResolvedAddresses::movie_poll_player,              .offset=0x00,  .bytes="48 8B 4F 08 48 85 C9 74 40 E8 ? ? ? ? 84 C0 75 37 48 8B 4F 08 E8"},
             {.name="MOVIE_POLL_EXIT",           .field=&ResolvedAddresses::movie_poll_exit,                .offset=0x04,  .bytes="C6 47 11 00 48 8B 5C 24 48 48 83 C4 30 5F C3"},
             {.name="MOVIE_STOP",                .field=&ResolvedAddresses::movie_stop,                     .offset=0x00,  .bytes="48 8B C4 48 89 48 08 57 48 81 EC 80 00 00 00 48 C7 40 D8 FE FF FF FF 48 89 58 10 0F 29 70 E8 48 8B D9 84 D2 74 07 C6 81 98 00 00 00 00 B8 01 00 00 00 F0 0F C1 01"},
