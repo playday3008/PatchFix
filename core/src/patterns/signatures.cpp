@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <Windows.h>
 
@@ -92,6 +93,18 @@ auto patterns::find_unique(std::string_view name, std::string_view pat_str, std:
                                            pattern.size()));
     }
     return reinterpret_cast<std::uintptr_t>(pattern.get_first(offset));
+}
+
+auto patterns::find_all(std::string_view pat_str, std::ptrdiff_t offset)
+    -> std::vector<std::uintptr_t> {
+    auto                        pattern = text_pattern(pat_str);
+    std::vector<std::uintptr_t> found;
+    found.reserve(pattern.size());
+    for (std::size_t i = 0; i < pattern.size(); ++i) {
+        found.push_back(reinterpret_cast<std::uintptr_t>(pattern.get(i).get<void>(offset)));
+    }
+    std::ranges::sort(found);
+    return found;
 }
 
 void patterns::refresh_text_range() {
