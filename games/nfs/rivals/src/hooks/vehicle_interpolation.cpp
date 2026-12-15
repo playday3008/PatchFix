@@ -165,6 +165,16 @@ namespace games::nfs::rivals {
         std::chrono::steady_clock::time_point g_prev_frame {};
         std::chrono::steady_clock::time_point g_last_trace {};
 
+        // Frame pacing over the current second, for the once-a-second trace line.
+        struct FrameStats {
+            std::chrono::steady_clock::time_point start;
+            int                                   frames {};
+            int                                   ticks {};
+            int                                   most_ticks {};
+            double                                worst_ms {};
+        };
+        FrameStats g_frame_stats;
+
         auto tracing() -> bool {
             auto &reg = registry();
             return reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get();
@@ -263,6 +273,33 @@ namespace games::nfs::rivals {
             g_dump_key_down = down;
         }
 
+        // Once a second while tracing, logs the frames and ticks of that second against the
+        // ticks the simulation's rate calls for: fewer means the game ran slow, the engine
+        // running at most one tick per frame in single player.
+        void summarize_frames(std::chrono::steady_clock::time_point now,
+                              double                                frame_ms,
+                              int                                   ticks) {
+            auto &stats = g_frame_stats;
+            ++stats.frames;
+            stats.ticks += ticks;
+            stats.most_ticks     = std::max(stats.most_ticks, ticks);
+            stats.worst_ms       = std::max(stats.worst_ms, frame_ms);
+            const double elapsed = std::chrono::duration<double>(now - stats.start).count();
+            if (elapsed < 1.0) {
+                return;
+            }
+            if (tracing() && stats.frames > 1) {
+                logger::get()->info("[Trace] pacing: {} frames, {} ticks of {:.0f} due, at most {} "
+                                    "a frame, worst frame {:.1f}ms",
+                                    stats.frames,
+                                    stats.ticks,
+                                    elapsed / static_cast<double>(sim_tick_length()),
+                                    stats.most_ticks,
+                                    stats.worst_ms);
+            }
+            stats = FrameStats {.start = now};
+        }
+
         void trace_frame(int ticks, float factor) {
             const auto now = std::chrono::steady_clock::now();
             const auto dt  = std::chrono::duration<double, std::milli>(now - g_prev_frame).count();
@@ -278,6 +315,7 @@ namespace games::nfs::rivals {
             }
             g_prev_factor = factor;
             g_prev_frame  = now;
+            summarize_frames(now, dt, ticks);
         }
 
         auto root_slot(std::uintptr_t entity) -> std::uintptr_t {
