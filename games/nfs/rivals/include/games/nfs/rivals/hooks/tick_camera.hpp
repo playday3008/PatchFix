@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string_view>
@@ -22,8 +24,11 @@ namespace games::nfs::rivals {
     /// Camera: world transform (`LinearTransform`) and field of view.
     inline constexpr std::size_t k_camera_transform = 0x10;
     inline constexpr std::size_t k_camera_fov       = 0xB0;
-    /// `CameraUpdateInfo` the views pass to `postFrameUpdate`: the frame's interpolation factor.
+    /// `CameraUpdateInfo` the views pass to `postFrameUpdate`: the time step and the frame's
+    /// interpolation factor (floats), within the bytes copied to evaluate with another step.
+    inline constexpr std::size_t k_camera_info_dt     = 0x00;
     inline constexpr std::size_t k_camera_info_factor = 0x04;
+    inline constexpr std::size_t k_camera_info_size   = 0x20;
     /// `CinebotCamera`: active flag (byte), set on activation, and the list of its mode states
     /// (head node; the tail, the newest state, is at `+0x08`; a node holds its state at `+0x10`).
     inline constexpr std::size_t k_cinebot_active          = 0x640;
@@ -55,19 +60,74 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_cinebot_transition_time  = 0x14;
     inline constexpr std::size_t k_cinebot_transition_blend = 0x20;
 
-    /// Runs the race cameras at the simulation's rate. Cinebot, the camera system behind the chase
-    /// camera, evaluates its shot every frame, and much of it steps once per evaluation rather than
-    /// with elapsed time: its shakes draw random offsets and kicks, and it estimates the car's
-    /// acceleration from the last four evaluations. With the frame rate unlocked the camera shook
-    /// several times faster and its push-back and field of view wobbled at 30 Hz. This evaluates
-    /// each Cinebot camera once per sim tick instead, from the camera's own post-sim update, and
-    /// each frame shows it between its last two shots, the way vehicles are drawn between their
-    /// last two poses. Activation, jumps and view switches are shown without blending; a mode
-    /// change the game marks as unblended only counts as a switch when it moves or turns the
-    /// camera off its path, since many leave it where it was. A cut shot was taken of the car where
-    /// the tick left it, ahead of where the car is drawn, so unless the new mode is an insert shot
-    /// of its own the cut starts from the shot carried back with the car. Between a tick and the
-    /// next frame's blend the camera keeps the shot on screen.
+    /// Time between two evaluations of the race cameras: the 30 Hz they were made for.
+    inline constexpr float k_camera_step = 1.0F / 30.0F;
+    /// Slack for float sums of tick lengths that should add up to a whole camera step.
+    inline constexpr float k_camera_slack = 1e-4F;
+
+    /// The time step Cinebot evaluates a camera with, given the evaluation's span `dt` and the
+    /// step the game clamped it to (0.033 s): `dt` when it is longer than a camera step, else the
+    /// clamped step. Cinebot's chase controller estimates the car's velocity and acceleration from
+    /// the clamped step, so at rates 30 does not divide, where the spans alternate between shorter
+    /// and longer than a camera step, the clamped long spans made it read a permanent hard braking
+    /// and lift the camera up and back. Spans of one camera step or less keep the game's clamp.
+    [[nodiscard]] constexpr auto cinebot_step_dt(float dt, float clamped) -> float {
+        return dt > k_camera_step + k_camera_slack ? dt : clamped;
+    }
+
+    /// When the race cameras are evaluated: on the sim tick that completes each 1/30 s of sim
+    /// time, so on every tick at 30 Hz, every second tick at 60 Hz and as near as the ticks allow
+    /// at other rates. Not thread-safe.
+    class CameraCadence {
+        float due_ {0.0F};           ///< Sim time toward the next step, carried across steps.
+        float since_ {0.0F};         ///< Sim time since the latest step.
+        float span_ {k_camera_step}; ///< Sim time between the last two steps.
+
+      public:
+        /// Counts a sim tick of `tick` seconds; true when the cameras are evaluated on it.
+        auto on_tick(float tick) -> bool {
+            due_ += tick;
+            since_ += tick;
+            if (due_ + k_camera_slack < k_camera_step) {
+                return false;
+            }
+            // Below 30 Hz every tick is a step and the remainder would only grow.
+            due_   = std::clamp(due_ - k_camera_step, 0.0F, std::nextafter(k_camera_step, 0.0F));
+            span_  = since_;
+            since_ = 0.0F;
+            return true;
+        }
+
+        /// Sim time between the last two evaluations: the time step to evaluate the cameras with.
+        [[nodiscard]] auto span() const -> float { return span_; }
+
+        /// How many ticks of `tick` seconds the cameras are shown behind the latest frame time:
+        /// the longest gap between two steps, so two shots always bracket the moment shown. One
+        /// tick at 30 Hz and below, two at 60 Hz.
+        [[nodiscard]] static auto delay_ticks(float tick) -> std::uint32_t {
+            const float ticks = std::ceil((k_camera_step / tick) - k_camera_slack);
+            return ticks > 1.0F ? static_cast<std::uint32_t>(ticks) : 1U;
+        }
+    };
+
+    /// Runs the race cameras at the 30 Hz they were made for. Cinebot, the camera system behind the
+    /// chase camera, evaluates its shot every frame, and much of it steps once per evaluation
+    /// rather than with elapsed time: its shakes draw random offsets and kicks, and it estimates
+    /// the car's acceleration from the last four evaluations. With the frame rate unlocked the
+    /// camera shook several times faster and its push-back and field of view wobbled at 30 Hz. This
+    /// evaluates each Cinebot camera 30 times a second of sim time instead, from the camera's own
+    /// post-sim update on the ticks `CameraCadence` picks and with the sim time since its last
+    /// evaluation, so a faster simulation does not shake it faster either. Each frame shows it
+    /// blended between its shots as of a fixed delay behind the frame, the way vehicles are drawn
+    /// between their last two poses; the delay is the longest gap between two evaluations, so at
+    /// rates 30 does not divide the camera neither waits for a late shot nor skips ahead. While
+    /// vehicles are not drawn between ticks it shows its latest shot.
+    /// Activation, jumps and view switches are shown without blending; a mode change the game marks
+    /// as unblended only counts as a switch when it moves or turns the camera off its path, since
+    /// many leave it where it was. A cut shot was taken of the car where the tick left it, ahead of
+    /// where the car is drawn, so unless the new mode is an insert shot of its own the cut starts
+    /// from the shot carried back with the car. Between a tick and the next frame's blend the
+    /// camera keeps the shot on screen.
     struct TickCameraHook {};
 
     /// Writes the camera events recorded while tracing to the log and starts over. Called with
@@ -94,6 +154,7 @@ namespace hooks {
         });
         static constexpr auto optional_patterns = std::to_array<PatternField>({
             &Addrs::cinebot_find_mode,
+            &Addrs::cinebot_step_clamped,
         });
 
         using Config = empty_config;

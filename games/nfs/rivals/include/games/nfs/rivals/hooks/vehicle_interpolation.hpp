@@ -105,6 +105,10 @@ namespace games::nfs::rivals {
     /// when they are not or the player's car is not known yet. Meant for the end of a tick, when
     /// the car is drawn from `before` towards `latest` until the next one. Main thread only.
     [[nodiscard]] auto player_vehicle_step() -> std::optional<VehicleStep>;
+
+    /// Whether vehicles are drawn between ticks: the hook and its setting are on, and it has not
+    /// stopped after a fault.
+    [[nodiscard]] auto vehicles_interpolated() -> bool;
 } // namespace games::nfs::rivals
 
 namespace hooks {

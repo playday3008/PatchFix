@@ -159,6 +159,10 @@ namespace games {
             std::optional<std::uintptr_t> cinebot_destructor;
             /// Entry of `CinebotCamera::postFrameUpdate(camera, info)`.
             std::optional<std::uintptr_t> cinebot_post_frame;
+            /// In the same function, `mov rdx, [rbx+580h]` where both paths of its clamp of the
+            /// time step to 0.033 meet, with the step at `[rsp+38h]` and the clamped step at
+            /// `[rsp+3Ch]`; camera in `rbx`.
+            std::optional<std::uintptr_t> cinebot_step_clamped;
             /// Entry of the Cinebot lookup from a mode handle to its mode entity, or null.
             std::optional<std::uintptr_t> cinebot_find_mode;
             /// At the end of the client tick, `jmp` to the camera views' post-sim update.
@@ -282,6 +286,7 @@ namespace games {
             {.name="CINEBOT_DESTRUCTOR",        .field=&ResolvedAddresses::cinebot_destructor,             .offset=0x00,  .bytes="48 89 4C 24 08 57 48 83 EC 30 48 C7 44 24 20 FE FF FF FF 48 89 5C 24 48 48 8B D9 48 8D 05 ? ? ? ? 48 89 01 E8 ? ? ? ? 48 8B 8B 70 05 00 00"},
             {.name="CINEBOT_FIND_MODE",         .field=&ResolvedAddresses::cinebot_find_mode,              .offset=0x00,  .bytes="48 83 EC 18 4C 8B 01 8B 41 08 33 D2 45 8B 48 10 4D 8B 50 08 41 F7 F1 49 8B 04 D2"},
             {.name="CINEBOT_POST_FRAME",        .field=&ResolvedAddresses::cinebot_post_frame,             .offset=0x00,  .bytes="48 89 5C 24 08 57 48 83 EC 20 48 8B FA 48 8B D9 E8 ? ? ? ? 80 7F 10 00 75 ? 48 83 BB 78 05 00 00 00"},
+            {.name="CINEBOT_STEP_CLAMPED",      .field=&ResolvedAddresses::cinebot_step_clamped,           .offset=0x27,  .bytes="F3 0F 10 0F F3 0F 10 05 ? ? ? ? 0F 2F C1 F3 0F 11 4C 24 38 76 08 F3 0F 11 4C 24 3C EB 08 C7 44 24 3C 02 2B 07 3D 48 8B 93 80 05 00 00"},
             {.name="CAMERA_VIEWS_POST_SIM_JUMP",.field=&ResolvedAddresses::camera_views_post_sim_jump,     .offset=0x16,  .bytes="F3 0F 10 57 0C F3 0F 10 0F 45 33 C9 48 8B 74 24 48 48 83 C4 30 5F E9"},
             {.name="GINSU_SLEW_RESTART",        .field=&ResolvedAddresses::ginsu_slew_restart,             .offset=0x1B,  .bytes="0F 2E 83 20 02 00 00 F3 0F 59 D9 74 1C 8B 83 24 02 00 00 F3 0F 11 9B 18 02 00 00 F3 0F 11 83 20 02 00 00 89 83 1C 02 00 00"},
             {.name="CLIENT_UPDATE",             .field=&ResolvedAddresses::client_update,                  .offset=0x00,  .bytes="48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC C0 00 00 00 48 C7 45 C7 FE FF FF FF"},

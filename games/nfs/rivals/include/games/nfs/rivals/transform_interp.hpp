@@ -331,81 +331,153 @@ namespace games::nfs::rivals {
     /// degrees): a turn of more than 10 degrees in one tick.
     inline constexpr float k_cut_min_dot = 0.9961947F;
 
-    /// Whether `next` leaves the path of a camera that showed `prev` and then `curr` on the two
-    /// ticks before it: it is far from where moving on as before would take it, or turned
-    /// sharply.
+    /// Whether `next` leaves the path of a camera that showed `prev` and then `curr`, `gap_prev`
+    /// ticks apart, and `next` `gap_next` ticks after `curr`: it is far from where moving on as
+    /// before would take it, or turned sharply.
     [[nodiscard]] inline auto leaves_path(const LinearTransform &prev,
                                           const LinearTransform &curr,
-                                          const LinearTransform &next) -> bool {
-        const float dx = next.trans.at(0) - ((2.0F * curr.trans.at(0)) - prev.trans.at(0));
-        const float dy = next.trans.at(1) - ((2.0F * curr.trans.at(1)) - prev.trans.at(1));
-        const float dz = next.trans.at(2) - ((2.0F * curr.trans.at(2)) - prev.trans.at(2));
-        if ((dx * dx) + (dy * dy) + (dz * dz) > k_cut_path_distance * k_cut_path_distance) {
+                                          const LinearTransform &next,
+                                          float                  gap_prev,
+                                          float                  gap_next) -> bool {
+        const float ahead = gap_next / gap_prev;
+        float       dist2 = 0.0F;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const float expected =
+                curr.trans.at(i) + ((curr.trans.at(i) - prev.trans.at(i)) * ahead);
+            const float d = next.trans.at(i) - expected;
+            dist2 += d * d;
+        }
+        if (dist2 > k_cut_path_distance * k_cut_path_distance) {
             return true;
         }
         return std::abs(dot(quat_from_rows(curr), quat_from_rows(next))) < k_cut_min_dot;
     }
 
-    /// The shots one camera produced on its last two ticks, from which the shot for any point
-    /// between ticks is drawn. Ticks are numbered by the caller; a camera is only blended while it
-    /// ticks every tick. Not thread-safe.
+    /// The shots one camera produced on its last three steps, each stamped with the sim tick it
+    /// was taken on, from which the shot for any moment between them is drawn. Steps are numbered
+    /// by the caller; a camera is only blended while it is evaluated on every step. Not
+    /// thread-safe.
     class CameraHistory {
-        CameraShot    prev_;
-        CameraShot    curr_;
-        std::uint64_t tick_ {};
-        bool          valid_ {false};
-        bool          paired_ {false}; ///< `prev_` and `curr_` are blended shots of two ticks.
+        struct Entry {
+            CameraShot    shot;
+            std::uint64_t tick {}; ///< Sim tick the shot was taken on.
+            /// Placed one playback delay before the next shot instead of on `tick`.
+            bool lead_in {};
+        };
+
+        static constexpr std::size_t k_shots = 3;
+
+        std::array<Entry, k_shots> shots_ {}; ///< Oldest first, `count_` of them.
+        std::size_t                count_ {};
+        std::uint64_t              step_ {};
+        bool paired_ {false}; ///< The newest shot is blended from the one before it.
+
+        void push(const Entry &entry) {
+            if (count_ == k_shots) {
+                std::ranges::shift_left(shots_, 1);
+                --count_;
+            }
+            shots_.at(count_) = entry;
+            ++count_;
+        }
 
       public:
-        /// Records the shot the camera produced on tick `tick`. The first shot, one that follows a
-        /// missed tick, one far from the last, a certain cut and a possible cut that leaves the
-        /// camera's path, or that comes before there is a path to judge it by, also become the
-        /// previous shot, so they are shown without blending.
-        void on_tick(std::uint64_t          tick,
+        /// Records the shot the camera produced on step `step`, sim tick `sim_tick`. The first
+        /// shot, one that follows a missed step, one far from the last, a certain cut and a
+        /// possible cut that leaves the camera's path, or that comes before there is a path to
+        /// judge it by, replace the shots kept so far, so they are shown without blending.
+        void on_tick(std::uint64_t          step,
+                     std::uint64_t          sim_tick,
                      const LinearTransform &transform,
                      float                  fov,
                      CutHint                cut = CutHint::none) {
-            const CameraShot shot {.transform = transform, .fov = fov};
-            bool             snap = !valid_ || tick != tick_ + 1 || cut == CutHint::certain ||
-                                    is_teleport(curr_.transform, transform);
+            const Entry entry {.shot = {.transform = transform, .fov = fov}, .tick = sim_tick};
+            bool        snap = count_ == 0 || step != step_ + 1 || cut == CutHint::certain ||
+                               is_teleport(shots_.at(count_ - 1).shot.transform, transform);
             if (!snap && cut == CutHint::possible) {
-                snap = !paired_ || leaves_path(prev_.transform, curr_.transform, transform);
+                if (paired_) {
+                    const Entry &prev = shots_.at(count_ - 2);
+                    const Entry &curr = shots_.at(count_ - 1);
+                    snap              = leaves_path(prev.shot.transform,
+                                                    curr.shot.transform,
+                                                    transform,
+                                                    static_cast<float>(curr.tick - prev.tick),
+                                                    static_cast<float>(sim_tick - curr.tick));
+                } else {
+                    snap = true;
+                }
             }
-            prev_   = snap ? shot : curr_;
-            curr_   = shot;
-            tick_   = tick;
-            valid_  = true;
+            if (snap) {
+                count_ = 0;
+            }
+            push(entry);
+            step_   = step;
             paired_ = !snap;
         }
 
         /// When the latest shot is a cut, starts it from where its subject is drawn: the shot was
-        /// taken of a subject at `from`, but the subject is drawn from `to` at the start of the
-        /// tick and only reaches `from` at its end, so the shot blends from itself carried along
-        /// from `from` to `to`. Without this a camera that follows the subject holds still while
-        /// the subject slides into its frame. Nothing changes when the latest shot is blended or
-        /// the subject jumped between the two. Returns whether the shot was moved.
+        /// taken of a subject at `from`, but the subject is drawn from `to` one playback delay
+        /// earlier and only reaches `from` with the shot, so the shot blends from itself carried
+        /// along from `from` to `to`, placed one playback delay before it. Without this a camera
+        /// that follows the subject holds still while the subject slides into its frame. Nothing
+        /// changes when the latest shot is blended or the subject jumped between the two. Returns
+        /// whether the shot was moved.
         auto anchor(const LinearTransform &from, const LinearTransform &to) -> bool {
-            if (!valid_ || paired_ || is_teleport(to, from)) {
+            if (count_ == 0 || paired_ || is_teleport(to, from)) {
                 return false;
             }
-            prev_.transform = rebase(curr_.transform, from, to);
+            const Entry cut     = shots_.at(count_ - 1);
+            Entry       lead    = cut;
+            lead.shot.transform = rebase(cut.shot.transform, from, to);
+            lead.lead_in        = true;
+            count_              = 0;
+            push(lead);
+            push(cut);
             return true;
         }
 
         /// Whether the latest shot is shown without blending.
         [[nodiscard]] auto snapped() const -> bool { return !paired_; }
 
-        /// Shot `t` of the way from the previous tick to the latest one, or `std::nullopt` unless
-        /// the camera ticked on tick `tick`, the latest one.
-        [[nodiscard]] auto frame(std::uint64_t tick, float t) const -> std::optional<CameraShot> {
-            if (!valid_ || tick != tick_) {
+        /// Shot shown at `frame_ticks`, the latest sim tick plus the frame's factor: the blend of
+        /// the two shots around `delay` ticks before it, or the oldest or newest shot kept when
+        /// the moment is outside them. `std::nullopt` unless the camera was evaluated on step
+        /// `step`, the latest one.
+        [[nodiscard]] auto frame(std::uint64_t step, double frame_ticks, std::uint32_t delay) const
+            -> std::optional<CameraShot> {
+            if (count_ == 0 || step != step_) {
                 return std::nullopt;
             }
-            const float k = std::isnan(t) ? 1.0F : std::clamp(t, 0.0F, 1.0F);
+            if (count_ == 1) {
+                return shots_.front().shot;
+            }
+            std::array<double, k_shots> at {};
+            for (std::size_t i = count_; i-- > 0;) {
+                const Entry &e = shots_.at(i);
+                at.at(i)       = e.lead_in && i + 1 < count_ ? at.at(i + 1) - delay
+                                                             : static_cast<double>(e.tick);
+            }
+            const double moment = frame_ticks - delay;
+            std::size_t  later  = 1;
+            while (later + 1 < count_ && at.at(later) < moment) {
+                ++later;
+            }
+            const Entry &a = shots_.at(later - 1);
+            const Entry &b = shots_.at(later);
+            const auto   t =
+                static_cast<float>((moment - at.at(later - 1)) / (at.at(later) - at.at(later - 1)));
             return CameraShot {
-                .transform = interpolate(prev_.transform, curr_.transform, t),
-                .fov       = prev_.fov + ((curr_.fov - prev_.fov) * k),
+                .transform = interpolate(a.shot.transform, b.shot.transform, t),
+                .fov       = lerp(a.shot.fov, b.shot.fov, t),
             };
+        }
+
+        /// The latest shot, or `std::nullopt` before the first.
+        [[nodiscard]] auto newest() const -> std::optional<CameraShot> {
+            if (count_ == 0) {
+                return std::nullopt;
+            }
+            return shots_.at(count_ - 1).shot;
         }
     };
 } // namespace games::nfs::rivals

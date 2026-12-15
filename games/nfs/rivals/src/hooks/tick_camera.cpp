@@ -1,5 +1,7 @@
 #include "games/nfs/rivals/hooks/tick_camera.hpp"
 
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 #include <algorithm>
@@ -34,10 +36,13 @@ namespace games::nfs::rivals {
         // each client tick, and their post-frame update once per frame.
         PostFrame g_post_frame = nullptr;
         /// The Cinebot lookup from a mode handle to its mode entity, or null.
-        using FindMode              = std::uintptr_t (*)(std::uintptr_t);
-        FindMode       g_find_mode  = nullptr;
-        std::uintptr_t g_return     = 0; ///< A `ret` a skipped evaluation returns through.
-        std::uint64_t  g_tick       = 0; ///< Post-sim updates of the views so far.
+        using FindMode             = std::uintptr_t (*)(std::uintptr_t);
+        FindMode       g_find_mode = nullptr;
+        std::uintptr_t g_return    = 0;      ///< A `ret` a skipped evaluation returns through.
+        std::uint64_t  g_tick      = 0;      ///< Camera evaluations so far.
+        std::uint64_t  g_sim_tick  = 0;      ///< Sim ticks so far, not counting frozen ones.
+        CameraCadence  g_cadence;            ///< Which sim ticks the cameras are evaluated on.
+        bool           g_step       = false; ///< The cameras are evaluated on the current tick.
         bool           g_evaluating = false;
 
 #pragma clang diagnostic push
@@ -46,6 +51,7 @@ namespace games::nfs::rivals {
         mem::MidHook g_post_frame_hook;
         mem::MidHook g_tick_hook;
         mem::MidHook g_destroy_hook;
+        mem::MidHook g_step_hook;
 #pragma clang diagnostic pop
 
         /// What the plugin knows about one Cinebot camera.
@@ -227,12 +233,18 @@ namespace games::nfs::rivals {
             return base;
         }
 
-        // Camera views' post-sim update entry, once at the end of every client tick.
+        // Camera views' post-sim update entry, once at the end of every client tick, before the
+        // cameras' own: decides whether they are evaluated on this tick.
         struct ViewsPostSim {
             [[maybe_unused]] static constexpr std::string_view name = "TickCamera";
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
-                if (!world_frozen()) {
+                if (world_frozen()) {
+                    return;
+                }
+                ++g_sim_tick;
+                g_step = g_cadence.on_tick(sim_tick_length());
+                if (g_step) {
                     ++g_tick;
                 }
             }
@@ -247,17 +259,51 @@ namespace games::nfs::rivals {
             }
         };
 
+        // In `CinebotCamera::postFrameUpdate`, where both paths of its clamp of the time step to
+        // 0.033 s meet: on the tick's own evaluation, gives Cinebot the span since the previous
+        // evaluation when that is longer than a camera step. Frame-driven evaluations keep the
+        // game's clamp.
+        struct StepClamped {
+            [[maybe_unused]] static constexpr std::string_view name = "TickCamera";
+
+            // The step and the clamped step, relative to rsp at the hook site: IDA's
+            // `[rsp+28h+arg_8]` and `[rsp+28h+arg_C]` (encoded as `[rsp+38h]` and `[rsp+3Ch]`):
+            // the two halves of rdx's home slot, 0x10 above rsp at entry, past the 0x28 bytes of
+            // the function's `push rdi` and `sub rsp, 20h`, after which rsp stays put up to the
+            // hook.
+            static constexpr std::size_t k_step_slot         = 0x38;
+            static constexpr std::size_t k_clamped_step_slot = 0x3C;
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                if (!g_evaluating) {
+                    return;
+                }
+                const auto dt      = mem::read<float>(regs.rsp + k_step_slot);
+                auto      &clamped = mem::span_at<float>(regs.rsp + k_clamped_step_slot, 1).front();
+                clamped            = cinebot_step_dt(dt, clamped);
+            }
+        };
+
         // Replaces the Cinebot camera's empty post-sim update: evaluates the shot as the game
         // would every frame and records it, then, unless the camera cut, puts back the shot shown
         // on screen, so that until the next frame's blend everything that reads the camera (the
         // HUD's sway among them, before the cameras' post-frame update) sees what is shown rather
         // than a shot ahead of it.
+        // On a tick that is not a camera step it does nothing; on a step the camera is evaluated
+        // with the sim time since the last step, as at 30 Hz, whatever the simulation's rate.
         void post_sim(std::uintptr_t camera, const void *const info) {
-            if (!active() || world_frozen()) {
+            if (!active() || world_frozen() || !g_step) {
                 return;
             }
+            alignas(16) std::array<std::byte, k_camera_info_size> stepped {};
+            std::ranges::copy(mem::span_at<const std::byte>(reinterpret_cast<std::uintptr_t>(info),
+                                                            k_camera_info_size),
+                              stepped.begin());
+            mem::span_at<float>(reinterpret_cast<std::uintptr_t>(stepped.data()) + k_camera_info_dt,
+                                1)
+                .front() = g_cadence.span();
             g_evaluating = true;
-            g_post_frame(camera, info);
+            g_post_frame(camera, stepped.data());
             g_evaluating = false;
             if (cameras().size() > k_max_tracked_cameras) {
                 cameras().clear();
@@ -265,6 +311,7 @@ namespace games::nfs::rivals {
             auto         &state = cameras()[camera];
             const CutHint hint  = evaluated_cut(camera, state);
             state.history.on_tick(g_tick,
+                                  g_sim_tick,
                                   mem::read<LinearTransform>(camera + k_camera_transform),
                                   mem::read<float>(camera + k_camera_fov),
                                   hint);
@@ -282,10 +329,25 @@ namespace games::nfs::rivals {
             }
         }
 
+        // The shot to show on a frame `factor` of the way through the latest tick: the camera at
+        // the playback delay behind it, or, while vehicles are not drawn between ticks, the newest
+        // shot, which matches the car as drawn. `std::nullopt` unless the camera was evaluated on
+        // the latest step.
+        auto shown_shot(const CameraHistory &history, float factor) -> std::optional<CameraShot> {
+            const float k = std::isnan(factor) ? 1.0F : std::clamp(factor, 0.0F, 1.0F);
+            auto shot     = history.frame(g_tick,
+                                          static_cast<double>(g_sim_tick) + static_cast<double>(k),
+                                          CameraCadence::delay_ticks(sim_tick_length()));
+            if (shot && !vehicles_interpolated()) {
+                shot = history.newest();
+            }
+            return shot;
+        }
+
         // Cinebot camera's post-frame update entry, camera in rcx and info in rdx: unless this is
-        // the tick's own evaluation, show the camera between its last two shots and return
-        // without evaluating. While the pause has frozen the world, hold the shot shown last
-        // instead, since evaluating against frozen cars keeps shaking the camera.
+        // the tick's own evaluation, show the camera between its shots and return without
+        // evaluating. While the pause has frozen the world, hold the shot shown last instead,
+        // since evaluating against frozen cars keeps shaking the camera.
         struct PostFrameEntry {
             [[maybe_unused]] static constexpr std::string_view name = "TickCamera";
 
@@ -306,7 +368,7 @@ namespace games::nfs::rivals {
                 }
                 auto      &state  = it->second;
                 const auto factor = mem::read<float>(regs.rdx + k_camera_info_factor);
-                state.shown       = state.history.frame(g_tick, factor);
+                state.shown       = shown_shot(state.history, factor);
                 if (!state.shown) {
                     record_event('R', regs.rcx, CutHint::none, false, factor);
                     return;
@@ -427,6 +489,12 @@ namespace hooks {
             nr::g_tick_hook.reset();
             nr::g_destroy_hook.reset();
             return false;
+        }
+        if (!addrs.cinebot_step_clamped ||
+            !nr::install_one<nr::StepClamped>(nr::g_step_hook, *addrs.cinebot_step_clamped)) {
+            logger::get()->warn("NFSRivals TickCameraHook: Cinebot time step clamp not hooked, the "
+                                "camera may misread the car's speed at simulation rates 30 does "
+                                "not divide");
         }
         logger::get()->info("NFSRivals TickCameraHook: installed (Cinebot vtable 0x{:X})", vtable);
         return true;

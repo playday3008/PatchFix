@@ -1042,6 +1042,10 @@ namespace games::nfs::rivals {
         }
         return VehicleStep {.latest = read_root(v->entity), .before = v->pose.sim()};
     }
+
+    auto vehicles_interpolated() -> bool {
+        return active();
+    }
 } // namespace games::nfs::rivals
 
 namespace hooks {
