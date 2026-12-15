@@ -6,6 +6,7 @@
 
 #include <array>
 #include <atomic>
+#include <bit>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -17,6 +18,7 @@
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/hooks/sim_rate.hpp"
 #include "games/nfs/rivals/registry.hpp"
 
 namespace hooks {
@@ -47,11 +49,13 @@ namespace hooks {
         // The game thread writes these from the post-apply hook and the INI watcher from
         // on_reload/on_disable, so every access holds g_mutex.
         struct Tracked {
-            TrackedSetting<bool>  unlock;
-            TrackedSetting<float> frame_cap;
-            TrackedSetting<float> background_cap;
-            TrackedSetting<bool>  vsync;
-            TrackedSetting<bool>  interpolate_poses;
+            TrackedSetting<bool>         unlock;
+            TrackedSetting<float>        frame_cap;
+            TrackedSetting<float>        background_cap;
+            TrackedSetting<bool>         vsync;
+            TrackedSetting<bool>         interpolate_poses;
+            TrackedSetting<bool>         single_player_fixed_tick;
+            TrackedSetting<std::int32_t> clamp_ticks;
         } g_tracked;
 
 #pragma clang diagnostic push
@@ -71,11 +75,25 @@ namespace hooks {
         };
         thread_local Pending t_pending;
 
-        std::atomic<float> g_sim_tick {0.0F}; ///< Tick length, once read from the game.
+        // `ForceSimRate` of the game's first GameTimeSettings apply, 0 before it. The game reads
+        // the launch option once at startup, so the first apply already holds the final rate.
+        std::atomic<std::uint32_t> g_sim_rate {0};
 
         template<typename T>
         auto field(std::uintptr_t object, std::size_t offset) -> T & {
             return mem::span_at<T>(object + offset, 1).front();
+        }
+
+        // Whether the simulation should run extra ticks after a slow frame: at a recorded rate
+        // other than 30 Hz, while SimRate has its plan, is on and asks for it. The plan check
+        // matters during SimRate's own install, where the registry still counts it enabled.
+        auto catches_up() -> bool {
+            namespace nr   = games::nfs::rivals;
+            auto &registry = nr::registry();
+            return std::bit_cast<std::uint32_t>(nr::sim_tick_length()) !=
+                       std::bit_cast<std::uint32_t>(nr::tick_length(nr::k_default_sim_rate)) &&
+                   nr::sim_rate_planned() && registry.enabled<nr::SimRateHook>() &&
+                   registry.config<nr::SimRateHook>().catch_up.get();
         }
 
         // Writes the overrides `cfg` asks for into a settings object of type `type_info`, or puts
@@ -102,6 +120,13 @@ namespace hooks {
                     field<float>(object, nr::k_gametime_max_inactive_variable_fps),
                     unlock ? std::optional(nr::frame_cap_value(cfg->background_cap.get()))
                            : std::nullopt);
+                const bool catch_up = cfg != nullptr && catches_up();
+                g_tracked.single_player_fixed_tick.apply(
+                    field<bool>(object, nr::k_gametime_single_player_fixed_tick),
+                    catch_up ? std::optional(false) : std::nullopt);
+                g_tracked.clamp_ticks.apply(
+                    field<std::int32_t>(object, nr::k_gametime_clamp_ticks),
+                    catch_up ? std::optional(nr::catch_up_ticks(g_sim_rate.load())) : std::nullopt);
             } else if (type_info == g_targets.renderdevice) {
                 g_tracked.vsync.apply(field<bool>(object, nr::k_renderdevice_vsync_enable),
                                       cfg != nullptr ? nr::vsync_value(cfg->vsync.get())
@@ -162,10 +187,29 @@ namespace hooks {
                 if (pending.object == 0) {
                     return;
                 }
-                auto &registry = games::nfs::rivals::registry();
+                namespace nr = games::nfs::rivals;
+                // Recorded before the overrides are applied, so the first apply already catches
+                // up at the new rate.
+                std::uint32_t rate = 0;
+                if (pending.type_info == g_targets.gametime) {
+                    rate = field<std::uint32_t>(pending.object, nr::k_gametime_force_sim_rate);
+                    if (rate == 0) {
+                        rate = nr::k_default_sim_rate;
+                    }
+                    std::uint32_t none = 0;
+                    if (g_sim_rate.compare_exchange_strong(none, rate)) {
+                        logger::get()->info(
+                            "NFSRivals SettingsOverrideHook: simulation runs at {} Hz",
+                            static_cast<int>(std::lround(1.0F / nr::tick_length(rate))));
+                    }
+                }
+                auto &registry = nr::registry();
                 apply(pending.type_info,
                       pending.object,
                       registry.enabled<Tag>() ? &registry.config<Tag>() : nullptr);
+                if (rate != 0) {
+                    nr::on_gametime_applied(rate);
+                }
             }
         };
     } // namespace
@@ -173,24 +217,13 @@ namespace hooks {
 
 namespace games::nfs::rivals {
     auto sim_tick_length() -> float {
-        using hooks::g_sim_tick;
-        using hooks::g_targets;
-        if (const float tick = g_sim_tick.load(std::memory_order_relaxed); tick > 0.0F) {
-            return tick;
-        }
-        const auto manager = mem::read<std::uintptr_t>(g_targets.manager_global);
-        const auto object  = manager != 0 ? g_targets.get(manager, g_targets.gametime)
-                                          : std::uintptr_t {0};
-        if (object == 0) {
-            return tick_length(k_default_sim_rate);
-        }
-        const auto  rate = mem::read<std::uint32_t>(object + k_gametime_force_sim_rate);
-        const float tick = tick_length(rate);
-        if (g_sim_tick.exchange(tick, std::memory_order_relaxed) == 0.0F) {
-            logger::get()->info("NFSRivals SettingsOverrideHook: simulation runs at {} Hz",
-                                static_cast<int>(std::lround(1.0F / tick)));
-        }
-        return tick;
+        return tick_length(hooks::g_sim_rate.load(std::memory_order_relaxed));
+    }
+
+    void reapply_settings() {
+        auto &reg = registry();
+        hooks::apply_registered(
+            reg.enabled<SettingsOverrideHook>() ? &reg.config<SettingsOverrideHook>() : nullptr);
     }
 } // namespace games::nfs::rivals
 

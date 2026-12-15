@@ -11,6 +11,7 @@
 #include "games/nfs/rivals/hooks/navmesh_unload.hpp"
 #include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/hooks/settings_override.hpp"
+#include "games/nfs/rivals/hooks/sim_rate.hpp"
 #include "games/nfs/rivals/hooks/tick_camera.hpp"
 #include "games/nfs/rivals/hooks/trace.hpp"
 #include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
@@ -20,6 +21,7 @@
 namespace games::nfs::rivals {
     /// Every Need for Speed Rivals hook, in the order the registry holds them.
     using AllHooks = hooks::hook_list<SettingsOverrideHook,
+                                      SimRateHook,
                                       VehicleInterpolationHook,
                                       TickCameraHook,
                                       WheelSpinHook,

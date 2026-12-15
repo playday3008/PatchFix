@@ -7,6 +7,7 @@
 #include "games/nfs/rivals/hooks/settings_override.hpp"
 
 using Catch::Approx;
+using games::nfs::rivals::catch_up_ticks;
 using games::nfs::rivals::frame_cap_value;
 using games::nfs::rivals::TrackedSetting;
 using games::nfs::rivals::vsync_value;
@@ -93,6 +94,19 @@ TEST_CASE("tick_length follows the simulation rate", "[nfs-rivals]") {
 TEST_CASE("tick_length falls back to 30 Hz for rates the engine cannot run", "[nfs-rivals]") {
     CHECK(games::nfs::rivals::tick_length(0) == Approx(1.0F / 30.0F));
     CHECK(games::nfs::rivals::tick_length(100000) == Approx(1.0F / 30.0F));
+}
+
+TEST_CASE("catch_up_ticks keeps full speed down to 15 FPS", "[nfs-rivals]") {
+    CHECK(catch_up_ticks(60) == 4);
+    CHECK(catch_up_ticks(50) == 4);
+    CHECK(catch_up_ticks(120) == 8);
+    CHECK(catch_up_ticks(20) == 2);
+    CHECK(catch_up_ticks(1) == 1);
+}
+
+TEST_CASE("catch_up_ticks treats an unusable rate as 30 Hz", "[nfs-rivals]") {
+    CHECK(catch_up_ticks(0) == 2);
+    CHECK(catch_up_ticks(100000) == 2);
 }
 
 TEST_CASE("TrackedSetting keeps a game value equal to the one the plugin wrote", "[nfs-rivals]") {

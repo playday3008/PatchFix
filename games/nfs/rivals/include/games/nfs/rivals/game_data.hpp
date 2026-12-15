@@ -121,6 +121,10 @@ namespace games {
             /// factor, after the frame's ticks and before the frame-interpolation pass, the
             /// PostFrame update pass and the camera update.
             std::optional<std::uintptr_t> client_frame_factor;
+            /// In the client update, `mov [rsp+20h], rsi` setting up the call that runs this
+            /// frame's ticks; reached once per frame on every path, before the ticks and the
+            /// frame-interpolation pass.
+            std::optional<std::uintptr_t> client_frame_start;
             /// In `ClientRaceVehicleComponent::onFrameInterpolationUpdate`, the
             /// `test byte [rbx+28h], 10h` right after the call that resets the entity root to the
             /// raw physics pose, with the component in `rbx`.
@@ -276,6 +280,7 @@ namespace games {
             {.name="HUD_SWAY_VELOCITY",         .field=&ResolvedAddresses::hud_sway_velocity,              .offset=0x00,  .bytes="44 0F 28 4C 24 20 44 0F 28 05 ? ? ? ? 48 8B 4B 40"},
             {.name="HUD_SWAY_ACCELERATION",     .field=&ResolvedAddresses::hud_sway_acceleration,          .offset=0x07,  .bytes="0F 28 9F 50 23 00 00 48 8B 4B 48 41 0F 28 D0 41 0F 28 C9"},
             {.name="CLIENT_FRAME_FACTOR",       .field=&ResolvedAddresses::client_frame_factor,            .offset=0x0F,  .bytes="F3 41 0F 10 46 10 E8 ? ? ? ? 48 8B 4B 78 F3 0F 10 7D CF 48 85 C9 0F 84"},
+            {.name="CLIENT_FRAME_START",        .field=&ResolvedAddresses::client_frame_start,             .offset=0x00,  .bytes="48 89 74 24 20 45 0F B6 CC 4D 8B C6 48 8D 55 CF 48 8B CB E8"},
             {.name="FX_GROUP_UPDATE",           .field=&ResolvedAddresses::fx_group_update,                .offset=0x00,  .bytes="40 55 41 54 41 55 41 56 41 57 48 8D AC 24 00 E7 FF FF B8 00 1A 00 00 E8 ? ? ? ? 48 2B E0 48 C7 45 88 FE FF FF FF"},
             {.name="FX_WHEEL_PLACED",           .field=&ResolvedAddresses::fx_wheel_placed,                .offset=0x00,  .bytes="48 8D 57 50 48 8D 4D 04 E8 ? ? ? ? 48 8B 5D A0 48 8B 0B 48 81 C1 6C 03 00 00"},
             {.name="EFFECT_SET_TRANSFORM_REF",  .field=&ResolvedAddresses::effect_set_transform_ref,       .offset=0x17,  .bytes="89 77 0C 48 8D 5F 30 BE 04 00 00 00 0F 1F 44 00 00 4C 8D 45 B0 8B 13 48 8B 0D ? ? ? ? E8"},

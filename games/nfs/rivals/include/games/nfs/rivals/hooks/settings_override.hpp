@@ -35,6 +35,14 @@ namespace games::nfs::rivals {
     /// `GameTimeSettings.ForceSimRate` (u32): simulation ticks per second, read once when the
     /// game starts; 30 unless a `-GameTime.ForceSimRate` launch option sets it.
     inline constexpr std::size_t k_gametime_force_sim_rate = 0x30;
+    /// `GameTimeSettings.EnableSinglePlayerFixedTick` (bool): with `ForceSinglePlayerFixedTick`,
+    /// which the client sets when a single-player level starts, caps a frame's time step at one
+    /// tick.
+    inline constexpr std::size_t k_gametime_single_player_fixed_tick = 0x56;
+    /// `GameTimeSettings.ClampTicks` (i32): most simulation ticks the engine runs in one frame;
+    /// ticks due beyond it are dropped, so a frame slower than that slows the game. 1 in the
+    /// shipped data.
+    inline constexpr std::size_t k_gametime_clamp_ticks = 0x44;
     /// `GameTimeSettings.MaxVariableFps` (float): frame cap in that mode; below 1 is uncapped.
     inline constexpr std::size_t k_gametime_max_variable_fps = 0x34;
     /// `GameTimeSettings.MaxInactiveVariableFps` (float): frame cap in that mode while the window
@@ -61,9 +69,26 @@ namespace games::nfs::rivals {
         return 1.0F / static_cast<float>(rate);
     }
 
-    /// Length in seconds of the running game's simulation tick, from `ForceSimRate`; a 30 Hz tick
-    /// until the game has registered its settings. Needs SettingsOverride installed.
+    /// Lowest frame rate at which the simulation still runs at full speed with SimCatchUp.
+    inline constexpr std::uint32_t k_catch_up_min_fps = 15;
+
+    /// `ClampTicks` that lets the simulation at `rate` ticks per second keep up down to
+    /// `k_catch_up_min_fps`, taking `rate` as 30 when `tick_length` would.
+    [[nodiscard]] constexpr auto catch_up_ticks(std::uint32_t rate) -> std::int32_t {
+        if (rate == 0 || rate > k_max_sim_rate) {
+            rate = k_default_sim_rate;
+        }
+        return static_cast<std::int32_t>((rate + k_catch_up_min_fps - 1) / k_catch_up_min_fps);
+    }
+
+    /// Length in seconds of the running game's simulation tick, at the `ForceSimRate` of the
+    /// game's first `GameTimeSettings` apply; a 30 Hz tick before it. Needs SettingsOverride
+    /// installed.
     [[nodiscard]] auto sim_tick_length() -> float;
+
+    /// Applies the overrides again to every settings object the game has registered, for a hook
+    /// whose state they depend on and that installs after SettingsOverride.
+    void reapply_settings();
 
     /// Frame cap to write for an INI cap: `cap` when it is finite and at least 1, otherwise 0,
     /// which the engine treats as uncapped. NaN and infinities never reach the engine.
