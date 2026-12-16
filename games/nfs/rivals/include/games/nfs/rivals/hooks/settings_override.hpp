@@ -144,6 +144,11 @@ namespace games::nfs::rivals {
             }
         }
 
+        /// Records `value` as the game's, from a hook on the game's own write rather than from
+        /// the field, so that a write equal to the plugin's value still counts. The plugin keeps
+        /// holding the field.
+        void record(T value) { game_ = value; }
+
         /// Puts the game's value back into `field` when the plugin holds it, and lets go of it.
         /// Called before the game rewrites its settings, so that what is read afterwards is what
         /// the game wrote, even when it equals the plugin's value.

@@ -22,6 +22,10 @@ namespace games::nfs::rivals {
     /// enters it while this is set and the window is active, and leaves it otherwise. Written by
     /// the options menu, Alt+Enter and the profile load; saved to the profile.
     inline constexpr std::size_t k_display_fullscreen = 0x71;
+    /// `DxDisplaySettings.FullscreenWidth` and `FullscreenHeight` (u32): the resolution the
+    /// player chose in the options menu.
+    inline constexpr std::size_t k_display_fullscreen_width  = 0x2C;
+    inline constexpr std::size_t k_display_fullscreen_height = 0x28;
 
     /// Whether a proposed window position change only moves the window, so the borderless window
     /// follows it to the monitor it lands on: it moves (`no_move` clear) and keeps the window's
@@ -58,7 +62,9 @@ namespace hooks {
             &Addrs::renderer_present,
             &Addrs::profile_save_fullscreen,
         });
-        static constexpr auto optional_patterns = std::array<PatternField, 0> {};
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
+            &Addrs::renderer_set_fullscreen,
+        });
 
         struct Config : config_base<Config> {
             ini_field<bool> borderless {"Display", "Borderless", false};

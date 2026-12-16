@@ -45,6 +45,11 @@ namespace games::nfs::rivals {
         TrackedSetting<bool>     g_fullscreen;
         std::atomic<bool>        g_forcing {false};      ///< Present holds Fullscreen off.
         std::atomic<std::int8_t> g_game_fullscreen {-1}; ///< The player's choice, -1 unknown.
+        /// Value the game last passed to the renderer's setFullscreen, for present to record;
+        /// -1 once recorded.
+        std::atomic<std::int8_t> g_set_fullscreen {-1};
+        /// DxDisplaySettings last seen by present, 0 before; read by the window's thread.
+        std::atomic<std::uintptr_t> g_display_settings {0};
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
@@ -52,6 +57,7 @@ namespace games::nfs::rivals {
         mem::MidHook g_wndproc_hook;
         mem::MidHook g_present_hook;
         mem::MidHook g_save_hook;
+        mem::MidHook g_set_fullscreen_hook;
 #pragma clang diagnostic pop
 
         auto enabled() -> bool {
@@ -80,15 +86,47 @@ namespace games::nfs::rivals {
             return static_cast<DWORD>(GetWindowLongPtrA(hwnd, index));
         }
 
-        // Puts back the styles and placement saved before borderless was applied. The renderer
-        // rebuilds its windowed buffers from the client area this leaves, and enters exclusive
-        // fullscreen from there if the player chose it. The window stays minimized if it is, and
-        // is otherwise shown in its normal state, even if it was captured minimized.
+        // Window rect for the saved window at `normal`'s position, with a client area of the
+        // resolution the player chose, which may have changed while borderless; `normal` while
+        // that resolution is not known.
+        auto chosen_rect(const RECT &normal) -> RECT {
+            const auto settings = g_display_settings.load(std::memory_order_relaxed);
+            if (settings == 0) {
+                return normal;
+            }
+            const auto width  = mem::read<std::uint32_t>(settings + k_display_fullscreen_width);
+            const auto height = mem::read<std::uint32_t>(settings + k_display_fullscreen_height);
+            if (width == 0 || height == 0) {
+                return normal;
+            }
+            RECT rect {
+                .left   = 0,
+                .top    = 0,
+                .right  = static_cast<LONG>(width),
+                .bottom = static_cast<LONG>(height),
+            };
+            if (AdjustWindowRectEx(&rect, g_saved.style, FALSE, g_saved.ex_style) == FALSE) {
+                return normal;
+            }
+            return RECT {
+                .left   = normal.left,
+                .top    = normal.top,
+                .right  = normal.left + (rect.right - rect.left),
+                .bottom = normal.top + (rect.bottom - rect.top),
+            };
+        }
+
+        // Puts back the styles and placement saved before borderless was applied, with the client
+        // area sized to the resolution the player chose. The renderer rebuilds its windowed
+        // buffers from that client area, and enters exclusive fullscreen from there if the player
+        // chose it. The window stays minimized if it is, and is otherwise shown in its normal
+        // state, even if it was captured minimized.
         void restore(HWND hwnd) {
             SetWindowLongPtrA(hwnd, GWL_STYLE, LONG_PTR {g_saved.style});
             SetWindowLongPtrA(hwnd, GWL_EXSTYLE, LONG_PTR {g_saved.ex_style});
-            WINDOWPLACEMENT placement = g_saved.placement;
-            placement.flags           = 0;
+            WINDOWPLACEMENT placement  = g_saved.placement;
+            placement.flags            = 0;
+            placement.rcNormalPosition = chosen_rect(placement.rcNormalPosition);
             placement.showCmd = IsIconic(hwnd) != FALSE ? SW_SHOWMINNOACTIVE : SW_SHOWNOACTIVATE;
             SetWindowPlacement(hwnd, &placement);
             SetWindowPos(hwnd,
@@ -254,6 +292,12 @@ namespace games::nfs::rivals {
                 if (settings == 0) {
                     return;
                 }
+                g_display_settings.store(settings, std::memory_order_relaxed);
+                // The menu's and Alt+Enter's choice counts even when it equals the forced value.
+                if (const auto set = g_set_fullscreen.exchange(-1, std::memory_order_relaxed);
+                    set >= 0) {
+                    g_fullscreen.record(set != 0);
+                }
                 const bool on    = enabled();
                 auto      &field = mem::span_at<bool>(settings + k_display_fullscreen, 1).front();
                 g_fullscreen.apply(field, on ? std::optional(false) : std::nullopt);
@@ -263,6 +307,17 @@ namespace games::nfs::rivals {
                 }
                 g_game_fullscreen.store(game, std::memory_order_relaxed);
                 g_forcing.store(on, std::memory_order_relaxed);
+            }
+        };
+
+        // Renderer's setFullscreen, before it writes the setting; the value in dl. The client's
+        // fullscreen message and Alt+Enter set Fullscreen through it, so this sees the player's
+        // choice even where the field does not change.
+        struct SetFullscreen {
+            [[maybe_unused]] static constexpr std::string_view name = "Borderless";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                g_set_fullscreen.store((regs.rdx & 0xFFU) != 0 ? 1 : 0, std::memory_order_relaxed);
             }
         };
 
@@ -332,6 +387,20 @@ namespace hooks {
         nr::g_save_hook    = std::move(*save);
         nr::g_present_hook = std::move(*present);
         nr::g_wndproc_hook = std::move(*wndproc);
+
+        if (addrs.renderer_set_fullscreen) {
+            if (auto set = mem::hook::make<nr::SetFullscreen>(*addrs.renderer_set_fullscreen)) {
+                nr::g_set_fullscreen_hook = std::move(*set);
+            } else {
+                logger::get()->warn(
+                    "NFSRivals BorderlessHook: setFullscreen hook failed ({}), turning "
+                    "fullscreen off in the menu is not saved while borderless",
+                    set.error());
+            }
+        } else {
+            logger::get()->warn("NFSRivals BorderlessHook: setFullscreen not found, turning "
+                                "fullscreen off in the menu is not saved while borderless");
+        }
 
         logger::get()->info("NFSRivals BorderlessHook: installed (WndProc at 0x{:X})",
                             addrs.base_wndproc.value());

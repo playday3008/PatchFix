@@ -47,6 +47,10 @@ namespace games {
             /// In the profile save of the display settings, `mov rbx, [rsp+30h]` right after
             /// `setnz r8b` turned `RenderDevice.Fullscreen` into the `FullscreenEnabled` value.
             std::optional<std::uintptr_t> profile_save_fullscreen;
+            /// Entry of the renderer's setFullscreen(renderer, fullscreen), fullscreen in `dl`;
+            /// the client's `ClientWantFullscreenMessage` handler and its Alt+Enter handling
+            /// write `RenderDevice.Fullscreen` through it.
+            std::optional<std::uintptr_t> renderer_set_fullscreen;
             /// `lea rdx, AntSettings TypeInfo`; `mov rcx, [SettingsManager]`; `call getByType`,
             /// followed by a read of `InterpolatePoses`.
             std::optional<std::uintptr_t> ant_settings_ref;
@@ -256,6 +260,7 @@ namespace games {
             {.name="BASE_WNDPROC",              .field=&ResolvedAddresses::base_wndproc,              .offset=0x00, .bytes="4C 89 4C 24 58 4D 8B F0 44 8B EA 4C 8B F9 81 FA 0D 03 00 00"},
             {.name="RENDERER_PRESENT",          .field=&ResolvedAddresses::renderer_present,          .offset=0x0C, .bytes="44 0F B6 EA 48 8B D9 E8 ? ? ? ? 48 8B 43 10 48 89 43 20 48 8B 8B F0 00 00 00"},
             {.name="PROFILE_SAVE_FULLSCREEN",   .field=&ResolvedAddresses::profile_save_fullscreen,   .offset=0x08, .bytes="44 38 40 71 41 0F 95 C0 48 8B 5C 24 30 48 83 C4 20 5F E9"},
+            {.name="RENDERER_SET_FULLSCREEN",   .field=&ResolvedAddresses::renderer_set_fullscreen,   .offset=0x00, .bytes="48 8B 41 78 88 50 71 C3"},
             {.name="MAIN_PAUSE_SCALE",          .field=&ResolvedAddresses::main_pause_scale,          .offset=0x00, .bytes="F2 44 0F 10 05 ? ? ? ? 44 38 76 22 74 ? 0F 57 C0 EB ? 41 0F 28 C0 48 8B 05 ? ? ? ?"},
             {.name="SERVER_UPDATE_TIME",        .field=&ResolvedAddresses::server_update_time,        .offset=0x0C, .bytes="84 C0 75 08 0F 57 F6 0F 28 FE 8B EB 0F 28 CE 48 8B 8E C0 00 00 00"},
             {.name="PHYSICS_ENABLE_CHECK",      .field=&ResolvedAddresses::physics_enable_check,      .offset=0x00, .bytes="48 8B 86 C0 01 00 00 80 78 3C 00 75 ? 48 8B 8E 70 02 00 00 E8"},

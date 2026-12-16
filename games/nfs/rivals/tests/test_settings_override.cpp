@@ -129,3 +129,32 @@ TEST_CASE("TrackedSetting release leaves a field it does not hold alone", "[nfs-
     setting.release(field);
     CHECK(field);
 }
+
+TEST_CASE("TrackedSetting records a game write equal to the value it holds", "[nfs-rivals]") {
+    TrackedSetting<bool> setting;
+    bool                 field = true;
+    setting.apply(field, false);
+    // The player turns the setting off while the plugin holds it off: the write changes nothing
+    // in the field, but is the game's.
+    setting.record(false);
+    field = false;
+    setting.apply(field, false);
+    CHECK(setting.game() == false);
+    setting.apply(field, std::nullopt);
+    CHECK_FALSE(field);
+}
+
+TEST_CASE("TrackedSetting keeps a recorded value until the game writes the field", "[nfs-rivals]") {
+    TrackedSetting<bool> setting;
+    bool                 field = false;
+    setting.apply(field, false);
+    // Recorded before the game's own write reaches the field.
+    setting.record(true);
+    setting.apply(field, false);
+    CHECK(setting.game() == true);
+    field = true;
+    setting.apply(field, false);
+    CHECK_FALSE(field);
+    setting.apply(field, std::nullopt);
+    CHECK(field);
+}
