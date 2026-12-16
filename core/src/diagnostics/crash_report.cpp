@@ -19,6 +19,10 @@
 #include "core/diagnostics/stack_walker.hpp"
 #include "core/util/format.hpp"
 
+// True from the start of ntdll's process shutdown, before any DLL detaches. Exported by ntdll
+// but declared in no SDK header.
+extern "C" __declspec(dllimport) auto NTAPI RtlDllShutdownInProgress() -> BOOLEAN;
+
 namespace diagnostics {
     namespace {
         // Hex digits of an address on this architecture, as a {:0{}X} width.
@@ -389,11 +393,18 @@ namespace diagnostics {
         }
     }
 
-    ReportGate::ReportGate() noexcept
-        : m_held(g_reporter.compare_exchange_strong(m_holder,
+    ReportGate::ReportGate() noexcept {
+        // A refused gate still records its holder, so reentered() keeps meaning a fault raised
+        // while this thread reports.
+        if (RtlDllShutdownInProgress() != FALSE) {
+            m_holder = g_reporter.load(std::memory_order_relaxed);
+            return;
+        }
+        m_held = g_reporter.compare_exchange_strong(m_holder,
                                                     GetCurrentThreadId(),
                                                     std::memory_order_acquire,
-                                                    std::memory_order_relaxed)) {}
+                                                    std::memory_order_relaxed);
+    }
 
     auto ReportGate::reentered() const noexcept -> bool {
         return m_holder == GetCurrentThreadId();

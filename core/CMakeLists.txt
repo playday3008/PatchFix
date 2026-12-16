@@ -37,6 +37,7 @@ target_link_libraries(PatchFix.Core.Interface INTERFACE
     HookingPatterns
     mINI
     spdlog::spdlog_header_only
+    ntdll
     version
     winmm
 )
