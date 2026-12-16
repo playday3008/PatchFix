@@ -11,6 +11,7 @@
 #include <chrono>
 #include <mutex>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -19,6 +20,7 @@
 
 #include "core/logger.hpp"
 
+#include "core/diagnostics/seh_guard.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
@@ -1008,21 +1010,33 @@ namespace games::nfs::rivals {
             }
         };
 
+        // What light_post_physics does after the game's update, under the SEH guard as a mid hook
+        // callback would be: a fault stops interpolating, as it does for the other callbacks.
+        struct NoteLight : VehicleCallback {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(std::uintptr_t light) {
+                const CallbackScope                                         scope;
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
+                if (!active()) {
+                    return;
+                }
+                const auto it =
+                    vehicles().find(mem::read<std::uintptr_t>(light + k_light_vehicle_component));
+                if (it != vehicles().end() &&
+                    std::ranges::find(it->second.lights, light) == it->second.lights.end()) {
+                    it->second.lights.push_back(light);
+                }
+            }
+        };
+
         // Light component's post-physics update, once per sim tick: runs the game's, then notes
         // the light under its vehicle so that every frame FrameStart publishes the drawn pose over
-        // the simulated one this just published.
+        // the simulated one this just published. The game's update runs outside the guard, so a
+        // fault in it stays the game's own.
         void light_post_physics(std::uintptr_t light, const void *const update_info) {
             g_light_update(light, update_info);
-            const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
-            if (!active()) {
-                return;
-            }
-            const auto it =
-                vehicles().find(mem::read<std::uintptr_t>(light + k_light_vehicle_component));
-            if (it != vehicles().end() &&
-                std::ranges::find(it->second.lights, light) == it->second.lights.end()) {
-                it->second.lights.push_back(light);
-            }
+            std::ignore = diagnostics::guarded_call<NoteLight>(light);
         }
 
         // Wraps the light component's post-physics update with the function above, after checking
@@ -1049,37 +1063,62 @@ namespace games::nfs::rivals {
             }
         }
 
+        // The values an aero component starts a tick from.
+        struct ReadAeroBefore : VehicleCallback {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(std::uintptr_t aero, AeroValues *before) {
+                const CallbackScope scope;
+                *before = read_aero(aero);
+            }
+        };
+
+        // What aero_update does after the game's update.
+        struct NoteAero : VehicleCallback {
+            [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
+
+            [[maybe_unused]] static void operator()(std::uintptr_t aero, const AeroValues *before) {
+                const CallbackScope                                         scope;
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
+                if (!active()) {
+                    return;
+                }
+                const auto vehicle = mem::read<std::uintptr_t>(aero + k_aero_vehicle_component);
+                const auto it      = vehicles().find(vehicle);
+                if (tracing()) {
+                    static std::array<bool, 2> logged {};
+                    const bool                 tracked = it != vehicles().end();
+                    if (!std::exchange(logged.at(tracked ? 1 : 0), true)) {
+                        logger::get()->info("[Trace] aero component {:#x} vehicle {:#x} tracked={}",
+                                            aero,
+                                            vehicle,
+                                            tracked ? 1 : 0);
+                    }
+                }
+                if (it != vehicles().end()) {
+                    auto      &list  = it->second.aero;
+                    const auto found = std::ranges::find(list, aero, &Aero::component);
+                    if (found == list.end()) {
+                        list.push_back({.component = aero, .prev = *before, .tick = g_tick_count});
+                    } else {
+                        found->prev = *before;
+                        found->tick = g_tick_count;
+                    }
+                }
+            }
+        };
+
         // Active aero component's per-tick update: runs the game's, then notes the component under
         // its vehicle with the values it started from, so that every frame FrameStart publishes
-        // values between those and the ones this tick reached.
+        // values between those and the ones this tick reached. The game's update runs outside the
+        // guard, so a fault in it stays the game's own; if reading the starting values faulted
+        // there is nothing to note.
         auto aero_update(std::uintptr_t aero, const void *const update_info) -> std::uintptr_t {
-            const AeroValues before = read_aero(aero);
-            const auto       result = g_aero_update(aero, update_info);
-            const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
-            if (!active()) {
-                return result;
-            }
-            const auto vehicle = mem::read<std::uintptr_t>(aero + k_aero_vehicle_component);
-            const auto it      = vehicles().find(vehicle);
-            if (tracing()) {
-                static std::array<bool, 2> logged {};
-                const bool                 tracked = it != vehicles().end();
-                if (!std::exchange(logged.at(tracked ? 1 : 0), true)) {
-                    logger::get()->info("[Trace] aero component {:#x} vehicle {:#x} tracked={}",
-                                        aero,
-                                        vehicle,
-                                        tracked ? 1 : 0);
-                }
-            }
-            if (it != vehicles().end()) {
-                auto      &list  = it->second.aero;
-                const auto found = std::ranges::find(list, aero, &Aero::component);
-                if (found == list.end()) {
-                    list.push_back({.component = aero, .prev = before, .tick = g_tick_count});
-                } else {
-                    found->prev = before;
-                    found->tick = g_tick_count;
-                }
+            AeroValues first {};
+            const bool read   = diagnostics::guarded_call<ReadAeroBefore>(aero, &first);
+            const auto result = g_aero_update(aero, update_info);
+            if (read) {
+                std::ignore = diagnostics::guarded_call<NoteAero>(aero, &first);
             }
             return result;
         }

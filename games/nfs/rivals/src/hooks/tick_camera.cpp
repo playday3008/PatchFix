@@ -9,15 +9,18 @@
 #include <chrono>
 #include <optional>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
 #include "core/logger.hpp"
 
+#include "core/diagnostics/seh_guard.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
 #include "games/nfs/rivals/registry.hpp"
@@ -284,6 +287,58 @@ namespace games::nfs::rivals {
             }
         };
 
+        // The body of the post-sim update, under the SEH guard as a mid hook callback would be. Its
+        // scope is for the vehicle interpolation lock the anchoring takes.
+        struct PostSimBody {
+            [[maybe_unused]] static constexpr std::string_view name = "TickCamera";
+
+            static void on_fault() {
+                g_evaluating = false;
+                release_after_fault();
+            }
+
+            [[maybe_unused]] static void operator()(std::uintptr_t camera, const void *const info) {
+                const CallbackScope scope;
+                if (!active() || world_frozen() || !g_step) {
+                    return;
+                }
+                alignas(16) std::array<std::byte, k_camera_info_size> stepped {};
+                std::ranges::copy(
+                    mem::span_at<const std::byte>(reinterpret_cast<std::uintptr_t>(info),
+                                                  k_camera_info_size),
+                    stepped.begin());
+                mem::span_at<float>(reinterpret_cast<std::uintptr_t>(stepped.data()) +
+                                        k_camera_info_dt,
+                                    1)
+                    .front() = g_cadence.span();
+                g_evaluating = true;
+                g_post_frame(camera, stepped.data());
+                g_evaluating = false;
+                if (cameras().size() > k_max_tracked_cameras) {
+                    cameras().clear();
+                }
+                auto         &state = cameras()[camera];
+                const CutHint hint  = evaluated_cut(camera, state);
+                state.history.on_tick(g_tick,
+                                      g_sim_tick,
+                                      mem::read<LinearTransform>(camera + k_camera_transform),
+                                      mem::read<float>(camera + k_camera_fov),
+                                      hint);
+                bool anchored = false;
+                if (state.history.snapped() && !insert_shot(camera)) {
+                    if (const auto step = player_vehicle_step()) {
+                        anchored = state.history.anchor(step->latest, step->before);
+                    }
+                }
+                record_event('T', camera, hint, state.history.snapped(), 0.0F, anchored);
+                if (state.history.snapped()) {
+                    state.shown.reset();
+                } else if (state.shown) {
+                    write_shot(camera, *state.shown);
+                }
+            }
+        };
+
         // Replaces the Cinebot camera's empty post-sim update: evaluates the shot as the game
         // would every frame and records it, then, unless the camera cut, puts back the shot shown
         // on screen, so that until the next frame's blend everything that reads the camera (the
@@ -291,42 +346,11 @@ namespace games::nfs::rivals {
         // than a shot ahead of it.
         // On a tick that is not a camera step it does nothing; on a step the camera is evaluated
         // with the sim time since the last step, as at 30 Hz, whatever the simulation's rate.
+        // A fault in the body leaves the empty update the slot held. No dead flag is needed: the
+        // body never runs again, and on_fault has cleared g_evaluating; the camera history it fed
+        // goes stale, and stale history yields no shot.
         void post_sim(std::uintptr_t camera, const void *const info) {
-            if (!active() || world_frozen() || !g_step) {
-                return;
-            }
-            alignas(16) std::array<std::byte, k_camera_info_size> stepped {};
-            std::ranges::copy(mem::span_at<const std::byte>(reinterpret_cast<std::uintptr_t>(info),
-                                                            k_camera_info_size),
-                              stepped.begin());
-            mem::span_at<float>(reinterpret_cast<std::uintptr_t>(stepped.data()) + k_camera_info_dt,
-                                1)
-                .front() = g_cadence.span();
-            g_evaluating = true;
-            g_post_frame(camera, stepped.data());
-            g_evaluating = false;
-            if (cameras().size() > k_max_tracked_cameras) {
-                cameras().clear();
-            }
-            auto         &state = cameras()[camera];
-            const CutHint hint  = evaluated_cut(camera, state);
-            state.history.on_tick(g_tick,
-                                  g_sim_tick,
-                                  mem::read<LinearTransform>(camera + k_camera_transform),
-                                  mem::read<float>(camera + k_camera_fov),
-                                  hint);
-            bool anchored = false;
-            if (state.history.snapped() && !insert_shot(camera)) {
-                if (const auto step = player_vehicle_step()) {
-                    anchored = state.history.anchor(step->latest, step->before);
-                }
-            }
-            record_event('T', camera, hint, state.history.snapped(), 0.0F, anchored);
-            if (state.history.snapped()) {
-                state.shown.reset();
-            } else if (state.shown) {
-                write_shot(camera, *state.shown);
-            }
+            std::ignore = diagnostics::guarded_call<PostSimBody>(camera, info);
         }
 
         // The shot to show on a frame `factor` of the way through the latest tick: the camera at
