@@ -43,6 +43,14 @@ namespace games::nfs::rivals {
         // Set once any Pause callback faulted: the world is never frozen again this session, since
         // a world frozen only in part is worse than one that does not pause.
         std::atomic<bool> g_pause_dead {false};
+
+        // PauseFrame on another thread can store g_freeze after a fault cleared it, so every
+        // reader goes through here.
+        auto frozen() -> bool {
+            return g_freeze.load(std::memory_order_relaxed) &&
+                   !g_pause_dead.load(std::memory_order_relaxed);
+        }
+
         // Whether the client updater gates skip, written only by PauseFrame, once a frame before
         // the client's passes, or at its own fault. A fault elsewhere ends the freeze at the next
         // frame instead of in the middle of a pass, so no updater whose prepare was skipped is
@@ -468,7 +476,7 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const CallbackScope scope;
-                if (g_freeze.load(std::memory_order_relaxed)) {
+                if (frozen()) {
                     regs.xmm6 = {};
                     regs.xmm7 = {};
                     regs.rbp  = 0;
@@ -484,8 +492,7 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const CallbackScope scope;
-                if (g_freeze.load(std::memory_order_relaxed) &&
-                    regs.rsi == client_physics_manager()) {
+                if (frozen() && regs.rsi == client_physics_manager()) {
                     regs.rip = g_physics_off_branch;
                     g_physics_skipped.fetch_add(1, std::memory_order_relaxed);
                 }
@@ -500,7 +507,7 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const CallbackScope scope;
-                if (g_freeze.load(std::memory_order_relaxed)) {
+                if (frozen()) {
                     g_rumble_clear(regs.rcx);
                     regs.rax = 0;
                     regs.rip = g_rumble_return;
@@ -517,7 +524,7 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const CallbackScope scope;
-                if (!g_freeze.load(std::memory_order_relaxed)) {
+                if (!frozen()) {
                     return;
                 }
                 const std::uintptr_t stopwatch = regs.rbx;
@@ -538,7 +545,7 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const CallbackScope scope;
-                if (!g_freeze.load(std::memory_order_relaxed)) {
+                if (!frozen()) {
                     return;
                 }
                 const std::uintptr_t player  = regs.rbx;
@@ -577,7 +584,7 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const CallbackScope scope;
-                if (!g_freeze.load(std::memory_order_relaxed)) {
+                if (!frozen()) {
                     return;
                 }
                 alignas(16) thread_local std::array<std::byte, k_info_copy_size> frozen_info {};
@@ -650,7 +657,7 @@ namespace games::nfs::rivals {
     } // namespace
 
     auto world_frozen() -> bool {
-        return g_freeze.load(std::memory_order_relaxed);
+        return frozen();
     }
 
     auto last_main() -> std::uintptr_t {
