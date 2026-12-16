@@ -9,8 +9,19 @@ namespace games::tr::tr2013 {
     struct NxSettingsImpl;
 
     /// The game shell, RTTI `cdc::PCGameShell` (0x7E0 bytes, ctor `sub_53B4C0`), kept in
-    /// `dword_147B3B0`. Vtable slot 2 is `GetAspectRatio`. Left opaque.
+    /// `dword_147B3B0`. Its vtable is `PCGameShellVtable`. Left opaque.
     struct PCGameShell;
+
+    /// Vtable of `cdc::PCGameShell`. Not fully mapped: only the slot the cinematic camera calls.
+    struct PCGameShellVtable {
+        /// GetAspectRatio(): the shell's aspect ratio, returned in st(0). The method is
+        /// __thiscall; __fastcall with an unused edx matches it.
+        using GetAspectRatio = float(__fastcall *)(PCGameShell *self, void *edx);
+
+        std::array<const void *, 2> _pad00;
+        GetAspectRatio              get_aspect_ratio; ///< +0x08
+    };
+    static_assert(0x08 == offsetof(PCGameShellVtable, get_aspect_ratio));
 
     /// Scaleform movie interface, RTTI `IScaleformMovieInstance`; the UI creates either a
     /// `ScaleformMovieInstance` (`sub_AC2E50`) or a `ScaleformChildMovieInstance` (`sub_AC2AD0`).

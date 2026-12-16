@@ -14,6 +14,7 @@
 #include "core/hooks/registry/ini_field.hpp"
 
 #include "games/tr/2013/game_data.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace games::tr::tr2013 {
     struct CinematicAspectHook {};
@@ -29,7 +30,6 @@ namespace games::tr::tr2013 {
         constexpr std::uint32_t k_mod_disp8       = 0b01U;
         constexpr std::uint32_t k_rm_sib          = 4U;
         constexpr std::uint32_t k_reg_esp         = 4U;
-        constexpr std::uint32_t k_slot_offset     = 8U;
 
         const auto [opcode, modrm_byte, disp] = code;
         if (opcode != k_op_mov_r32_rm32) {
@@ -38,7 +38,7 @@ namespace games::tr::tr2013 {
         const std::uint32_t modrm = modrm_byte;
         const std::uint32_t reg   = (modrm >> 3U) & 0x7U;
         if ((modrm >> 6U) != k_mod_disp8 || (modrm & 0x7U) == k_rm_sib || reg == k_reg_esp ||
-            disp != k_slot_offset) {
+            disp != offsetof(PCGameShellVtable, get_aspect_ratio)) {
             return std::nullopt;
         }
         return static_cast<std::uint8_t>(reg);

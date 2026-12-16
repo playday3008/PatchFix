@@ -30,7 +30,7 @@ namespace hooks {
         constexpr float k_max_aspect = 16.0F / 9.0F;
 
         // PCGameShell::GetAspectRatio, taken from the vtable at the call site.
-        using GetAspectRatio = float(__fastcall *)(games::tr::tr2013::PCGameShell *self, void *edx);
+        using GetAspectRatio = games::tr::tr2013::PCGameShellVtable::GetAspectRatio;
         std::atomic<GetAspectRatio> g_original {nullptr};
 
 #pragma clang diagnostic push
