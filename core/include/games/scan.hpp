@@ -1,11 +1,16 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
+#include <concepts>
+#include <expected>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -26,13 +31,18 @@ namespace games {
         std::vector<std::string> superseded;
     };
 
+    /// Satisfied by a callable with the shape of `patterns::find_unique`: `match(name, bytes,
+    /// offset)` returning the resolved address or a log-ready error.
+    template<typename F>
+    concept ScanMatcher =
+        std::invocable<F &, std::string_view, std::string_view, std::ptrdiff_t> &&
+        std::same_as<std::invoke_result_t<F &, std::string_view, std::string_view, std::ptrdiff_t>,
+                     std::expected<std::uintptr_t, std::string>>;
+
     /// Resolves `entries` in order with `match`. Several entries may share a field as
     /// alternatives for different builds: the first that resolves wins, and the field's later
     /// entries are not scanned.
-    ///
-    /// @param match Callable as `match(name, bytes, offset)` returning
-    ///        `std::expected<std::uintptr_t, std::string>`, like `patterns::find_unique`.
-    template<typename Addrs, typename Match>
+    template<typename Addrs, ScanMatcher Match>
     auto resolve_scan_entries(std::span<const ScanEntry<Addrs>> entries, Match match)
         -> ScanOutcome<Addrs> {
         ScanOutcome<Addrs>                                                          out;
