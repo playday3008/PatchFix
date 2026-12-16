@@ -48,7 +48,8 @@ namespace games::nfs::rivals {
                                      mem::read<float>(regs.r9 + k_wheel_state_angle),
                                      mem::read<float>(regs.r8 + k_wheel_state_angular_velocity),
                                      mem::read<float>(regs.r9 + k_wheel_state_angular_velocity),
-                                     regs.xmm11.f32[0]);
+                                     regs.xmm11.f32[0],
+                                     sim_tick_length());
                 const auto q = spin_quat(angle, axis);
                 std::ranges::copy(q, std::begin(regs.xmm9.f32));
                 if (!g_logged.exchange(true, std::memory_order_relaxed)) {

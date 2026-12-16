@@ -24,24 +24,25 @@ namespace games::nfs::rivals {
     /// `WheelNFS`: index of the axis the wheel spins about.
     inline constexpr std::size_t k_wheel_spin_axis = 0x228;
 
-    /// Length of a simulation tick.
-    inline constexpr float k_wheel_tick = 1.0F / 30.0F;
-    /// Least difference between a tick's turn and the one its angular velocities account for at
-    /// which the angle counts as set rather than turned (a reset or a teleport).
+    /// Slack on the turn a tick's angular velocities allow, for the change of speed within it.
+    inline constexpr float k_wheel_turn_slack = 1.5F;
+    /// Least turn that can count as the angle being set rather than turned (a reset or a
+    /// teleport), so a wheel at rest still turns a little.
     inline constexpr float k_wheel_jump_min = 1.0F;
 
     /// Spin angle `t` of the way from `a0` to `a1`, the angles of the previous and the latest
-    /// tick, with `w0` and `w1` the wheel's angular velocities then. The angles are unwrapped, so
-    /// the wheel turns forward through as many turns as it made, at any speed. When the turn is
-    /// far from what the angular velocities account for, the angle was set, and `a1` is shown.
-    /// The result is reduced by whole turns, which a wheel cannot show.
-    [[nodiscard]] inline auto wheel_spin_angle(float a0, float a1, float w0, float w1, float t)
-        -> float {
-        constexpr float two_pi   = 6.2831853F;
-        const float     turn     = a1 - a0;
-        const float     expected = (w0 + w1) * 0.5F * k_wheel_tick;
-        if (!std::isfinite(turn) ||
-            std::abs(turn - expected) > std::max(k_wheel_jump_min, 0.5F * std::abs(expected))) {
+    /// tick, with `w0` and `w1` the wheel's angular velocities then and `tick` the length of a
+    /// simulation tick in seconds. The angles are unwrapped, so the wheel turns forward through as
+    /// many turns as it made, at any speed. A turn larger than the angular velocities allow in a
+    /// tick means the angle was set, and `a1` is shown; a smaller one, as in a slowed tick, is
+    /// still a turn. The result is reduced by whole turns, which a wheel cannot show.
+    [[nodiscard]] inline auto
+        wheel_spin_angle(float a0, float a1, float w0, float w1, float t, float tick) -> float {
+        constexpr float two_pi = 6.2831853F;
+        const float     turn   = a1 - a0;
+        const float     allowed =
+            (std::max(std::abs(w0), std::abs(w1)) * tick * k_wheel_turn_slack) + k_wheel_jump_min;
+        if (!std::isfinite(turn) || !(std::abs(turn) <= allowed)) {
             return std::fmod(a1, two_pi);
         }
         const float k = std::isnan(t) ? 1.0F : std::clamp(t, 0.0F, 1.0F);
@@ -59,8 +60,9 @@ namespace games::nfs::rivals {
     /// Spins race car wheels between ticks. Each frame the wheel's interpolating sim blends its
     /// steering, suspension and contact between the previous and the latest tick, but takes the
     /// spin from the wheel's current rotation, which only changes on a tick, so with the frame
-    /// rate unlocked the wheels turned in 30 Hz steps. This blends the spin angle the two ticks
-    /// recorded, which is never wrapped, so the wheel turns forward however fast it spins.
+    /// rate unlocked the wheels turned in steps at the simulation rate. This blends the spin angle
+    /// the two ticks recorded, which is never wrapped, so the wheel turns forward however fast it
+    /// spins.
     struct WheelSpinHook {};
 } // namespace games::nfs::rivals
 
