@@ -14,12 +14,10 @@
 #include "core/hooks/registry/ini_field.hpp"
 
 #include "games/tr/2013/game_data.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace games::tr::tr2013 {
     struct FovScaleHook {};
-
-    /// Offset of the vertical FOV, in radians, in the camera state the controllers write.
-    inline constexpr std::uint32_t k_camera_fov_offset = 0xA0;
 
     /// Base register of `fstp dword ptr [reg+0A0h]` at `code`, as the ModRM rm field (0 = eax
     /// through 7 = edi), or nothing when `code` is any other instruction. The GOG build stores
@@ -44,7 +42,7 @@ namespace games::tr::tr2013 {
         const std::uint32_t disp =
             static_cast<std::uint32_t>(d0) | (static_cast<std::uint32_t>(d1) << 8U) |
             (static_cast<std::uint32_t>(d2) << 16U) | (static_cast<std::uint32_t>(d3) << 24U);
-        if (disp != k_camera_fov_offset) {
+        if (disp != offsetof(CameraState, vertical_fov)) {
             return std::nullopt;
         }
         return static_cast<std::uint8_t>(rm);

@@ -12,10 +12,12 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
 #include "games/tr/2013/registers.hpp"
 #include "games/tr/2013/registry.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace hooks {
     namespace {
@@ -112,8 +114,7 @@ namespace hooks {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const auto camera = games::tr::tr2013::gpr(regs, std::get<Site>(g_stored_base));
-                scale(
-                    mem::span_at<float>(camera + games::tr::tr2013::k_camera_fov_offset, 1).front());
+                scale(mem::start_lifetime_as<games::tr::tr2013::CameraState>(camera)->vertical_fov);
             }
         };
 

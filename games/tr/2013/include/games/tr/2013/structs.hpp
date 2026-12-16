@@ -61,6 +61,15 @@ namespace games::tr::tr2013 {
     static_assert(0x08 == offsetof(NxSettingsImpl, value_cache));
     static_assert(0x10 == sizeof(NxSettingsImpl));
 
+    /// Camera state the gameplay camera controllers fill every frame, through the pointer at
+    /// controller +0x140, and the camera finalize turns into the frustum. No RTTI; named by role.
+    /// Not fully mapped.
+    struct CameraState {
+        std::array<std::byte, 0xA0> _pad00;
+        float                       vertical_fov; ///< +0xA0, radians
+    };
+    static_assert(0xA0 == offsetof(CameraState, vertical_fov));
+
     /// Entry of the achievement lists, 76 bytes; the grant step (`sub_9A79D0`, reached through
     /// `sub_9AA4C0`) and the single-player resync walk (`sub_9A67F0`) read it. Not fully mapped.
     struct AchievementEntry {
