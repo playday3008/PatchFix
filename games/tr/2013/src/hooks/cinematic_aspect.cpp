@@ -49,7 +49,9 @@ namespace hooks {
         // Register holding the vtable entry at the hook, read from the load before it.
         std::uint8_t g_slot_register = 0;
 
-        // Runs just before the call, with the vtable entry in `g_slot_register`.
+        // Runs just before the call, with the vtable entry in `g_slot_register`. On GOG
+        // it runs between an `fld` and its `fstp`, with the game's value live in
+        // st(0), so it must not touch the x87 stack.
         struct SwapAspectCall {
             [[maybe_unused]] static constexpr std::string_view name = "CinematicAspect";
 
