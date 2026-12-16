@@ -19,6 +19,11 @@ TEST_CASE("vtable slot load yields its destination register", "[tr2013][cinemati
     CHECK(vtable_slot_register(Code {0x8B, 0x50, 0x08}) == 2); // GOG: mov edx, [eax+8]
 }
 
+// The hook rewrites the destination register, and a mid-hook must not move the stack pointer.
+TEST_CASE("load into esp is rejected", "[tr2013][cinematic]") {
+    CHECK(vtable_slot_register(Code {0x8B, 0x60, 0x08}) == std::nullopt); // mov esp, [eax+8]
+}
+
 TEST_CASE("load from another vtable slot is rejected", "[tr2013][cinematic]") {
     CHECK(vtable_slot_register(Code {0x8B, 0x40, 0x0C}) == std::nullopt);
 }

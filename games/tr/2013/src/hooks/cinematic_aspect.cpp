@@ -10,10 +10,10 @@
 
 #include "core/logger.hpp"
 
+#include "core/mem/gpr.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/tr/2013/registers.hpp"
 #include "games/tr/2013/registry.hpp"
 #include "games/tr/2013/structs.hpp"
 
@@ -58,7 +58,7 @@ namespace hooks {
                 if (!registry.enabled<Tag>() || !registry.config<Tag>().clamp.get()) {
                     return;
                 }
-                auto &slot = games::tr::tr2013::gpr(regs, g_slot_register);
+                auto &slot = mem::gpr(regs, g_slot_register);
                 g_original.store(reinterpret_cast<GetAspectRatio>(slot), std::memory_order_relaxed);
                 slot = reinterpret_cast<std::uintptr_t>(&clamped_aspect);
             }
