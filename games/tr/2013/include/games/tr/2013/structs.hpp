@@ -163,7 +163,7 @@ namespace games::tr::tr2013 {
 
     /// Request the Steam cloud save thread (`sub_A3F9B0`; GOG `sub_9F8D20`) works on, its thread
     /// parameter. It has no RTTI of its own: it is the member at `SteamSave` +0x08, cleared and
-    /// filled by `sub_A3F5A0` before each request.
+    /// filled by `sub_A3F5A0` (GOG `sub_9F9210`) before each request.
     struct CloudSaveRequest {
         /// +0x00. Bit 0 write, bit 1 read, bit 2 the third remote-storage operation.
         std::uint8_t           op_flags;
