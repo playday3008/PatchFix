@@ -30,6 +30,9 @@ namespace games::nfs::rivals {
         /// Lock object the poll on this thread holds, or 0.
         thread_local std::uintptr_t t_held = 0;
 
+        /// Set once PollExit has faulted: it never runs again, so PollPlayer must not lock.
+        std::atomic<bool> g_exit_dead {false};
+
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
@@ -50,6 +53,10 @@ namespace games::nfs::rivals {
             [[maybe_unused]] static constexpr std::string_view name = "MoviePlayerLock";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                // The lock must never be taken without a working release.
+                if (g_exit_dead.load(std::memory_order_relaxed)) {
+                    return;
+                }
                 const auto player = mem::read<std::uintptr_t>(regs.rdi + k_movie_slot_player);
                 g_polled_player.store(player, std::memory_order_relaxed);
                 if (t_held != 0 || !registry().enabled<MoviePlayerLockHook>() || player == 0) {
@@ -67,6 +74,9 @@ namespace games::nfs::rivals {
         // The slot update's only exit, which every path after the poll reaches.
         struct PollExit {
             [[maybe_unused]] static constexpr std::string_view name = "MoviePlayerLock";
+
+            // The unlock is not retried: it may be what faulted.
+            static void on_fault() { g_exit_dead.store(true, std::memory_order_relaxed); }
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
                 g_polled_player.store(0, std::memory_order_relaxed);
