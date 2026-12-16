@@ -29,7 +29,9 @@ namespace diagnostics {
     /// the caller falls back to `log_crash_report_lightweight()`. No heap and no lock. Destruction
     /// does not release the gate: a fault inside the report that a frame above catches unwinds
     /// this object, and the gate must then stay held so later reports keep off the heap the
-    /// first one may have broken.
+    /// first one may have broken. While the process is exiting the gate is never taken: the
+    /// other threads are gone by then, and a lock one of them held, in dbghelp or the heap,
+    /// would hang the full report and the exit with it.
     class ReportGate {
       public:
         ReportGate() noexcept;

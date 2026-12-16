@@ -18,6 +18,7 @@
 #include "core/diagnostics/patch_registry.hpp"
 #include "core/diagnostics/stack_walker.hpp"
 #include "core/util/format.hpp"
+#include "core/win32/module.hpp"
 
 namespace diagnostics {
     namespace {
@@ -389,8 +390,21 @@ namespace diagnostics {
         }
     }
 
+    namespace {
+        // Whether the process is exiting: true from the start of ntdll's shutdown, before any
+        // DLL detaches. By then every other thread is gone, and any lock one of them held stays
+        // held. Resolved on each call so the fault path takes no once-flag lock.
+        auto process_exiting() -> bool {
+            auto *const in_progress =
+                win32::module::proc<BOOLEAN NTAPI()>(GetModuleHandleW(L"ntdll.dll"),
+                                                     "RtlDllShutdownInProgress");
+            return in_progress != nullptr && in_progress() != FALSE;
+        }
+    } // namespace
+
     ReportGate::ReportGate() noexcept
-        : m_held(g_reporter.compare_exchange_strong(m_holder,
+        : m_held(!process_exiting() &&
+                 g_reporter.compare_exchange_strong(m_holder,
                                                     GetCurrentThreadId(),
                                                     std::memory_order_acquire,
                                                     std::memory_order_relaxed)) {}
