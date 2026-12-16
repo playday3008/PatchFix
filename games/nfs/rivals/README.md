@@ -1,3 +1,5 @@
+<!-- markdownlint-disable MD060 -->
+
 # NFS.Rivals.PatchFix
 
 Need for Speed Rivals plugin of [PatchFix](../../../README.md). See the main README for diagnostics and building.
@@ -22,6 +24,66 @@ Supports the 64-bit `NFS14.exe` v1.4.0.0 (Steam and EA app). The 32-bit `NFS14_x
 
 ## Installation
 
-Place `NFS.Rivals.PatchFix.asi` and `NFS.Rivals.PatchFix.ini` in a `plugins` or `scripts` folder next to `NFS14.exe`, together with [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) (x64) named `d3d11.dll` next to `NFS14.exe`. Remove Brawltendo's framerate unlocker first: its `.asi`, its `commands.txt` and its Frosty mod. Releases are tagged `nfs-rivals/vX.Y.Z`.
+Place `NFS.Rivals.PatchFix.asi` and `NFS.Rivals.PatchFix.ini` in a `plugins` or `scripts` folder next to `NFS14.exe`, together with [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) (x64) named `dsound.dll` next to `NFS14.exe`. Remove Brawltendo's framerate unlocker first: its `.asi`, its `commands.txt` and its Frosty mod. The plugin waits for the game's DRM to decrypt its code before patching, up to 10 minutes. Releases are tagged `nfs-rivals/vX.Y.Z`.
 
-On Linux / Proton, add `WINEDLLOVERRIDES="d3d11=n,b" %command%` to the launch options.
+On Linux / Proton, add `WINEDLLOVERRIDES="dsound=n,b" %command%` to the launch options.
+
+## Configuration
+
+All settings are in `NFS.Rivals.PatchFix.ini`. The `[FPS]`, `[Display]`, `[Gameplay]` and `[Debug] Trace` keys apply while the game is running.
+
+### \[FPS\]
+
+| Key                   | Default | Values | Description |
+|-----------------------|---------|--------|-------------|
+| `Unlock`              | `true`  | `true`, `false` | Render above 30 FPS. `false` = stock 30 FPS. |
+| `FrameCap`            | `0`     | `0` (below `1`) = uncapped, or an FPS value | Frame cap while unlocked. VSync, when on, also limits the frame rate to the refresh rate. |
+| `BackgroundFrameCap`  | `10`    | `0` (below `1`) = same as `FrameCap`, or an FPS value | Frame cap while the window is in the background. |
+| `InterpolateVehicles` | `true`  | `true`, `false` | Draw race vehicles, their lights, effects, aero and markers between simulation steps. Only while unlocked. |
+
+### \[Display\]
+
+| Key          | Default | Values | Description |
+|--------------|---------|--------|-------------|
+| `VSync`      | `game`  | `game`, `on`, `off` | Leave VSync to the game's option, or force it on or off. |
+| `Borderless` | `false` | `true`, `false` | Borderless window covering the monitor instead of exclusive fullscreen. |
+
+### \[Gameplay\]
+
+| Key           | Default | Values | Description |
+|---------------|---------|--------|-------------|
+| `PauseInMenu` | `false` | `true`, `false` | Freeze the world while the free-roam menu is open, in a game you host with no other player. Experimental. |
+
+### \[Debug\]
+
+| Key            | Default | Values | Description |
+|----------------|---------|--------|-------------|
+| `Trace`        | `false` | `true`, `false` | Log UI messages and session state for bug reports; F10 writes the player car's recent motion and camera updates. Needs `[Hooks] Trace=true` at startup. |
+
+### \[Hooks\]
+
+Toggle individual hooks. A hook off at startup stays off until the next launch. The Default column is the value in the shipped INI; a missing key means on. A hook marked hot-reloadable stops at once when turned off while the game runs; Accepts `true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`.
+
+| Key                    | Default | Description |
+|------------------------|---------|-------------|
+| `SettingsOverride`     | `true`  | Frame rate unlock, frame caps and VSync. Turning it off while running gives every setting back to the game. |
+| `VehicleInterpolation` | `true`  | Smooth cars and chase camera. Needs `SettingsOverride`. Hot-reloadable. |
+| `TickCamera`           | `true`  | Camera at the game's pace. Needs `SettingsOverride`. Hot-reloadable. |
+| `WheelSpin`            | `true`  | Smooth wheels. Needs `SettingsOverride`. Hot-reloadable. |
+| `LoosePartWobble`      | `true`  | Damaged parts swing as at 30 FPS. Needs `SettingsOverride`. Hot-reloadable. |
+| `EngineSound`          | `true`  | Engine sound. Hot-reloadable. |
+| `MapCursor`            | `true`  | Map cursor and zoom at normal speed. Needs `SettingsOverride`. Hot-reloadable. |
+| `WindAnimation`        | `true`  | Wind at normal speed. Needs `SettingsOverride`. Hot-reloadable. |
+| `MoviePlayerLock`      | `true`  | Title screen hang. Hot-reloadable. |
+| `NavMeshUnload`        | `true`  | No AI navigation crash. Hot-reloadable. |
+| `Pause`                | `true`  | Pause menu pauses. Hot-reloadable. |
+| `Borderless`           | `true`  | Borderless fullscreen. Hot-reloadable. |
+| `Trace`                | `false` | Logging for bug reports |
+
+## Known issues
+
+- With `PauseInMenu`, objects that follow a timeline, such as the cable car, keep moving while paused, and an active pursuit tech's lightning effect ends early: when the game resumes it only shows its last stage.
+- With `Borderless`, the options menu's Fullscreen toggle reaching the plugin through the client's fullscreen message is inferred from the code, not traced. If turning Fullscreen off in the menu with `Borderless` on and then turning `Borderless` off does not leave the game windowed, the menu writes through another path.
+- With `Borderless`, the profile load writes Fullscreen directly, and the plugin only sees it when the frame is presented. A profile load that turns Fullscreen off while `Borderless` holds it off may be missed, so the game can come back in exclusive fullscreen once `Borderless` is turned off.
+- With `Borderless`, the restored window's client area is sized with the system DPI, so on a per-monitor scaled secondary monitor it can be a few pixels off the chosen resolution.
+- The plugin expects the game's stock 30 Hz simulation. With a `-GameTime.ForceSimRate` launch option the game's own timers, such as pursuit tech, bust and event countdowns, run faster, and dropping below that rate slows the game down. Remove such launch options.
