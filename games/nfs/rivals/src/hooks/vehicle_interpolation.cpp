@@ -24,6 +24,7 @@
 #include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/callback_lock.hpp"
+#include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/tick_camera.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/transform_interp.hpp"
@@ -1141,6 +1142,12 @@ namespace hooks {
     auto HookTraits<games::nfs::rivals::VehicleInterpolationHook>::install(const Addrs &addrs)
         -> bool {
         namespace nr = games::nfs::rivals;
+        if (!nr::entry_matches(addrs.rvc_destructor.value(),
+                               games::game_data<games::nfs::Rivals>::rvc_destructor_entry)) {
+            logger::get()->error(
+                "NFSRivals VehicleInterpolationHook: vehicle destructor entry not as expected");
+            return false;
+        }
         nr::g_set_transform =
             reinterpret_cast<nr::SetTransform>(addrs.entity_set_transform.value());
         nr::g_set_property =

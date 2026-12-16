@@ -24,6 +24,7 @@
 #include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/callback_lock.hpp"
+#include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/movie_player_lock.hpp"
 #include "games/nfs/rivals/registry.hpp"
 
@@ -381,7 +382,12 @@ namespace games::nfs::rivals {
 namespace hooks {
     auto HookTraits<games::nfs::rivals::TraceHook>::install(const Addrs &addrs) -> bool {
         namespace nr = games::nfs::rivals;
-        auto result  = mem::hook::make<nr::MessageDispatch>(addrs.message_dispatch.value());
+        if (!nr::entry_matches(addrs.message_dispatch.value(),
+                               games::game_data<games::nfs::Rivals>::message_dispatch_entry)) {
+            logger::get()->error("NFSRivals TraceHook: message dispatch entry not as expected");
+            return false;
+        }
+        auto result = mem::hook::make<nr::MessageDispatch>(addrs.message_dispatch.value());
         if (!result) {
             logger::get()->error("NFSRivals TraceHook: {}", result.error());
             return false;

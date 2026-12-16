@@ -24,6 +24,7 @@
 #include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/callback_lock.hpp"
+#include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/engine_sound.hpp"
 #include "games/nfs/rivals/registry.hpp"
 
@@ -717,7 +718,9 @@ namespace hooks {
         nr::g_hook         = std::move(*frame);
 
         // The rumble clear's ret, which the skipped update returns through, must be a plain one.
+        using Data = games::game_data<games::nfs::Rivals>;
         if (addrs.rumble_clear &&
+            nr::entry_matches(*addrs.rumble_clear, Data::rumble_clear_entry) &&
             mem::read<std::uint8_t>(*addrs.rumble_clear + nr::k_rumble_clear_ret) == 0xC3) {
             nr::g_rumble_clear  = reinterpret_cast<nr::RumbleClear>(*addrs.rumble_clear);
             nr::g_rumble_return = *addrs.rumble_clear + nr::k_rumble_clear_ret;
@@ -728,7 +731,8 @@ namespace hooks {
             logger::get()->warn("NFSRivals PauseHook: rumble clear not as expected, rumble left "
                                 "running while paused");
         }
-        if (addrs.audio_mixer_ref && addrs.mix_group_pause) {
+        if (addrs.audio_mixer_ref && addrs.mix_group_pause &&
+            nr::entry_matches(*addrs.mix_group_pause, Data::mix_group_pause_entry)) {
             // mov rcx, [mixer]: disp32 at +3.
             nr::g_mixer_global    = mem::insn::read_rel(*addrs.audio_mixer_ref + 3);
             nr::g_mix_group_pause = reinterpret_cast<nr::MixGroupPause>(*addrs.mix_group_pause);

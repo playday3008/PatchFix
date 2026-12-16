@@ -323,5 +323,16 @@ namespace games {
             {.name="MENU_SELECT_TAB",           .field=&ResolvedAddresses::menu_select_tab,                .offset=0x00,  .bytes="48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B D9 48 8B 89 C8 01 00 00 41 8B"},
         });
         // clang-format on
+
+        /// The first bytes of the functions behind the signatures that resolve through a negative
+        /// offset, as on v1.4.0.0 (`NFS14_dump.exe`: RUMBLE_CLEAR 0x14033F240, MIX_GROUP_PAUSE
+        /// 0x141080C70, RVC_DESTRUCTOR 0x14081A3A0, MESSAGE_DISPATCH 0x140117E50). Checked at
+        /// install: a mismatch means the offset did not land on the function.
+        static constexpr std::string_view rumble_clear_entry = "\x48\x89\x5C\x24\x10\x57\x48\x83";
+        static constexpr std::string_view mix_group_pause_entry =
+            "\x48\x89\x5C\x24\x08\x48\x89\x7C";
+        static constexpr std::string_view rvc_destructor_entry = "\x48\x89\x4C\x24\x08\x57\x41\x56";
+        static constexpr std::string_view message_dispatch_entry =
+            "\x40\x57\x41\x56\x41\x57\x48\x83";
     };
 } // namespace games
