@@ -161,9 +161,9 @@ namespace games::tr::tr2013 {
     static_assert(0x00 == offsetof(PlayerProfile, data));
     static_assert(0x04 == offsetof(PlayerProfile, player_index));
 
-    /// Request the Steam cloud save thread (`sub_A3F9B0`) works on, its thread parameter. It has
-    /// no RTTI of its own: it is the member at `SteamSave` +0x08, cleared and filled by
-    /// `sub_A3F5A0` before each request.
+    /// Request the Steam cloud save thread (`sub_A3F9B0`; GOG `sub_9F8D20`) works on, its thread
+    /// parameter. It has no RTTI of its own: it is the member at `SteamSave` +0x08, cleared and
+    /// filled by `sub_A3F5A0` before each request.
     struct CloudSaveRequest {
         /// +0x00. Bit 0 write, bit 1 read, bit 2 the third remote-storage operation.
         std::uint8_t           op_flags;
@@ -184,8 +184,8 @@ namespace games::tr::tr2013 {
     static_assert(0x54 == offsetof(CloudSaveRequest, slot));
     static_assert(0x58 == sizeof(CloudSaveRequest));
 
-    /// Steam cloud save, RTTI `SteamSave`, 0x64 bytes. Steam build only; the Epic build saves
-    /// through `LocalSave` instead. Not fully mapped.
+    /// Steam cloud save, RTTI `SteamSave`, 0x64 bytes. Steam and GOG builds (GOG through its
+    /// Steam API layer); the Epic build saves through `LocalSave` instead. Not fully mapped.
     struct SteamSave {
         const void                 *vtable; ///< +0x00
         std::array<std::byte, 0x04> _pad04;

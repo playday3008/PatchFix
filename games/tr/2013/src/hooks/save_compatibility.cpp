@@ -44,6 +44,11 @@ namespace hooks {
         // bytes short, so the trailing slot info is read from memory the inflate
         // never wrote. It is filled from the start of the game state instead.
 
+        // Argument `index` of a cdecl call that just returned, still on the stack at `esp`.
+        auto stack_arg(std::uintptr_t esp, std::size_t index) -> std::uintptr_t {
+            return mem::read<std::uintptr_t>(esp + (index * sizeof(std::uintptr_t)));
+        }
+
         // Register holding the cloud thread's request at the hook, read from the
         // load after it: edi on Steam, esi on GOG.
         std::uint8_t g_request_register = 0;
@@ -65,8 +70,7 @@ namespace hooks {
                         mem::gpr(regs, g_request_register));
                 const auto state_size     = request.state_size;
                 const auto slot_info_size = request.slot_info_size;
-                const auto inflated_size =
-                    mem::read<std::uint32_t>(mem::read<std::uintptr_t>(regs.esp + 4));
+                const auto inflated_size  = mem::read<std::uint32_t>(stack_arg(regs.esp, 1));
                 if (!games::tr::tr2013::cloud_needs_slot_info(state_size,
                                                               slot_info_size,
                                                               inflated_size)) {
@@ -75,7 +79,7 @@ namespace hooks {
                 // Backward so the copy stays correct even if the slot info were
                 // ever larger than the game state and the ranges overlapped.
                 const auto buffer =
-                    mem::span_at(mem::read<std::uintptr_t>(regs.esp), state_size + slot_info_size);
+                    mem::span_at(stack_arg(regs.esp, 0), state_size + slot_info_size);
                 std::ranges::copy_backward(buffer.first(slot_info_size), buffer.end());
                 logger::get()->info(
                     "TR2013 SaveCompatibilityHook: filled slot info of a save without it");
@@ -98,10 +102,6 @@ namespace hooks {
                                                  const void    *src,
                                                  std::uint32_t  src_len);
         Uncompress g_uncompress = nullptr;
-
-        auto stack_arg(std::uintptr_t esp, std::size_t index) -> std::uintptr_t {
-            return mem::read<std::uintptr_t>(esp + (index * sizeof(std::uintptr_t)));
-        }
 
         // Runs right after the inflate call in the local-save worker, with its
         // result in eax and its four arguments still on the stack. On failure
