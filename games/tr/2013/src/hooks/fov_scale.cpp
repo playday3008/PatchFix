@@ -11,11 +11,11 @@
 
 #include "core/logger.hpp"
 
+#include "core/mem/gpr.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/tr/2013/registers.hpp"
 #include "games/tr/2013/registry.hpp"
 #include "games/tr/2013/structs.hpp"
 
@@ -113,7 +113,7 @@ namespace hooks {
             [[maybe_unused]] static constexpr std::string_view name = "FovScale";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                const auto camera = games::tr::tr2013::gpr(regs, std::get<Site>(g_stored_base));
+                const auto camera = mem::gpr(regs, std::get<Site>(g_stored_base));
                 scale(mem::start_lifetime_as<games::tr::tr2013::CameraState>(camera)->vertical_fov);
             }
         };
