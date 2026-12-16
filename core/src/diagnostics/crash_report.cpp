@@ -18,7 +18,10 @@
 #include "core/diagnostics/patch_registry.hpp"
 #include "core/diagnostics/stack_walker.hpp"
 #include "core/util/format.hpp"
-#include "core/win32/module.hpp"
+
+// True from the start of ntdll's process shutdown, before any DLL detaches. Exported by ntdll
+// but declared in no SDK header.
+extern "C" __declspec(dllimport) auto NTAPI RtlDllShutdownInProgress() -> BOOLEAN;
 
 namespace diagnostics {
     namespace {
@@ -390,24 +393,18 @@ namespace diagnostics {
         }
     }
 
-    namespace {
-        // Whether the process is exiting: true from the start of ntdll's shutdown, before any
-        // DLL detaches. By then every other thread is gone, and any lock one of them held stays
-        // held. Resolved on each call so the fault path takes no once-flag lock.
-        auto process_exiting() -> bool {
-            auto *const in_progress =
-                win32::module::proc<BOOLEAN NTAPI()>(GetModuleHandleW(L"ntdll.dll"),
-                                                     "RtlDllShutdownInProgress");
-            return in_progress != nullptr && in_progress() != FALSE;
+    ReportGate::ReportGate() noexcept {
+        // A refused gate still records its holder, so reentered() keeps meaning a fault raised
+        // while this thread reports.
+        if (RtlDllShutdownInProgress() != FALSE) {
+            m_holder = g_reporter.load(std::memory_order_relaxed);
+            return;
         }
-    } // namespace
-
-    ReportGate::ReportGate() noexcept
-        : m_held(!process_exiting() &&
-                 g_reporter.compare_exchange_strong(m_holder,
+        m_held = g_reporter.compare_exchange_strong(m_holder,
                                                     GetCurrentThreadId(),
                                                     std::memory_order_acquire,
-                                                    std::memory_order_relaxed)) {}
+                                                    std::memory_order_relaxed);
+    }
 
     auto ReportGate::reentered() const noexcept -> bool {
         return m_holder == GetCurrentThreadId();
