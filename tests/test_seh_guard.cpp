@@ -54,6 +54,27 @@ namespace {
         static void operator()(safetyhook::Context &regs) { clobber_and_fault(regs); }
     };
 
+    int g_faults = 0;
+
+    struct FaultingCleanup {
+        static constexpr std::string_view name = "test/FaultingCleanup";
+        static void operator()(safetyhook::Context &regs) { clobber_and_fault(regs); }
+        static void on_fault() { ++g_faults; }
+    };
+
+    struct FaultingReplayCleanup {
+        static constexpr std::string_view name = "test/FaultingReplayCleanup";
+        static void operator()(safetyhook::Context &regs) { clobber_and_fault(regs); }
+        static void replay(safetyhook::Context &regs) { replay_mov(regs); }
+        static void on_fault() { ++g_faults; }
+    };
+
+    struct PassingCleanup {
+        static constexpr std::string_view name = "test/PassingCleanup";
+        static void                       operator()(safetyhook::Context                       &/*regs*/) { ++g_calls; }
+        static void                       on_fault() { ++g_faults; }
+    };
+
     auto acc(const safetyhook::Context &regs) -> std::uintptr_t {
 #ifdef PATCHFIX_ARCH_X86
         return regs.eax;
@@ -108,4 +129,41 @@ TEST_CASE("a faulting plain callback is skipped from then on", "[seh_guard]") {
 
     CHECK(g_calls == 1);
     CHECK(g_replays == 0);
+}
+
+TEST_CASE("a faulting callback's on_fault runs once and the callback is skipped after",
+          "[seh_guard]") {
+    g_calls = g_replays = g_faults = 0;
+    safetyhook::Context regs {};
+
+    diagnostics::guarded_callback<FaultingCleanup>(regs);
+    diagnostics::guarded_callback<FaultingCleanup>(regs);
+
+    CHECK(g_calls == 1);
+    CHECK(g_faults == 1);
+    CHECK(g_replays == 0);
+}
+
+TEST_CASE("a faulting replaying callback cleans up once and keeps replaying", "[seh_guard]") {
+    g_calls = g_replays = g_faults = 0;
+    safetyhook::Context regs {};
+
+    diagnostics::guarded_callback<FaultingReplayCleanup>(regs);
+    diagnostics::guarded_callback<FaultingReplayCleanup>(regs);
+
+    CHECK(g_calls == 1);
+    CHECK(g_faults == 1);
+    CHECK(g_replays == 2);
+    CHECK(counter(regs) == 42);
+}
+
+TEST_CASE("a callback that does not fault never cleans up", "[seh_guard]") {
+    g_calls = g_replays = g_faults = 0;
+    safetyhook::Context regs {};
+
+    diagnostics::guarded_callback<PassingCleanup>(regs);
+    diagnostics::guarded_callback<PassingCleanup>(regs);
+
+    CHECK(g_calls == 2);
+    CHECK(g_faults == 0);
 }
