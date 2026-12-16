@@ -1,10 +1,12 @@
 #include <limits>
 #include <optional>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "games/nfs/rivals/hooks/settings_override.hpp"
 
+using Catch::Approx;
 using games::nfs::rivals::frame_cap_value;
 using games::nfs::rivals::TrackedSetting;
 using games::nfs::rivals::vsync_value;
@@ -81,6 +83,16 @@ TEST_CASE("TrackedSetting leaves a field it never wrote alone", "[nfs-rivals]") 
     bool                 field = true;
     setting.apply(field, std::nullopt);
     CHECK(field);
+}
+
+TEST_CASE("tick_length follows the simulation rate", "[nfs-rivals]") {
+    CHECK(games::nfs::rivals::tick_length(30) == Approx(1.0F / 30.0F));
+    CHECK(games::nfs::rivals::tick_length(60) == Approx(1.0F / 60.0F));
+}
+
+TEST_CASE("tick_length falls back to 30 Hz for rates the engine cannot run", "[nfs-rivals]") {
+    CHECK(games::nfs::rivals::tick_length(0) == Approx(1.0F / 30.0F));
+    CHECK(games::nfs::rivals::tick_length(100000) == Approx(1.0F / 30.0F));
 }
 
 TEST_CASE("TrackedSetting keeps a game value equal to the one the plugin wrote", "[nfs-rivals]") {

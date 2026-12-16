@@ -29,8 +29,12 @@ namespace games::nfs::rivals {
     };
 
     /// `ClientSettings.VisualFrameInterpolation` (bool): selects the engine's variable frame rate
-    /// mode, where the simulation stays at 30 Hz and frames are interpolated between ticks.
+    /// mode, where the simulation keeps its fixed tick rate and frames are interpolated between
+    /// ticks.
     inline constexpr std::size_t k_client_visual_frame_interpolation = 0xCA;
+    /// `GameTimeSettings.ForceSimRate` (u32): simulation ticks per second, read once when the
+    /// game starts; 30 unless a `-GameTime.ForceSimRate` launch option sets it.
+    inline constexpr std::size_t k_gametime_force_sim_rate = 0x30;
     /// `GameTimeSettings.MaxVariableFps` (float): frame cap in that mode; below 1 is uncapped.
     inline constexpr std::size_t k_gametime_max_variable_fps = 0x34;
     /// `GameTimeSettings.MaxInactiveVariableFps` (float): frame cap while the window is unfocused.
@@ -41,6 +45,24 @@ namespace games::nfs::rivals {
     /// frames between them, so animated characters such as the driver move like the interpolated
     /// cars; turned on while unlocked.
     inline constexpr std::size_t k_ant_interpolate_poses = 0x47;
+
+    /// Simulation tick rate the game was made for, and the one assumed until the real one is known.
+    inline constexpr std::uint32_t k_default_sim_rate = 30;
+    /// Highest tick rate taken as real; anything above is a garbled setting.
+    inline constexpr std::uint32_t k_max_sim_rate = 1000;
+
+    /// Length in seconds of a simulation tick at `rate` ticks per second, or of a 30 Hz tick when
+    /// `rate` is 0 or implausibly high.
+    [[nodiscard]] constexpr auto tick_length(std::uint32_t rate) -> float {
+        if (rate == 0 || rate > k_max_sim_rate) {
+            rate = k_default_sim_rate;
+        }
+        return 1.0F / static_cast<float>(rate);
+    }
+
+    /// Length in seconds of the running game's simulation tick, from `ForceSimRate`; a 30 Hz tick
+    /// until the game has registered its settings. Needs SettingsOverride installed.
+    [[nodiscard]] auto sim_tick_length() -> float;
 
     /// Frame cap to write for an INI cap: `cap` when it is finite and at least 1, otherwise 0,
     /// which the engine treats as uncapped. NaN and infinities never reach the engine.

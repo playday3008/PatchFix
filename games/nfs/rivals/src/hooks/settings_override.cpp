@@ -1,9 +1,11 @@
 #include "games/nfs/rivals/hooks/settings_override.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
 #include <array>
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -67,6 +69,8 @@ namespace hooks {
             std::uintptr_t object {};
         };
         thread_local Pending t_pending;
+
+        std::atomic<float> g_sim_tick {0.0F}; ///< Tick length, once read from the game.
 
         template<typename T>
         auto field(std::uintptr_t object, std::size_t offset) -> T & {
@@ -144,7 +148,32 @@ namespace hooks {
             }
         };
     } // namespace
+} // namespace hooks
 
+namespace games::nfs::rivals {
+    auto sim_tick_length() -> float {
+        using hooks::g_sim_tick;
+        using hooks::g_targets;
+        if (const float tick = g_sim_tick.load(std::memory_order_relaxed); tick > 0.0F) {
+            return tick;
+        }
+        const auto manager = mem::read<std::uintptr_t>(g_targets.manager_global);
+        const auto object  = manager != 0 ? g_targets.get(manager, g_targets.gametime)
+                                          : std::uintptr_t {0};
+        if (object == 0) {
+            return tick_length(k_default_sim_rate);
+        }
+        const auto  rate = mem::read<std::uint32_t>(object + k_gametime_force_sim_rate);
+        const float tick = tick_length(rate);
+        if (g_sim_tick.exchange(tick, std::memory_order_relaxed) == 0.0F) {
+            logger::get()->info("NFSRivals SettingsOverrideHook: simulation runs at {} Hz",
+                                static_cast<int>(std::lround(1.0F / tick)));
+        }
+        return tick;
+    }
+} // namespace games::nfs::rivals
+
+namespace hooks {
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
         const auto client       = addrs.client_settings_ref.value();
         const auto gametime     = addrs.gametime_settings_ref.value();
