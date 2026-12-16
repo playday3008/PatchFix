@@ -67,8 +67,8 @@ namespace games {
             /// The absolute address operand of the `cmp byte ptr [flag], 0` that picks the
             /// `Japanese` bigfile subdirectory.
             std::optional<std::uintptr_t> vo_japanese_dir_flag;
-            /// Just after the Steam Cloud save read inflates a save, with the result in
-            /// `eax`. Steam build only.
+            /// Just after the cloud save read inflates a save, with the result in `eax`. Steam
+            /// and GOG builds only.
             std::optional<std::uintptr_t> cloud_inflate_result;
             /// Just after the 5-byte `call` to zlib `uncompress` in the local save read, with the
             /// result in `eax`. Non-Steam builds only.
@@ -120,8 +120,9 @@ namespace games {
             {.name="VO_MENU_LIST_CHECK",   .field=&ResolvedAddresses::vo_menu_list_check,   .offset=0x0B, .bytes="33 FF 83 CE FF 56 E8 ? ? ? ? 83 C4 04 84 C0 74 ? 8B C7 89 75 F8"},
             {.name="VO_JAPANESE_DIR_FLAG", .field=&ResolvedAddresses::vo_japanese_dir_flag, .offset=0x0A, .bytes="8B 45 08 83 F8 05 74 ? 80 3D ? ? ? ? 00 BE ? ? ? ? 74 ? BE"},
             {.name="VO_MENU_ROW_LOOKUP",   .field=&ResolvedAddresses::vo_menu_row_lookup,   .offset=0x06, .bytes="8B 97 F4 14 00 00 89 45 FC 8B 0A 3B CA 74 ? 8B 41 0C 3B 45 08 75 ? 83 FE 1D 74 ? 3B 45 FC 75 ? 83 FE 1E 74"},
-            // Steam build only: Steam Cloud save files.
-            {.name="CLOUD_INFLATE_RESULT", .field=&ResolvedAddresses::cloud_inflate_result, .offset=0x00, .bytes="83 C4 10 85 C0 75 ? 8B 47 54 83 F8 64 7C ? 3D C9 00 00 00 74 ? FF 77 50 8B 47 4C 03 C6 50 FF 77 48 E8"},
+            // Steam and GOG builds only: cloud save files (GOG through its Steam API layer).
+            {.name="CLOUD_INFLATE_RESULT",     .field=&ResolvedAddresses::cloud_inflate_result, .offset=0x00, .bytes="83 C4 10 85 C0 75 ? 8B 47 54 83 F8 64 7C ? 3D C9 00 00 00 74 ? FF 77 50 8B 47 4C 03 C6 50 FF 77 48 E8"},
+            {.name="CLOUD_INFLATE_RESULT_GOG", .field=&ResolvedAddresses::cloud_inflate_result, .offset=0x00, .bytes="83 C4 10 85 C0 75 ? 8B 46 54 83 F8 64 7C ? 3D C9 00 00 00 74 ? 8B 4E 4C 8B 46 50 03 4C 24 ? 8B 56 48"},
             // Non-Steam builds only (checked on Epic): local save files.
             {.name="SAVE_INFLATE_RESULT",    .field=&ResolvedAddresses::save_inflate_result,    .offset=0x10, .bytes="FF 75 F8 8D 45 F4 56 50 FF 77 54 E8 ? ? ? ? 83 C4 10 85 C0 74 02 32 DB"},
             {.name="HIGHLIGHT_RELEASE",      .field=&ResolvedAddresses::highlight_release,      .offset=0x00, .bytes="56 8B F1 8B 4E ? 85 C9 74 ? 8B 01 6A ? FF 10 C7 46 ? ? ? ? ? C7 05"},

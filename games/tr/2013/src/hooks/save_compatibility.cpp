@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <array>
 #include <new>
 #include <span>
 #include <string_view>
@@ -12,8 +13,10 @@
 
 #include "core/logger.hpp"
 
+#include "core/mem/gpr.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
 #include "games/tr/2013/registry.hpp"
@@ -23,12 +26,13 @@ namespace hooks {
     namespace {
         using Tag = games::tr::tr2013::SaveCompatibilityHook;
 
-        // Both builds write each save as one zlib stream holding the same game
-        // state. The Steam build (Steam Cloud) stores the 40-byte slot info
-        // (date, progress) a second time after the game state and fills the load
-        // menu from that trailer. Non-Steam builds (local files; checked on Epic)
-        // write the game state only and read the slot info from its first 40
-        // bytes, which usually match the trailer.
+        // Every build writes each save as one zlib stream holding the same game
+        // state. The Steam build (Steam Cloud) and the GOG build (the same code
+        // over GOG's Steam API layer) store the 40-byte slot info (date,
+        // progress) a second time after the game state and fill the load menu
+        // from that trailer. The Epic build (local files) writes the game state
+        // only and reads the slot info from its first 40 bytes, which usually
+        // match the trailer.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
@@ -36,16 +40,18 @@ namespace hooks {
         mem::MidHook g_local_hook;
 #pragma clang diagnostic pop
 
-        // Steam build: a non-Steam save inflates 40 bytes short, so the trailing
-        // slot info is read from memory the inflate never wrote. It is filled from
-        // the start of the game state instead.
+        // Steam and GOG builds: a save without slot info (an Epic save) inflates 40
+        // bytes short, so the trailing slot info is read from memory the inflate
+        // never wrote. It is filled from the start of the game state instead.
 
-        // Inflated size, a local of the cloud thread at [ebp-0x0C].
-        constexpr std::uintptr_t k_inflated_size_offset = 0x0C;
+        // Register holding the cloud thread's request at the hook, read from the
+        // load after it: edi on Steam, esi on GOG.
+        std::uint8_t g_request_register = 0;
 
-        // Runs right after the inflate call in the cloud thread's read path,
-        // with its result in eax and the inflated buffer, sized for the game
-        // state plus the slot info, in esi.
+        // Runs right after the inflate call in the cloud thread's read path, with
+        // its result in eax and its cdecl arguments still on the stack: the
+        // inflated buffer, sized for the game state plus the slot info, at [esp],
+        // and a pointer to the inflated size at [esp+4].
         struct FillSlotInfo {
             [[maybe_unused]] static constexpr std::string_view name = "SaveCompatibility/Cloud";
 
@@ -53,13 +59,13 @@ namespace hooks {
                 if (regs.eax != 0 || !games::tr::tr2013::registry().enabled<Tag>()) {
                     return;
                 }
-                // The cloud thread's parameter, in edi.
                 const auto &request =
-                    *reinterpret_cast<const games::tr::tr2013::CloudSaveRequest *>(regs.edi);
+                    *mem::start_lifetime_as<const games::tr::tr2013::CloudSaveRequest>(
+                        mem::gpr(regs, g_request_register));
                 const auto state_size     = request.state_size;
                 const auto slot_info_size = request.slot_info_size;
                 const auto inflated_size =
-                    mem::read<std::uint32_t>(regs.ebp - k_inflated_size_offset);
+                    mem::read<std::uint32_t>(mem::read<std::uintptr_t>(regs.esp + 4));
                 if (!games::tr::tr2013::cloud_needs_slot_info(state_size,
                                                               slot_info_size,
                                                               inflated_size)) {
@@ -67,14 +73,15 @@ namespace hooks {
                 }
                 // Backward so the copy stays correct even if the slot info were
                 // ever larger than the game state and the ranges overlapped.
-                const auto buffer = mem::span_at(regs.esi, state_size + slot_info_size);
+                const auto buffer =
+                    mem::span_at(mem::read<std::uintptr_t>(regs.esp), state_size + slot_info_size);
                 std::ranges::copy_backward(buffer.first(slot_info_size), buffer.end());
                 logger::get()->info(
                     "TR2013 SaveCompatibilityHook: filled slot info of a save without it");
             }
         };
 
-        // Non-Steam builds: saves are inflated into a buffer of exactly the game
+        // Epic build: saves are inflated into a buffer of exactly the game
         // state's size, so a Steam save fills it and zlib returns Z_BUF_ERROR
         // before it reaches the stream's checksum. To accept such a save without
         // skipping that check, it is inflated again into a buffer with room for
@@ -150,14 +157,28 @@ namespace hooks {
         }
 
         if (addrs.cloud_inflate_result) {
-            auto addr   = addrs.cloud_inflate_result.value();
+            auto addr = addrs.cloud_inflate_result.value();
+
+            // `add esp, 10h; test eax, eax; jnz` before the request's slot load.
+            constexpr std::size_t k_slot_load_offset = 7;
+            constexpr std::size_t k_slot_load_size   = 3;
+            const auto            slot_load =
+                mem::read<std::array<std::uint8_t, k_slot_load_size>>(addr + k_slot_load_offset);
+            const auto request = games::tr::tr2013::cloud_request_register(slot_load);
+            if (!request) {
+                logger::get()->error("TR2013 SaveCompatibilityHook: no request load after 0x{:X}",
+                                     addr);
+                return false;
+            }
+            g_request_register = *request;
+
             auto result = mem::hook::make<FillSlotInfo>(addr);
             if (!result) {
                 logger::get()->error("TR2013 SaveCompatibilityHook: {}", result.error());
                 return false;
             }
             g_cloud_hook = std::move(*result);
-            logger::get()->info("TR2013 SaveCompatibilityHook: Steam Cloud read at 0x{:X}", addr);
+            logger::get()->info("TR2013 SaveCompatibilityHook: cloud read at 0x{:X}", addr);
         }
 
         // A failure past this point unhooks the cloud half, so a hook reported

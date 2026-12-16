@@ -1,3 +1,8 @@
+#include <cstdint>
+
+#include <array>
+#include <optional>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "games/tr/2013/hooks/save_compatibility.hpp"
@@ -19,4 +24,23 @@ TEST_CASE("cloud_needs_slot_info fills only a save that inflated to the state si
     CHECK_FALSE(cloud_needs_slot_info(1000, 40, 1040));
     CHECK_FALSE(cloud_needs_slot_info(1000, 0, 1000));
     CHECK_FALSE(cloud_needs_slot_info(1000, 40, 999));
+}
+
+// `mov eax, [reg+54h]` right after the cloud read's inflate names the register holding the
+// request: edi on Steam, esi on GOG.
+TEST_CASE("cloud_request_register yields the base register of the slot load", "[tr2013][save]") {
+    using games::tr::tr2013::cloud_request_register;
+    using Code = std::array<std::uint8_t, 3>;
+    CHECK(cloud_request_register(Code {0x8B, 0x47, 0x54}) == 7); // Steam: mov eax, [edi+54h]
+    CHECK(cloud_request_register(Code {0x8B, 0x46, 0x54}) == 6); // GOG: mov eax, [esi+54h]
+}
+
+TEST_CASE("cloud_request_register rejects any other instruction", "[tr2013][save]") {
+    using games::tr::tr2013::cloud_request_register;
+    using Code = std::array<std::uint8_t, 3>;
+    CHECK(cloud_request_register(Code {0x8B, 0x47, 0x50}) == std::nullopt); // another field
+    CHECK(cloud_request_register(Code {0x8D, 0x47, 0x54}) == std::nullopt); // lea
+    CHECK(cloud_request_register(Code {0x8B, 0x07, 0x54}) == std::nullopt); // no displacement
+    CHECK(cloud_request_register(Code {0x8B, 0x44, 0x24}) == std::nullopt); // SIB byte follows
+    CHECK(cloud_request_register(Code {0x8B, 0x57, 0x54}) == std::nullopt); // loads into edx
 }
