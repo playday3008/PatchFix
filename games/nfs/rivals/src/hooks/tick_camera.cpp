@@ -45,6 +45,7 @@ namespace games::nfs::rivals {
         std::uint64_t  g_tick      = 0;      ///< Camera evaluations so far.
         std::uint64_t  g_sim_tick  = 0;      ///< Sim ticks so far, not counting frozen ones.
         CameraCadence  g_cadence;            ///< Which sim ticks the cameras are evaluated on.
+        CameraHold     g_hold;               ///< Which frames hold the cameras still.
         bool           g_step       = false; ///< The cameras are evaluated on the current tick.
         bool           g_evaluating = false;
 
@@ -353,15 +354,15 @@ namespace games::nfs::rivals {
             std::ignore = diagnostics::guarded_call<PostSimBody>(camera, info);
         }
 
-        // The shot to show on a frame `factor` of the way through the latest tick: the camera at
-        // the playback delay behind it, or, while vehicles are not drawn between ticks, the newest
-        // shot, which matches the car as drawn. `std::nullopt` unless the camera was evaluated on
-        // the latest step.
-        auto shown_shot(const CameraHistory &history, float factor) -> std::optional<CameraShot> {
-            const float k = std::isnan(factor) ? 1.0F : std::clamp(factor, 0.0F, 1.0F);
-            auto shot     = history.frame(g_tick,
-                                          static_cast<double>(g_sim_tick) + static_cast<double>(k),
-                                          CameraCadence::delay_ticks(sim_tick_length()));
+        // The shot to show on a frame `factor` of the way through the latest tick, or at its end
+        // when `held`: the camera at the playback delay behind it, or, while vehicles are not
+        // drawn between ticks, the newest shot, which matches the car as drawn. `std::nullopt`
+        // unless the camera was evaluated on the latest step.
+        auto shown_shot(const CameraHistory &history, float factor, bool held)
+            -> std::optional<CameraShot> {
+            auto shot = history.frame(g_tick,
+                                      frame_ticks(g_sim_tick, factor, held),
+                                      CameraCadence::delay_ticks(sim_tick_length()));
             if (shot && !vehicles_interpolated()) {
                 shot = history.newest();
             }
@@ -370,8 +371,9 @@ namespace games::nfs::rivals {
 
         // Cinebot camera's post-frame update entry, camera in rcx and info in rdx: unless this is
         // the tick's own evaluation, show the camera between its shots and return without
-        // evaluating. While the pause has frozen the world, hold the shot shown last instead,
-        // since evaluating against frozen cars keeps shaking the camera.
+        // evaluating. While the pause has frozen the world, hold the camera at the end of the
+        // latest tick instead, since evaluating against frozen cars keeps shaking the camera, and
+        // keep it there until the next tick.
         struct PostFrameEntry {
             [[maybe_unused]] static constexpr std::string_view name = "TickCamera";
 
@@ -379,7 +381,9 @@ namespace games::nfs::rivals {
                 if (g_evaluating || !registry().enabled<TickCameraHook>()) {
                     return;
                 }
-                if (world_frozen()) {
+                const bool frozen = world_frozen();
+                const bool held   = g_hold.on_frame(g_sim_tick, frozen);
+                if (frozen) {
                     hold(regs);
                     return;
                 }
@@ -392,7 +396,7 @@ namespace games::nfs::rivals {
                 }
                 auto      &state  = it->second;
                 const auto factor = mem::read<float>(regs.rdx + k_camera_info_factor);
-                state.shown       = shown_shot(state.history, factor);
+                state.shown       = shown_shot(state.history, factor, held);
                 if (!state.shown) {
                     record_event('R', regs.rcx, CutHint::none, false, factor);
                     return;
@@ -402,12 +406,19 @@ namespace games::nfs::rivals {
                 regs.rip = g_return;
             }
 
-            // Returns without evaluating, putting back the shot last shown if there is one, else
-            // leaving the camera where the game last put it.
+            // Returns without evaluating, showing the camera at the end of the latest tick, else
+            // the shot last shown if there is one, else leaving the camera where the game last put
+            // it.
             static void hold(mem::Registers &regs) {
                 const auto it = cameras().find(regs.rcx);
-                if (active() && it != cameras().end() && it->second.shown) {
-                    write_shot(regs.rcx, *it->second.shown);
+                if (active() && it != cameras().end()) {
+                    auto &state = it->second;
+                    if (auto shot = shown_shot(state.history, 1.0F, true)) {
+                        state.shown = shot;
+                    }
+                    if (state.shown) {
+                        write_shot(regs.rcx, *state.shown);
+                    }
                 }
                 regs.rip = g_return;
             }

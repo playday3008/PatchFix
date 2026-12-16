@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 #include <catch2/catch_approx.hpp>
@@ -391,6 +392,206 @@ TEST_CASE("camera playback never stalls or jumps at uneven rates", "[nfs-rivals]
 TEST_CASE("camera playback handles several ticks in one frame", "[nfs-rivals][tick-camera]") {
     INFO("60 Hz at 15 FPS");
     check_smooth(play(60, 15.0, 10.0), 15.0);
+}
+
+namespace {
+    // Checks that the shown x never goes back and, once settled, stays within a quarter of one
+    // tick's travel of a frame's travel at the subject's speed. With several ticks and a part of
+    // one a frame, dropping the factor leaves it a half to two thirds of a tick off.
+    void check_fractional_advance(int rate, double fps) {
+        INFO(rate << " Hz at " << fps << " FPS");
+        const auto frames = play(rate, fps, 10.0);
+        REQUIRE(frames.size() > 2);
+        const float tick_travel = 1.0F / static_cast<float>(rate);
+        const auto  frame_time  = static_cast<float>(1.0 / fps);
+        for (std::size_t i = 1; i < frames.size(); ++i) {
+            INFO("frame " << i << " at " << frames.at(i).time << " s");
+            const float advance = frames.at(i).shown - frames.at(i - 1).shown;
+            CHECK(advance >= 0.0F);
+            // The first second is the camera settling onto its delayed playback.
+            if (frames.at(i).time >= 1.0) {
+                CHECK(std::abs(advance - frame_time) <= tick_travel * 0.25F);
+            }
+        }
+    }
+} // namespace
+
+TEST_CASE("camera playback moves on with a nonzero factor and several ticks a frame",
+          "[nfs-rivals][tick-camera]") {
+    // 105 Hz at 30 FPS: 3.5 ticks a frame, so the factor alternates between 0 and 0.5. 50 Hz at
+    // 15 FPS: 3.33 ticks a frame, so the factor takes 0, 1/3 and 2/3.
+    check_fractional_advance(105, 30.0);
+    check_fractional_advance(50, 15.0);
+}
+
+namespace {
+    // Checks that `history` shows x `x` and `fov` on step `step` at `frame_ticks`, delay two.
+    void check_delay_two(
+        const CameraHistory &history, std::uint64_t step, double frame_ticks, float x, float fov) {
+        INFO("frame_ticks " << frame_ticks);
+        const auto shot = history.frame(step, frame_ticks, 2);
+        REQUIRE(shot.has_value());
+        CHECK(shot.value_or(CameraShot {}).transform.trans.at(0) == Approx(x));
+        CHECK(shot.value_or(CameraShot {}).fov == Approx(fov));
+    }
+} // namespace
+
+TEST_CASE("CameraHistory clamps to the snapped shot, then blends from it, at a delay of two",
+          "[nfs-rivals][tick-camera]") {
+    CameraHistory history;
+    history.on_tick(7, 7, pose(0.0F), 60.0F);
+    history.on_tick(9, 9, pose(2.0F), 70.0F);
+    // Alone after the snap, the snapped shot is shown at any moment.
+    for (const double frame_ticks : {9.0, 9.25, 9.5, 9.75, 10.0}) {
+        check_delay_two(history, 9, frame_ticks, 2.0F, 70.0F);
+    }
+
+    // The next tick pairs with the snapped shot, and the shots before the snap are gone: a moment
+    // before the snapped shot (frame_ticks - delay < 9) shows it exactly, later ones blend from
+    // it to the new shot.
+    history.on_tick(10, 10, pose(3.0F), 80.0F);
+    for (const double frame_ticks : {10.0, 10.5, 11.0}) {
+        check_delay_two(history, 10, frame_ticks, 2.0F, 70.0F);
+    }
+    check_delay_two(history, 10, 11.5, 2.5F, 75.0F);
+}
+
+TEST_CASE("frame_ticks adds the clamped factor to the latest sim tick",
+          "[nfs-rivals][tick-camera]") {
+    using games::nfs::rivals::frame_ticks;
+    CHECK(frame_ticks(10, 0.25F, false) == Approx(10.25));
+    CHECK(frame_ticks(10, -0.5F, false) == Approx(10.0));
+    CHECK(frame_ticks(10, 1.5F, false) == Approx(11.0));
+    CHECK(frame_ticks(10, std::nanf(""), false) == Approx(11.0));
+}
+
+TEST_CASE("frame_ticks holds at the end of the latest sim tick", "[nfs-rivals][tick-camera]") {
+    using games::nfs::rivals::frame_ticks;
+    CHECK(frame_ticks(10, 0.25F, true) == Approx(11.0));
+    CHECK(frame_ticks(10, 0.0F, true) == Approx(11.0));
+}
+
+TEST_CASE("CameraHold holds while frozen and until the next sim tick",
+          "[nfs-rivals][tick-camera]") {
+    games::nfs::rivals::CameraHold hold;
+    CHECK_FALSE(hold.on_frame(5, false));
+    CHECK(hold.on_frame(5, true));
+    CHECK(hold.on_frame(5, true));
+    CHECK(hold.on_frame(5, false));
+    CHECK_FALSE(hold.on_frame(6, false));
+    CHECK_FALSE(hold.on_frame(6, false));
+}
+
+namespace {
+    // One rendered frame of a run with a freeze: the x the camera shows, the latest sim tick and
+    // whether the world was frozen on it.
+    struct HeldFrame {
+        double        time {};
+        float         shown {};
+        std::uint64_t tick {};
+        bool          frozen {};
+    };
+
+    // As `play`, with the world frozen for real time [`from`, `to`): the client keeps ticking, so
+    // the frame factor runs on, but no sim tick counts and the cameras are not evaluated. The
+    // subject is where the latest sim tick left it while frozen. After the freeze, sim time picks
+    // up where it stopped.
+    auto play_frozen(int rate, double fps, double seconds, double from, double to)
+        -> std::vector<HeldFrame> {
+        const float                    tick = 1.0F / static_cast<float>(rate);
+        CameraCadence                  cadence;
+        CameraHistory                  history;
+        games::nfs::rivals::CameraHold hold;
+        std::uint64_t                  step  = 0;
+        std::uint64_t                  ticks = 0;
+
+        std::vector<HeldFrame> frames;
+        const auto             count = static_cast<std::uint64_t>(seconds * fps);
+        for (std::uint64_t i = 0; i < count; ++i) {
+            const double time   = static_cast<double>(i) / fps;
+            const bool   frozen = time >= from && time < to;
+            double       sim    = time;
+            if (frozen) {
+                sim = from;
+            } else if (time >= to) {
+                sim = time - (to - from);
+            }
+            const double at     = (frozen ? time : sim) * rate;
+            const auto   factor = static_cast<float>(at - std::floor(at));
+            const auto   target = static_cast<std::uint64_t>(std::floor(sim * rate));
+            while (!frozen && ticks < target) {
+                ++ticks;
+                if (!cadence.on_tick(tick)) {
+                    continue;
+                }
+                ++step;
+                history.on_tick(step, ticks, pose(static_cast<float>(ticks) * tick), 60.0F);
+            }
+            const bool held = hold.on_frame(ticks, frozen);
+            const auto shot = history.frame(step,
+                                            games::nfs::rivals::frame_ticks(ticks, factor, held),
+                                            CameraCadence::delay_ticks(tick));
+            if (!shot) {
+                continue;
+            }
+            frames.push_back({
+                .time   = time,
+                .shown  = shot.value_or(CameraShot {}).transform.trans.at(0),
+                .tick   = ticks,
+                .frozen = frozen,
+            });
+        }
+        return frames;
+    }
+} // namespace
+
+namespace {
+    // Checks a run with the world frozen for real time [`from`, `to`): the camera stands still
+    // while frozen, and from the first frame after on moves on with the frames, settled a second
+    // later.
+    void check_held(const std::vector<HeldFrame> &frames, double fps, double to) {
+        const auto           frame_time = static_cast<float>(1.0 / fps);
+        std::optional<float> held;
+        for (std::size_t i = 1; i < frames.size(); ++i) {
+            const auto &f = frames.at(i);
+            INFO("frame " << i << " at " << f.time << " s");
+            if (f.frozen) {
+                if (held) {
+                    CHECK(f.shown == Approx(*held).margin(1e-5));
+                }
+                held = f.shown;
+            } else if (f.time >= to) {
+                check_advance(f.shown - frames.at(i - 1).shown, frame_time, f.time >= to + 1.0);
+            }
+        }
+        CHECK(held.has_value());
+    }
+} // namespace
+
+TEST_CASE("a camera held while frozen stays still and goes on without a jump",
+          "[nfs-rivals][tick-camera]") {
+    for (const int rate : {30, 60, 45}) {
+        for (const double fps : {144.0, 40.0}) {
+            INFO(rate << " Hz at " << fps << " FPS");
+            check_held(play_frozen(rate, fps, 6.0, 2.013, 3.5), fps, 3.5);
+        }
+    }
+}
+
+TEST_CASE("a camera held while frozen at 30 Hz shows the newest shot",
+          "[nfs-rivals][tick-camera]") {
+    // At 30 Hz every tick is a camera step, so the newest shot is of the subject where the latest
+    // sim tick left it, where it is drawn while frozen.
+    const auto frames = play_frozen(30, 144.0, 3.0, 1.0, 2.0);
+    bool       seen   = false;
+    for (const auto &f : frames) {
+        if (f.frozen) {
+            INFO("at " << f.time << " s");
+            CHECK(f.shown == Approx(static_cast<float>(f.tick) / 30.0F).margin(1e-5));
+            seen = true;
+        }
+    }
+    CHECK(seen);
 }
 
 namespace {

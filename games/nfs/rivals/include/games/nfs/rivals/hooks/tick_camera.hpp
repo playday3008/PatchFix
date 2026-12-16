@@ -110,6 +110,36 @@ namespace games::nfs::rivals {
         }
     };
 
+    /// Where a frame is in sim ticks, for `CameraHistory::frame`: the latest sim tick plus the
+    /// frame's interpolation factor, clamped to [0, 1] and taken as 1 when NaN. A `held` frame is
+    /// at the end of the latest tick whatever its factor.
+    [[nodiscard]] inline auto frame_ticks(std::uint64_t sim_tick, float factor, bool held)
+        -> double {
+        const float k = held || std::isnan(factor) ? 1.0F : std::clamp(factor, 0.0F, 1.0F);
+        return static_cast<double>(sim_tick) + static_cast<double>(k);
+    }
+
+    /// Which frames show the cameras held at the end of the latest sim tick: those while the
+    /// world is frozen, when the cars stand where that tick left them, and those after it until
+    /// the next sim tick, so playback goes on from the held shot. Not thread-safe.
+    class CameraHold {
+        std::optional<std::uint64_t> tick_; ///< Sim tick the cameras were held at.
+
+      public:
+        /// For a frame at sim tick `sim_tick`, with the world `frozen` or not: whether it is held.
+        auto on_frame(std::uint64_t sim_tick, bool frozen) -> bool {
+            if (frozen) {
+                tick_ = sim_tick;
+                return true;
+            }
+            if (tick_ == sim_tick) {
+                return true;
+            }
+            tick_.reset();
+            return false;
+        }
+    };
+
     /// Runs the race cameras at the 30 Hz they were made for. Cinebot, the camera system behind the
     /// chase camera, evaluates its shot every frame, and much of it steps once per evaluation
     /// rather than with elapsed time: its shakes draw random offsets and kicks, and it estimates
@@ -127,7 +157,9 @@ namespace games::nfs::rivals {
     /// many leave it where it was. A cut shot was taken of the car where the tick left it, ahead of
     /// where the car is drawn, so unless the new mode is an insert shot of its own the cut starts
     /// from the shot carried back with the car. Between a tick and the next frame's blend the
-    /// camera keeps the shot on screen.
+    /// camera keeps the shot on screen. While the pause freezes the world, each camera holds what
+    /// it shows at the end of the latest tick, as the cars stand where that tick left them, and
+    /// goes on from there with the next tick.
     struct TickCameraHook {};
 
     /// Writes the camera events recorded while tracing to the log and starts over. Called with
