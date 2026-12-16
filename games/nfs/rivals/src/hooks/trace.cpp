@@ -5,11 +5,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <mutex>
 #include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -21,6 +23,7 @@
 #include "core/mem/hook.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/hooks/movie_player_lock.hpp"
 #include "games/nfs/rivals/registry.hpp"
 
@@ -40,8 +43,8 @@ namespace games::nfs::rivals {
         mem::MidHook g_shown_hook;
         mem::MidHook g_tab_hook;
         mem::MidHook g_area_hook;
-        std::mutex   g_types_mutex;
-        std::jthread g_watchdog;
+
+        CallbackMutex<std::mutex> g_types_mutex;
 #pragma clang diagnostic pop
 
         std::atomic<std::int64_t> g_server_last {0};
@@ -51,6 +54,40 @@ namespace games::nfs::rivals {
                        std::chrono::steady_clock::now().time_since_epoch())
                 .count();
         }
+
+        /// Owns the watchdog thread. A `std::jthread` joins in its destructor, which would run
+        /// under the loader lock at process detach, where a thread that still needs that lock
+        /// (spdlog, a dump) can never finish; and on process exit the thread is already gone. So
+        /// the destructor asks the thread to stop and gives up ownership, as `DllMain` does for
+        /// the init thread.
+        class WatchdogOwner {
+          public:
+            template<typename Fn>
+            void start(Fn &&fn) {
+                thread_ = std::make_unique<std::jthread>(std::forward<Fn>(fn));
+            }
+
+            WatchdogOwner()                                          = default;
+            WatchdogOwner(const WatchdogOwner &)                     = delete;
+            WatchdogOwner(WatchdogOwner &&)                          = delete;
+            auto operator=(const WatchdogOwner &) -> WatchdogOwner & = delete;
+            auto operator=(WatchdogOwner &&) -> WatchdogOwner &      = delete;
+            ~WatchdogOwner() {
+                if (thread_) {
+                    thread_->request_stop();
+                    std::ignore = thread_.release();
+                }
+            }
+
+          private:
+            std::unique_ptr<std::jthread> thread_;
+        };
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wexit-time-destructors"
+#pragma clang diagnostic ignored "-Wglobal-constructors"
+        WatchdogOwner g_watchdog;
+#pragma clang diagnostic pop
 
         auto tracing() -> bool {
             auto &reg = registry();
@@ -96,9 +133,9 @@ namespace games::nfs::rivals {
                 // NOLINTEND(misc-non-private-member-variables-in-classes)
                 auto operator==(const State &) const -> bool = default;
             };
-            const std::scoped_lock<std::mutex> lock(g_types_mutex);
-            static State                       last;
-            State                              now {.root = menu_root()};
+            const std::scoped_lock<CallbackMutex<std::mutex>> lock(g_types_mutex);
+            static State                                      last;
+            State                                             now {.root = menu_root()};
             if (now.root != 0) {
                 now.shown       = mem::read<std::uint8_t>(now.root + k_widget_shown);
                 const auto data = mem::read<std::uintptr_t>(now.root + k_menu_root_data);
@@ -119,11 +156,18 @@ namespace games::nfs::rivals {
                                               : "-");
         }
 
+        // Every Trace callback opens its CallbackScope first thing, and after a fault lets go of
+        // the message type lock.
+        struct TraceCallback {
+            static void on_fault() { release_after_fault(); }
+        };
+
         // UI widget setShown entry: widget in rcx, new state in dl. Logs real changes only.
-        struct WidgetShown {
+        struct WidgetShown : TraceCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Trace";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
                 if (!tracing()) {
                     return;
                 }
@@ -140,10 +184,11 @@ namespace games::nfs::rivals {
         };
 
         // Menu root selectTab entry: root in rcx, submenu in rdx.
-        struct MenuSelectTab {
+        struct MenuSelectTab : TraceCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Trace";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
                 if (tracing()) {
                     logger::get()->info("[Trace] menu {:#x} select tab {}",
                                         regs.rcx,
@@ -165,7 +210,7 @@ namespace games::nfs::rivals {
         // Whether a message of `type` named `type_name` dispatched at `now` gets a log line: UI
         // messages at most every k_ui_message_period_ms, every other type only the first time.
         auto should_log(std::uintptr_t type, std::string_view type_name, std::int64_t now) -> bool {
-            const std::scoped_lock<std::mutex> lock(g_types_mutex);
+            const std::scoped_lock<CallbackMutex<std::mutex>> lock(g_types_mutex);
             const auto [it, inserted] = last_logged().try_emplace(type, now);
             if (inserted) {
                 return true;
@@ -191,10 +236,11 @@ namespace games::nfs::rivals {
         }
 
         // Message manager immediate dispatch, message in rdx.
-        struct MessageDispatch {
+        struct MessageDispatch : TraceCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Trace";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
                 if (!tracing()) {
                     return;
                 }
@@ -247,10 +293,11 @@ namespace games::nfs::rivals {
         // NavPower area tree rebuild, before reading the object of the area entry in r14. Logs the
         // entry, once per entry, when that object is no longer committed: the game is about to
         // fault on it.
-        struct AreaEntryLoad {
+        struct AreaEntryLoad : TraceCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Trace";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope                scope;
                 static std::atomic<std::uintptr_t> last_entry {0};
                 const std::uintptr_t               entry = regs.r14;
                 const auto object = mem::read<std::uintptr_t>(entry + k_area_entry_object);
@@ -359,7 +406,7 @@ namespace hooks {
                 logger::get()->warn("NFSRivals TraceHook: area entry probe: {}", area.error());
             }
         }
-        nr::g_watchdog = std::jthread(nr::watch_main_update);
+        nr::g_watchdog.start(nr::watch_main_update);
         logger::get()->info("NFSRivals TraceHook: installed ({})",
                             nr::registry().config<nr::TraceHook>().trace.get() ? "tracing"
                                                                                : "idle");

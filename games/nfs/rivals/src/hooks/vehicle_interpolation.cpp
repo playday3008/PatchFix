@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <mutex>
@@ -22,6 +23,7 @@
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/hooks/tick_camera.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/transform_interp.hpp"
@@ -73,7 +75,9 @@ namespace games::nfs::rivals {
         using FxGroupUpdate = void (*)(std::uintptr_t, std::uintptr_t);
 
         FxGroupUpdate g_fx_group_update = nullptr;
-        bool          g_fx_replaying    = false; ///< The plugin itself is running the update.
+
+        /// This thread is the plugin running the update.
+        thread_local bool t_fx_replaying = false;
 
         /// `setEffectTransform(manager, handle, transform)`: moves the running effect `handle`
         /// names. The transform is read with aligned loads.
@@ -125,17 +129,18 @@ namespace games::nfs::rivals {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        std::recursive_mutex g_mutex;
-        mem::MidHook         g_register_hook;
-        mem::MidHook         g_forget_hook;
-        mem::MidHook         g_tick_hook;
-        mem::MidHook         g_camera_hook;
-        mem::MidHook         g_frame_hook;
-        mem::MidHook         g_reset_hook;
-        mem::MidHook         g_sway_velocity_hook;
-        mem::MidHook         g_sway_acceleration_hook;
-        mem::MidHook         g_fx_hook;
-        mem::MidHook         g_wheel_fx_hook;
+        CallbackMutex<std::recursive_mutex> g_mutex;
+
+        mem::MidHook g_register_hook;
+        mem::MidHook g_forget_hook;
+        mem::MidHook g_tick_hook;
+        mem::MidHook g_camera_hook;
+        mem::MidHook g_frame_hook;
+        mem::MidHook g_reset_hook;
+        mem::MidHook g_sway_velocity_hook;
+        mem::MidHook g_sway_acceleration_hook;
+        mem::MidHook g_fx_hook;
+        mem::MidHook g_wheel_fx_hook;
 #pragma clang diagnostic pop
 
         // Tracked vehicles by race vehicle component, and scratch space for iterating them.
@@ -158,6 +163,10 @@ namespace games::nfs::rivals {
         int           g_ticks      = 0;     ///< Sim ticks since the last camera update.
         std::uint32_t g_tick_count = 0;     ///< Sim ticks so far; wraps.
         bool          g_was_active = false; ///< Interpolation ran on the last camera update.
+
+        // Set once any VehicleInterpolation callback faulted: interpolation stops for the session.
+        std::atomic<bool> g_dead {false};
+        bool              g_restored_dead = false; ///< BeforeTick put the poses back since.
 
         // Trace of frames that make the drawn car step back: several ticks in one frame, or the
         // interpolation factor going back without a tick. Main thread only.
@@ -375,7 +384,8 @@ namespace games::nfs::rivals {
 
         auto active() -> bool {
             auto &reg = registry();
-            return reg.enabled<VehicleInterpolationHook>() &&
+            return !g_dead.load(std::memory_order_relaxed) &&
+                   reg.enabled<VehicleInterpolationHook>() &&
                    reg.config<VehicleInterpolationHook>().interpolate.get() &&
                    reg.enabled<SettingsOverrideHook>() &&
                    reg.config<SettingsOverrideHook>().unlock.get();
@@ -512,9 +522,9 @@ namespace games::nfs::rivals {
                 auto &root = mem::span_at<LinearTransform>(work.component + k_fx_root, 1).front();
                 const LinearTransform ticked = root;
                 root                         = work.body;
-                g_fx_replaying               = true;
+                t_fx_replaying               = true;
                 g_fx_group_update(work.group, 0);
-                g_fx_replaying = false;
+                t_fx_replaying = false;
                 root           = ticked;
             }
             fx_work().clear();
@@ -606,13 +616,25 @@ namespace games::nfs::rivals {
             });
         }
 
+        // Every VehicleInterpolation callback: opens its CallbackScope first thing, and after a
+        // fault stops interpolating for good. Game code is left alone here, where a second fault
+        // would not be caught: the next BeforeTick or FrameStart puts the simulated poses back.
+        struct VehicleCallback {
+            static void on_fault() {
+                g_dead.store(true, std::memory_order_relaxed);
+                t_fx_replaying = false;
+                release_after_fault();
+            }
+        };
+
         // ClientRaceVehicleComponent::onPostPhysicsUpdateSync entry, once per tick per vehicle.
-        struct RegisterVehicle {
+        struct RegisterVehicle : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                const std::uintptr_t                         component = regs.rcx;
-                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const CallbackScope                                         scope;
+                const std::uintptr_t                                        component = regs.rcx;
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
                 if (vehicles().contains(component)) {
                     return;
                 }
@@ -646,11 +668,12 @@ namespace games::nfs::rivals {
         };
 
         // ClientRaceVehicleComponent destructor entry.
-        struct ForgetVehicle {
+        struct ForgetVehicle : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const CallbackScope                                         scope;
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
                 // The player's car is looked up by entity: forget it, or the camera cuts would
                 // anchor to a car that is gone.
                 const auto found = vehicles().find(regs.rcx);
@@ -664,11 +687,19 @@ namespace games::nfs::rivals {
         };
 
         // Client tick entry: the tick must start from, and only ever see, simulated poses.
-        struct BeforeTick {
+        struct BeforeTick : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
-                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const CallbackScope                                         scope;
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
+                if (g_dead.load(std::memory_order_relaxed)) {
+                    // Interpolation stopped: the ticks start from simulated poses from now on.
+                    if (!std::exchange(g_restored_dead, true)) {
+                        restore_all();
+                    }
+                    return;
+                }
                 restore_all();
                 // A frame can run several ticks, and each one advances the history so that the
                 // frame blends from the second-to-last tick rather than from the last frame's.
@@ -692,11 +723,12 @@ namespace games::nfs::rivals {
 
         // Client update, once this frame's ticks have run and its interpolation factor is known,
         // before the frame-interpolation pass, the PostFrame pass (UI) and the cameras.
-        struct FrameStart {
+        struct FrameStart : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                const auto factor = mem::read<float>(regs.rbp - k_frame_factor_slot);
+                const CallbackScope scope;
+                const auto          factor = mem::read<float>(regs.rbp - k_frame_factor_slot);
                 // Outside the lock: the effect replays run game code.
                 if (!draw_vehicles(factor)) {
                     return;
@@ -707,7 +739,7 @@ namespace games::nfs::rivals {
 
             // Writes every vehicle's pose for this frame; false while interpolation is off.
             static auto draw_vehicles(float factor) -> bool {
-                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
                 if (!active()) {
                     if (g_was_active) {
                         restore_all();
@@ -782,18 +814,19 @@ namespace games::nfs::rivals {
 
         // FX component's update of one effect group, group in rcx and its culled flag in dl, run
         // once per tick per group: notes the groups it places under their vehicle.
-        struct FxGroupEntry {
+        struct FxGroupEntry : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                if (g_fx_replaying || (regs.rdx & 0xFFU) != 0) {
+                const CallbackScope scope;
+                if (t_fx_replaying || (regs.rdx & 0xFFU) != 0) {
                     return;
                 }
                 const auto component = mem::read<std::uintptr_t>(regs.rcx + k_fx_group_component);
                 if (component == 0) {
                     return;
                 }
-                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
                 if (!active()) {
                     return;
                 }
@@ -830,10 +863,12 @@ namespace games::nfs::rivals {
 
         // FX component's wheel effect update, once a wheel's effects were placed, once per tick
         // per wheel: notes where on the vehicle they were placed.
-        struct WheelFxPlaced {
+        struct WheelFxPlaced : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
+
                 const auto component =
                     mem::read<std::uintptr_t>(regs.rsp + k_wheel_fx_component_slot);
                 const auto first = component + k_fx_wheel_states;
@@ -845,7 +880,7 @@ namespace games::nfs::rivals {
                 if (offset % k_fx_wheel_state_size != 0 || wheel >= k_fx_wheel_count) {
                     return;
                 }
-                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
                 if (!active()) {
                     return;
                 }
@@ -888,12 +923,16 @@ namespace games::nfs::rivals {
         // entity in rdi: point it at a copy of this frame's blended velocity instead. The game
         // reads it after the lock is gone, when the vehicle's entry may already be erased, and
         // with aligned loads.
-        struct SwayVelocity {
+        struct SwayVelocity : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                alignas(16) static Vector4                   velocity {};
-                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const CallbackScope scope;
+                if (g_dead.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                alignas(16) static Vector4                                  velocity {};
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
                 g_player_entity        = regs.rdi;
                 const Vehicle *const v = find_by_entity(regs.rdi);
                 if (v != nullptr && v->overwritten && v->velocity.valid()) {
@@ -904,12 +943,16 @@ namespace games::nfs::rivals {
         };
 
         // HUD sway update, right after it loaded the vehicle's acceleration into xmm3.
-        struct SwayAcceleration {
+        struct SwayAcceleration : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
-                const Vehicle *const                         v = find_by_entity(regs.rdi);
+                const CallbackScope scope;
+                if (g_dead.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
+                const Vehicle *const v = find_by_entity(regs.rdi);
                 if (v != nullptr && v->overwritten && v->acceleration.valid()) {
                     std::ranges::copy(v->acceleration_now.xyzw, std::begin(regs.xmm3.f32));
                 }
@@ -927,21 +970,29 @@ namespace games::nfs::rivals {
 
         // ClientRaceVehicleComponent::onFrameInterpolationUpdate, right after it reset the entity
         // root to the raw physics pose; component in rbx.
-        struct AfterRootReset {
+        struct AfterRootReset : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const CallbackScope scope;
+                if (g_dead.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
                 reassert_root(regs.rbx);
             }
         };
 
         // ClientCameraViewManager::postFrameUpdate entry: the cameras read the roots next.
-        struct BeforeCameras {
+        struct BeforeCameras : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
-                const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+                const CallbackScope scope;
+                if (g_dead.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
                 for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
                     if (v.entity == g_player_entity && v.overwritten && g_record_count > 0) {
                         const auto now = xyz(read_root(v.entity));
@@ -961,7 +1012,7 @@ namespace games::nfs::rivals {
         // the simulated one this just published.
         void light_post_physics(std::uintptr_t light, const void *const update_info) {
             g_light_update(light, update_info);
-            const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+            const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
             if (!active()) {
                 return;
             }
@@ -1001,9 +1052,9 @@ namespace games::nfs::rivals {
         // its vehicle with the values it started from, so that every frame FrameStart publishes
         // values between those and the ones this tick reached.
         auto aero_update(std::uintptr_t aero, const void *const update_info) -> std::uintptr_t {
-            const AeroValues                             before = read_aero(aero);
-            const auto                                   result = g_aero_update(aero, update_info);
-            const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+            const AeroValues before = read_aero(aero);
+            const auto       result = g_aero_update(aero, update_info);
+            const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
             if (!active()) {
                 return result;
             }
@@ -1073,7 +1124,7 @@ namespace games::nfs::rivals {
     } // namespace
 
     auto player_vehicle_step() -> std::optional<VehicleStep> {
-        const std::scoped_lock<std::recursive_mutex> lock(g_mutex);
+        const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
         const Vehicle *const v = active() ? find_by_entity(g_player_entity) : nullptr;
         if (v == nullptr || !v->pose.valid()) {
             return std::nullopt;
@@ -1186,7 +1237,7 @@ namespace hooks {
             nr::g_tick_hook.reset();
             nr::g_register_hook.reset();
             nr::g_forget_hook.reset();
-            const std::scoped_lock<std::recursive_mutex> lock(nr::g_mutex);
+            const std::scoped_lock<nr::CallbackMutex<std::recursive_mutex>> lock(nr::g_mutex);
             nr::vehicles().clear();
             return false;
         }

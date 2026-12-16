@@ -18,6 +18,7 @@
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/hooks/sim_rate.hpp"
 #include "games/nfs/rivals/registry.hpp"
 
@@ -61,7 +62,8 @@ namespace hooks {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        std::mutex   g_mutex;
+        games::nfs::rivals::CallbackMutex<std::mutex> g_mutex;
+
         mem::MidHook g_capture_hook;
         mem::MidHook g_apply_hook;
         mem::MidHook g_frame_limit_hook;
@@ -104,7 +106,7 @@ namespace hooks {
             namespace nr      = games::nfs::rivals;
             const bool unlock = cfg != nullptr && cfg->unlock.get();
 
-            const std::scoped_lock<std::mutex> lock(g_mutex);
+            const std::scoped_lock<games::nfs::rivals::CallbackMutex<std::mutex>> lock(g_mutex);
             if (type_info == g_targets.client) {
                 g_tracked.unlock.apply(field<bool>(object, nr::k_client_visual_frame_interpolation),
                                        unlock ? std::optional(true) : std::nullopt);
@@ -131,6 +133,31 @@ namespace hooks {
                 g_tracked.vsync.apply(field<bool>(object, nr::k_renderdevice_vsync_enable),
                                       cfg != nullptr ? nr::vsync_value(cfg->vsync.get())
                                                      : std::nullopt);
+            }
+        }
+
+        // Puts the game's own value back into every tracked field of a settings object of type
+        // `type_info`, so what the game's applier leaves there afterwards is what it wrote. Objects
+        // of other types are left alone.
+        void release(std::uintptr_t type_info, std::uintptr_t object) {
+            namespace nr = games::nfs::rivals;
+            const std::scoped_lock<games::nfs::rivals::CallbackMutex<std::mutex>> lock(g_mutex);
+            if (type_info == g_targets.client) {
+                g_tracked.unlock.release(
+                    field<bool>(object, nr::k_client_visual_frame_interpolation));
+            } else if (type_info == g_targets.ant && g_targets.ant != 0) {
+                g_tracked.interpolate_poses.release(
+                    field<bool>(object, nr::k_ant_interpolate_poses));
+            } else if (type_info == g_targets.gametime) {
+                g_tracked.frame_cap.release(field<float>(object, nr::k_gametime_max_variable_fps));
+                g_tracked.background_cap.release(
+                    field<float>(object, nr::k_gametime_max_inactive_variable_fps));
+                g_tracked.single_player_fixed_tick.release(
+                    field<bool>(object, nr::k_gametime_single_player_fixed_tick));
+                g_tracked.clamp_ticks.release(
+                    field<std::int32_t>(object, nr::k_gametime_clamp_ticks));
+            } else if (type_info == g_targets.renderdevice) {
+                g_tracked.vsync.release(field<bool>(object, nr::k_renderdevice_vsync_enable));
             }
         }
 
@@ -171,18 +198,31 @@ namespace hooks {
             }
         };
 
-        struct CaptureApply {
-            [[maybe_unused]] static constexpr std::string_view name = "SettingsOverride";
-
-            [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                t_pending = {.type_info = regs.rax, .object = regs.rsi};
+        // Both apply hooks: each opens its CallbackScope first thing, and after a fault lets go of
+        // the lock and of the settings object it was applying.
+        struct ApplyCallback {
+            static void on_fault() {
+                games::nfs::rivals::release_after_fault();
+                t_pending = {};
             }
         };
 
-        struct AfterApply {
+        struct CaptureApply : ApplyCallback {
+            [[maybe_unused]] static constexpr std::string_view name = "SettingsOverride";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const games::nfs::rivals::CallbackScope scope;
+                t_pending = {.type_info = regs.rax, .object = regs.rsi};
+                release(regs.rax, regs.rsi);
+            }
+        };
+
+        struct AfterApply : ApplyCallback {
             [[maybe_unused]] static constexpr std::string_view name = "SettingsOverride";
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
+                const games::nfs::rivals::CallbackScope scope;
+
                 const Pending pending = std::exchange(t_pending, {});
                 if (pending.object == 0) {
                     return;

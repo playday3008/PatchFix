@@ -23,6 +23,7 @@
 #include "core/mem/insn.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/hooks/engine_sound.hpp"
 #include "games/nfs/rivals/registry.hpp"
 
@@ -38,6 +39,14 @@ namespace games::nfs::rivals {
         // Written by the main update and read by the server update, which runs on a job thread
         // when the server is asynchronous, and by the client physics update.
         std::atomic<bool> g_freeze {false};
+        // Set once any Pause callback faulted: the world is never frozen again this session, since
+        // a world frozen only in part is worse than one that does not pause.
+        std::atomic<bool> g_pause_dead {false};
+        // Whether the client updater gates skip, written only by PauseFrame, once a frame before
+        // the client's passes, or at its own fault. A fault elsewhere ends the freeze at the next
+        // frame instead of in the middle of a pass, so no updater whose prepare was skipped is
+        // updated unprepared.
+        std::atomic<bool> g_gate_freeze {false};
         // Client physics updates skipped since the freeze started, for the trace.
         std::atomic<std::uint64_t> g_physics_skipped {0};
 
@@ -84,7 +93,8 @@ namespace games::nfs::rivals {
         mem::MidHook g_clock_hook;
         mem::MidHook g_ginsu_hook;
         mem::MidHook g_ai_director_hook;
-        std::mutex   g_updater_mutex;
+
+        CallbackMutex<std::mutex> g_updater_mutex;
         // The mixer the audio pause was applied to, and the groups it left playing; main thread.
         std::uintptr_t              g_paused_mixer = 0;
         std::vector<std::uintptr_t> g_playing_groups;
@@ -319,6 +329,29 @@ namespace games::nfs::rivals {
             }
         }
 
+        // Thaws the world: what PauseFrame does when the menu closes. Main thread only, for the
+        // audio and particle state.
+        void release_freeze() {
+            g_freeze.store(false, std::memory_order_relaxed);
+            resume_audio();
+            hold_particles(false);
+        }
+
+        // Every Pause callback: opens its CallbackScope first thing, and after a fault stops the
+        // pause for good. The other threads' callbacks stop holding their part at once; the audio
+        // and particles are main-thread state, put back here on the main thread and otherwise by
+        // the next PauseFrame.
+        struct PauseCallback {
+            static void on_fault() {
+                release_after_fault();
+                g_pause_dead.store(true, std::memory_order_relaxed);
+                g_freeze.store(false, std::memory_order_relaxed);
+                if (GetCurrentThreadId() == g_main_thread.load(std::memory_order_relaxed)) {
+                    release_freeze();
+                }
+            }
+        };
+
         // Whether the client updaters of each class seen so far are skipped while frozen, by the
         // class's name field, which points into static data. An updater's own address could be
         // reused by another class after a level unloads.
@@ -332,8 +365,8 @@ namespace games::nfs::rivals {
 
         // Whether `updater` is skipped while frozen, looking its class up once.
         auto skips_updater(std::uintptr_t updater, std::uint32_t pass) -> bool {
-            const std::scoped_lock<std::mutex> lock(g_updater_mutex);
-            auto                              &skips = updater_skips();
+            const std::scoped_lock<CallbackMutex<std::mutex>> lock(g_updater_mutex);
+            auto                                             &skips = updater_skips();
             const auto key = mem::read<std::uintptr_t>(updater + k_updater_name);
             if (const auto it = skips.find(key); it != skips.end()) {
                 return it->second;
@@ -354,14 +387,27 @@ namespace games::nfs::rivals {
         }
 
         // Main update, once per frame, main object in rsi: decides whether to freeze the world.
-        struct PauseFrame {
+        struct PauseFrame : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
+            // Never runs again after its own fault, so it lets the gates go now; it runs before
+            // the client's passes, so none is cut in the middle.
+            static void on_fault() {
+                g_gate_freeze.store(false, std::memory_order_relaxed);
+                PauseCallback::on_fault();
+            }
+
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope  scope;
                 const std::uintptr_t main = regs.rsi;
                 g_main.store(main, std::memory_order_relaxed);
                 g_main_thread.store(GetCurrentThreadId(), std::memory_order_relaxed);
                 g_main_frames.fetch_add(1, std::memory_order_relaxed);
+                if (g_pause_dead.load(std::memory_order_relaxed)) {
+                    g_gate_freeze.store(false, std::memory_order_relaxed);
+                    release_freeze();
+                    return;
+                }
 
                 auto      &reg     = registry();
                 const auto server  = mem::read<std::uintptr_t>(main + k_main_server);
@@ -370,6 +416,7 @@ namespace games::nfs::rivals {
                                      pause_menu_open();
                 const auto players = want ? player_count(server) : 0;
                 const bool freeze  = want && players == 1;
+                g_gate_freeze.store(freeze, std::memory_order_relaxed);
                 if (g_freeze.exchange(freeze, std::memory_order_relaxed) != freeze) {
                     logger::get()->info("NFSRivals PauseHook: world {} ({} players)",
                                         freeze ? "frozen" : "running",
@@ -415,10 +462,11 @@ namespace games::nfs::rivals {
         // Server update, where every path meets with the update's time in xmm6 and xmm7 and its
         // tick count in ebp; server in rsi. Freezing zeroes all three, as the engine does while
         // the player is not ready.
-        struct ServerTime {
+        struct ServerTime : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
                 if (g_freeze.load(std::memory_order_relaxed)) {
                     regs.xmm6 = {};
                     regs.xmm7 = {};
@@ -430,10 +478,11 @@ namespace games::nfs::rivals {
         // Physics manager update, right before it checks whether physics is enabled; manager in
         // rsi. Freezing sends the client's manager down the branch for physics off, which skips
         // the vehicle simulation and the world step but still processes added and removed bodies.
-        struct PhysicsEnableCheck {
+        struct PhysicsEnableCheck : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
                 if (g_freeze.load(std::memory_order_relaxed) &&
                     regs.rsi == client_physics_manager()) {
                     regs.rip = g_physics_off_branch;
@@ -445,10 +494,11 @@ namespace games::nfs::rivals {
         // Rumble manager's per-frame update entry, manager in rcx. Freezing drops every request
         // and stops the motors, as the engine does on level unload, and returns without sending,
         // so the controller does not keep repeating what it was doing.
-        struct RumbleUpdate {
+        struct RumbleUpdate : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
                 if (g_freeze.load(std::memory_order_relaxed)) {
                     g_rumble_clear(regs.rcx);
                     regs.rax = 0;
@@ -461,10 +511,11 @@ namespace games::nfs::rivals {
         // QueryPerformanceCounter in rax, stopwatch in rbx. While frozen, the client's and the
         // server's clocks are read as if no time had passed, so deadlines on them (race times,
         // pursuit tech) hold, and they go on from the same time afterwards.
-        struct ClockAdvance {
+        struct ClockAdvance : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
                 if (!g_freeze.load(std::memory_order_relaxed)) {
                     return;
                 }
@@ -481,10 +532,11 @@ namespace games::nfs::rivals {
         // render of a player with engine data instead returns a block of silence of the
         // requested length as rendered, leaving the player's state as it was. A player without
         // engine data renders nothing either way and is left to the game, so its voice ends.
-        struct GinsuRender {
+        struct GinsuRender : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
                 if (!g_freeze.load(std::memory_order_relaxed)) {
                     return;
                 }
@@ -516,13 +568,14 @@ namespace games::nfs::rivals {
         // drivers, the moving arrows on the map, along their heading by the info's frame time;
         // it is not run by the update dispatcher, so the updater gates miss it. While frozen it
         // gets a copy of the info with no frame time, the only field it reads.
-        struct AiDirectorUpdate {
+        struct AiDirectorUpdate : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
             /// Covers the info past its frame time.
             static constexpr std::size_t k_info_copy_size = 0x20;
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
                 if (!g_freeze.load(std::memory_order_relaxed)) {
                     return;
                 }
@@ -540,11 +593,12 @@ namespace games::nfs::rivals {
         // in r15.
         // While frozen, a client updater that moves the world is not prepared, and returns no
         // context, as if it had nothing to do.
-        struct PrepareGate {
+        struct PrepareGate : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                if (g_freeze.load(std::memory_order_relaxed) &&
+                const CallbackScope scope;
+                if (g_gate_freeze.load(std::memory_order_relaxed) &&
                     mem::read<std::int32_t>(regs.rsi + k_update_pass_realm) == 0 &&
                     skips_updater(regs.rcx,
                                   mem::read<std::uint32_t>(regs.r15 + k_update_info_pass))) {
@@ -558,14 +612,15 @@ namespace games::nfs::rivals {
         // in rsi. While frozen, a client updater that moves the world is skipped; the freeze is
         // decided before the client's passes, so it is never prepared without being updated or
         // the other way round. While tracing, each client updater is logged once.
-        struct UpdateGate {
+        struct UpdateGate : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const CallbackScope scope;
                 if (mem::read<std::int32_t>(regs.rsi + k_update_pass_realm) != 0) {
                     return;
                 }
-                const bool frozen = g_freeze.load(std::memory_order_relaxed);
+                const bool frozen = g_gate_freeze.load(std::memory_order_relaxed);
                 if (!frozen && !tracing()) {
                     return;
                 }
