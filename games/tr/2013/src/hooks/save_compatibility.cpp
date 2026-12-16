@@ -51,7 +51,8 @@ namespace hooks {
         // Runs right after the inflate call in the cloud thread's read path, with
         // its result in eax and its cdecl arguments still on the stack: the
         // inflated buffer, sized for the game state plus the slot info, at [esp],
-        // and a pointer to the inflated size at [esp+4].
+        // and a pointer to the inflated size at [esp+4]. Both builds' uncompress
+        // only read their argument slots, so these still hold what was passed.
         struct FillSlotInfo {
             [[maybe_unused]] static constexpr std::string_view name = "SaveCompatibility/Cloud";
 

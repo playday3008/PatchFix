@@ -36,8 +36,8 @@ namespace games::tr::tr2013 {
     }
 
     /// Base register of `mov eax, [reg+54h]` at `code`, the load of `CloudSaveRequest::slot`, as
-    /// the ModRM rm field (0 = eax through 7 = edi), or nothing when `code` is any other
-    /// instruction. It follows the cloud read's inflate and names the register holding the
+    /// the ModRM rm field (0 = eax through 7 = edi, never 4), or nothing when `code` is any
+    /// other instruction. It follows the cloud read's inflate and names the register holding the
     /// request: `edi` on Steam, `esi` on GOG.
     [[nodiscard]] inline auto cloud_request_register(const std::array<std::uint8_t, 3> &code)
         -> std::optional<std::uint8_t> {

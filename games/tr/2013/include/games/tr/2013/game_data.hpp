@@ -71,7 +71,7 @@ namespace games {
             /// and GOG builds only.
             std::optional<std::uintptr_t> cloud_inflate_result;
             /// Just after the 5-byte `call` to zlib `uncompress` in the local save read, with the
-            /// result in `eax`. Non-Steam builds only.
+            /// result in `eax`. Epic build only.
             std::optional<std::uintptr_t> save_inflate_result;
             /// Entry of the UI highlight's movie release (`NotificationDisplayManager` vtable slot
             /// 8), with the manager in `ecx`.
@@ -123,7 +123,7 @@ namespace games {
             // Steam and GOG builds only: cloud save files (GOG through its Steam API layer).
             {.name="CLOUD_INFLATE_RESULT",     .field=&ResolvedAddresses::cloud_inflate_result, .offset=0x00, .bytes="83 C4 10 85 C0 75 ? 8B 47 54 83 F8 64 7C ? 3D C9 00 00 00 74 ? FF 77 50 8B 47 4C 03 C6 50 FF 77 48 E8"},
             {.name="CLOUD_INFLATE_RESULT_GOG", .field=&ResolvedAddresses::cloud_inflate_result, .offset=0x00, .bytes="83 C4 10 85 C0 75 ? 8B 46 54 83 F8 64 7C ? 3D C9 00 00 00 74 ? 8B 4E 4C 8B 46 50 03 4C 24 ? 8B 56 48"},
-            // Non-Steam builds only (checked on Epic): local save files.
+            // Epic build only: local save files.
             {.name="SAVE_INFLATE_RESULT",    .field=&ResolvedAddresses::save_inflate_result,    .offset=0x10, .bytes="FF 75 F8 8D 45 F4 56 50 FF 77 54 E8 ? ? ? ? 83 C4 10 85 C0 74 02 32 DB"},
             {.name="HIGHLIGHT_RELEASE",      .field=&ResolvedAddresses::highlight_release,      .offset=0x00, .bytes="56 8B F1 8B 4E ? 85 C9 74 ? 8B 01 6A ? FF 10 C7 46 ? ? ? ? ? C7 05"},
             {.name="MOUSE_MODE_SET",         .field=&ResolvedAddresses::mouse_mode_set,         .offset=0x00, .bytes="55 8B EC 80 3D ? ? ? ? ? 75 ? 83 3D"},
