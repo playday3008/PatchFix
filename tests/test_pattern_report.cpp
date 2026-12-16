@@ -30,12 +30,14 @@ namespace {
     struct MockData {
         using ResolvedAddresses = MockAddrs;
 
+        // clang-format off
         static constexpr auto scan_entries = std::to_array<games::ScanEntry<MockAddrs>>({
             {.name = "REQUIRED_SIG", .field = &MockAddrs::required_addr, .offset = 0, .bytes = "90"},
             {.name = "OPTIONAL_SIG", .field = &MockAddrs::optional_addr, .offset = 0, .bytes = "91"},
-            {.name = "ALT_SIG", .field = &MockAddrs::alt_addr, .offset = 0, .bytes = "92"},
-            {.name = "ALT_SIG_GOG", .field = &MockAddrs::alt_addr, .offset = 0, .bytes = "93"},
+            {.name = "ALT_SIG",      .field = &MockAddrs::alt_addr,      .offset = 0, .bytes = "92"},
+            {.name = "ALT_SIG_GOG",  .field = &MockAddrs::alt_addr,      .offset = 0, .bytes = "93"},
         });
+        // clang-format on
     };
 
     struct MockHook {};
