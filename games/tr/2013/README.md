@@ -19,7 +19,7 @@ Tomb Raider (2013) plugin of [PatchFix](../../../README.md). See the main README
 ## Supported builds
 
 - **Steam** and **Epic**: the current PC build (Patch 838). Every feature above, except where a feature names one store.
-- **GOG**: GOG's build is an older one (May 2013, before Patch 829). Camera shake toggle, field of view and frame limiter work. The HUD relayout is not needed there: the HUD is placed correctly without it. Steam and Epic saves load there. The multiplayer camera fix does not apply, as the GOG version has no multiplayer. Ultrawide cutscenes are included but not yet checked on an ultrawide display. The saved voice language and multiplayer achievements are not supported on GOG.
+- **GOG**: GOG's build is an older one (May 2013, before Patch 829). Camera shake toggle, ultrawide cutscenes, field of view and frame limiter work. The HUD relayout is not needed there: the HUD is placed correctly without it. Steam and Epic saves load there. The multiplayer camera fix does not apply, as the GOG version has no multiplayer. The saved voice language and multiplayer achievements are not supported on GOG.
 
 ## Installation
 
