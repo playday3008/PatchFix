@@ -1,6 +1,6 @@
 project(AC.Rogue
     LANGUAGES CXX
-    VERSION 3.5.0
+    VERSION 3.5.1
 )
 
 patchfix_add_game(
