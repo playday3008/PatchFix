@@ -9,6 +9,7 @@ add_executable(PatchFix.Tests
     test_topo_sort.cpp
     test_patch_registry.cpp
     test_pattern_report.cpp
+    test_scan_entries.cpp
     test_registry_reload.cpp
     test_pe.cpp
     test_stack_walker.cpp
@@ -27,6 +28,7 @@ add_executable(PatchFix.Tests
     test_crash_line.cpp
     test_rotating_file.cpp
     test_x86_eflags.cpp
+    test_gpr.cpp
 )
 
 target_sources(PatchFix.Tests PRIVATE ${PATCHFIX_CORE_SOURCES})

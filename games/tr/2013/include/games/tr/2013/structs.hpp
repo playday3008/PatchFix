@@ -9,8 +9,19 @@ namespace games::tr::tr2013 {
     struct NxSettingsImpl;
 
     /// The game shell, RTTI `cdc::PCGameShell` (0x7E0 bytes, ctor `sub_53B4C0`), kept in
-    /// `dword_147B3B0`. Vtable slot 2 is `GetAspectRatio`. Left opaque.
+    /// `dword_147B3B0`. Its vtable is `PCGameShellVtable`. Left opaque.
     struct PCGameShell;
+
+    /// Vtable of `cdc::PCGameShell`. Not fully mapped: only the slot the cinematic camera calls.
+    struct PCGameShellVtable {
+        /// GetAspectRatio(): the shell's aspect ratio, returned in st(0). The method is
+        /// __thiscall; __fastcall with an unused edx matches it.
+        using GetAspectRatio = float(__fastcall *)(PCGameShell *self, void *edx);
+
+        std::array<const void *, 2> _pad00;
+        GetAspectRatio              get_aspect_ratio; ///< +0x08
+    };
+    static_assert(0x08 == offsetof(PCGameShellVtable, get_aspect_ratio));
 
     /// Scaleform movie interface, RTTI `IScaleformMovieInstance`; the UI creates either a
     /// `ScaleformMovieInstance` (`sub_AC2E50`) or a `ScaleformChildMovieInstance` (`sub_AC2AD0`).
@@ -60,6 +71,15 @@ namespace games::tr::tr2013 {
     static_assert(0x00 == offsetof(NxSettingsImpl, vtable));
     static_assert(0x08 == offsetof(NxSettingsImpl, value_cache));
     static_assert(0x10 == sizeof(NxSettingsImpl));
+
+    /// Camera state the gameplay camera controllers fill every frame, through the pointer at
+    /// controller +0x140, and the camera finalize turns into the frustum. No RTTI; named by role.
+    /// Not fully mapped.
+    struct CameraState {
+        std::array<std::byte, 0xA0> _pad00;
+        float                       vertical_fov; ///< +0xA0, radians
+    };
+    static_assert(0xA0 == offsetof(CameraState, vertical_fov));
 
     /// Entry of the achievement lists, 76 bytes; the grant step (`sub_9A79D0`, reached through
     /// `sub_9AA4C0`) and the single-player resync walk (`sub_9A67F0`) read it. Not fully mapped.
@@ -141,9 +161,9 @@ namespace games::tr::tr2013 {
     static_assert(0x00 == offsetof(PlayerProfile, data));
     static_assert(0x04 == offsetof(PlayerProfile, player_index));
 
-    /// Request the Steam cloud save thread (`sub_A3F9B0`) works on, its thread parameter. It has
-    /// no RTTI of its own: it is the member at `SteamSave` +0x08, cleared and filled by
-    /// `sub_A3F5A0` before each request.
+    /// Request the Steam cloud save thread (`sub_A3F9B0`; GOG `sub_9F8D20`) works on, its thread
+    /// parameter. It has no RTTI of its own: it is the member at `SteamSave` +0x08, cleared and
+    /// filled by `sub_A3F5A0` (GOG `sub_9F9210`) before each request.
     struct CloudSaveRequest {
         /// +0x00. Bit 0 write, bit 1 read, bit 2 the third remote-storage operation.
         std::uint8_t           op_flags;
@@ -164,8 +184,8 @@ namespace games::tr::tr2013 {
     static_assert(0x54 == offsetof(CloudSaveRequest, slot));
     static_assert(0x58 == sizeof(CloudSaveRequest));
 
-    /// Steam cloud save, RTTI `SteamSave`, 0x64 bytes. Steam build only; the Epic build saves
-    /// through `LocalSave` instead. Not fully mapped.
+    /// Steam cloud save, RTTI `SteamSave`, 0x64 bytes. Steam and GOG builds (GOG through its
+    /// Steam API layer); the Epic build saves through `LocalSave` instead. Not fully mapped.
     struct SteamSave {
         const void                 *vtable; ///< +0x00
         std::array<std::byte, 0x04> _pad04;

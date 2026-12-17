@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -11,6 +12,7 @@
 #include "core/hooks/registry/hook_traits.hpp"
 
 #include "games/tr/2013/game_data.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace games::tr::tr2013 {
     struct SaveCompatibilityHook {};
@@ -32,6 +34,30 @@ namespace games::tr::tr2013 {
                                                        std::uint32_t inflated_size) -> bool {
         return slot_info_size != 0 && inflated_size == state_size;
     }
+
+    /// Base register of `mov eax, [reg+54h]` at `code`, the load of `CloudSaveRequest::slot`, as
+    /// the ModRM rm field (0 = eax through 7 = edi, never 4), or nothing when `code` is any
+    /// other instruction. It follows the cloud read's inflate and names the register holding the
+    /// request: `edi` on Steam, `esi` on GOG.
+    [[nodiscard]] inline auto cloud_request_register(const std::array<std::uint8_t, 3> &code)
+        -> std::optional<std::uint8_t> {
+        constexpr std::uint32_t k_op_mov_r32_rm32 = 0x8BU;
+        constexpr std::uint32_t k_mod_disp8       = 0b01U;
+        constexpr std::uint32_t k_reg_eax         = 0U;
+        constexpr std::uint32_t k_rm_sib          = 4U;
+
+        const auto [opcode, modrm_byte, disp] = code;
+        if (opcode != k_op_mov_r32_rm32) {
+            return std::nullopt;
+        }
+        const std::uint32_t modrm = modrm_byte;
+        const std::uint32_t rm    = modrm & 0x7U;
+        if ((modrm >> 6U) != k_mod_disp8 || ((modrm >> 3U) & 0x7U) != k_reg_eax || rm == k_rm_sib ||
+            disp != offsetof(CloudSaveRequest, slot)) {
+            return std::nullopt;
+        }
+        return static_cast<std::uint8_t>(rm);
+    }
 } // namespace games::tr::tr2013
 
 namespace hooks {
@@ -45,8 +71,8 @@ namespace hooks {
         using hard_deps = dep_list<>;
         using soft_deps = dep_list<>;
 
-        // Each build matches only its own half: the Steam build the Steam Cloud
-        // read, non-Steam builds the local-save read.
+        // Each build matches only its own half: Steam and GOG the cloud read,
+        // Epic the local-save read.
         static constexpr auto required_patterns = std::array<PatternField, 0> {};
         static constexpr auto optional_patterns = std::to_array<PatternField>({
             &Addrs::cloud_inflate_result,

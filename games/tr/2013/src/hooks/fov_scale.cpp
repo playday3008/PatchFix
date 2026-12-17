@@ -1,17 +1,24 @@
 #include "games/tr/2013/hooks/fov_scale.hpp"
 
+#include <cstddef>
 #include <cstdint>
 
 #include <algorithm>
+#include <array>
 #include <numbers>
+#include <optional>
 #include <string_view>
 #include <utility>
 
 #include "core/logger.hpp"
 
+#include "core/mem/gpr.hpp"
 #include "core/mem/hook.hpp"
+#include "core/mem/lifetime.hpp"
+#include "core/mem/write.hpp"
 
 #include "games/tr/2013/registry.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace hooks {
     namespace {
@@ -86,32 +93,63 @@ namespace hooks {
             }
         };
 
+        // Returns the hooked address, or nothing when the hook failed.
         template<typename Functor>
-        auto install_one(mem::MidHook &slot, std::uintptr_t addr) -> bool {
+        auto install_one(mem::MidHook &slot, std::uintptr_t addr) -> std::optional<std::uintptr_t> {
             auto result = mem::hook::make<Functor>(addr);
             if (!result) {
                 logger::get()->error("TR2013 FovScaleHook: 0x{:X}: {}", addr, result.error());
-                return false;
+                return std::nullopt;
             }
             slot = std::move(*result);
-            return true;
+            return addr;
+        }
+
+        // The GOG build stores the FOV with `fstp`, so it never sits in an SSE
+        // register at the store. There the hook goes on the next instruction and
+        // scales the stored value in place, through the store's base register.
+        std::array<std::uint8_t, 4> g_stored_base {};
+
+        template<std::size_t Site>
+        struct ScaleStored {
+            [[maybe_unused]] static constexpr std::string_view name = "FovScale";
+
+            [[maybe_unused]] static void operator()(mem::Registers &regs) {
+                const auto camera = mem::gpr(regs, std::get<Site>(g_stored_base));
+                scale(mem::start_lifetime_as<games::tr::tr2013::CameraState>(camera)->vertical_fov);
+            }
+        };
+
+        template<typename SseFunctor, std::size_t Site>
+        auto install_site(mem::MidHook &slot, std::uintptr_t addr)
+            -> std::optional<std::uintptr_t> {
+            constexpr std::size_t k_fstp_size = 6;
+            const auto            code = mem::read<std::array<std::uint8_t, k_fstp_size>>(addr);
+            if (const auto base = games::tr::tr2013::x87_fov_store_base(code)) {
+                std::get<Site>(g_stored_base) = *base;
+                return install_one<ScaleStored<Site>>(slot, addr + k_fstp_size);
+            }
+            return install_one<SseFunctor>(slot, addr);
         }
     } // namespace
 
     auto HookTraits<Tag>::install(const Addrs &addrs) -> bool {
-        if (!install_one<ScaleExploration>(g_exploration_hook,
-                                           addrs.fov_exploration_store.value()) ||
-            !install_one<ScaleAim>(g_aim_hook, addrs.fov_aim_store.value()) ||
-            !install_one<ScaleForce>(g_force_hook, addrs.fov_force_store.value()) ||
-            !install_one<ScaleAnchored>(g_anchored_hook, addrs.fov_anchored_store.value())) {
+        const auto exploration =
+            install_site<ScaleExploration, 0>(g_exploration_hook,
+                                              addrs.fov_exploration_store.value());
+        const auto aim   = install_site<ScaleAim, 1>(g_aim_hook, addrs.fov_aim_store.value());
+        const auto force = install_site<ScaleForce, 2>(g_force_hook, addrs.fov_force_store.value());
+        const auto anchored =
+            install_site<ScaleAnchored, 3>(g_anchored_hook, addrs.fov_anchored_store.value());
+        if (!exploration || !aim || !force || !anchored) {
             return false;
         }
 
         logger::get()->info("TR2013 FovScaleHook: installed at 0x{:X}, 0x{:X}, 0x{:X}, 0x{:X}",
-                            addrs.fov_exploration_store.value(),
-                            addrs.fov_aim_store.value(),
-                            addrs.fov_force_store.value(),
-                            addrs.fov_anchored_store.value());
+                            *exploration,
+                            *aim,
+                            *force,
+                            *anchored);
         return true;
     }
 } // namespace hooks

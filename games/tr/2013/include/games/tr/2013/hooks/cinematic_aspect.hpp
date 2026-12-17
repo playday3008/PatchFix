@@ -14,9 +14,35 @@
 #include "core/hooks/registry/ini_field.hpp"
 
 #include "games/tr/2013/game_data.hpp"
+#include "games/tr/2013/structs.hpp"
 
 namespace games::tr::tr2013 {
     struct CinematicAspectHook {};
+
+    /// Destination register of `mov reg, [reg2+8]` at `code`, as the ModRM reg field (0 = eax
+    /// through 7 = edi), or nothing when `code` is any other instruction or loads into `esp`,
+    /// which the hook could not rewrite. That load fetches `PCGameShell::GetAspectRatio` from the
+    /// vtable just before the cinematic camera calls it: into `eax` on Steam and Epic, into `edx`
+    /// on GOG.
+    [[nodiscard]] inline auto vtable_slot_register(const std::array<std::uint8_t, 3> &code)
+        -> std::optional<std::uint8_t> {
+        constexpr std::uint32_t k_op_mov_r32_rm32 = 0x8BU;
+        constexpr std::uint32_t k_mod_disp8       = 0b01U;
+        constexpr std::uint32_t k_rm_sib          = 4U;
+        constexpr std::uint32_t k_reg_esp         = 4U;
+
+        const auto [opcode, modrm_byte, disp] = code;
+        if (opcode != k_op_mov_r32_rm32) {
+            return std::nullopt;
+        }
+        const std::uint32_t modrm = modrm_byte;
+        const std::uint32_t reg   = (modrm >> 3U) & 0x7U;
+        if ((modrm >> 6U) != k_mod_disp8 || (modrm & 0x7U) == k_rm_sib || reg == k_reg_esp ||
+            disp != offsetof(PCGameShellVtable, get_aspect_ratio)) {
+            return std::nullopt;
+        }
+        return static_cast<std::uint8_t>(reg);
+    }
 } // namespace games::tr::tr2013
 
 namespace hooks {

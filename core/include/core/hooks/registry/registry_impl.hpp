@@ -206,15 +206,20 @@ namespace hooks::detail {
 
         /// Resolves a pattern member pointer back to the signature name the scan used, so a missing
         /// optional can be reported as something the user can grep for in the log rather than an
-        /// opaque field. Returns `"<unscanned>"` when no entry in `Data::scan_entries` matches.
+        /// opaque field. Alternatives for the same field are joined with `|`. Returns
+        /// `"<unscanned>"` when no entry in `Data::scan_entries` matches.
         template<typename Data>
-        static auto pattern_name(auto field) -> std::string_view {
+        static auto pattern_name(auto field) -> std::string {
+            std::string names;
             for (const auto &entry : Data::scan_entries) {
                 if (entry.field == field) {
-                    return entry.name;
+                    if (!names.empty()) {
+                        names += '|';
+                    }
+                    names += entry.name;
                 }
             }
-            return "<unscanned>";
+            return names.empty() ? "<unscanned>" : names;
         }
 
         /// Builds the `HookOps` for `Tag`.
