@@ -19,6 +19,10 @@ namespace hooks {
 
         games::ac::rogue::FrameTiming *g_frame_timing = nullptr;
 
+        // The global that holds the FrameTiming pointer. The game creates the
+        // instance during startup, which can be after the hooks install.
+        std::uintptr_t g_frame_timing_global = 0;
+
         // The frame deadline period in milliseconds, read by the mulss inside
         // UpdateFrameTiming. Sole reference in the binary, so it is ours to retune.
         std::uintptr_t g_cap_period = 0;
@@ -26,8 +30,37 @@ namespace hooks {
         constexpr float         k_min_fps    = 1.0F;
         constexpr std::uint32_t k_mode_vsync = 2;
 
+        // Looks up the FrameTiming instance once the game has created it. Only
+        // the pending deadline reset needs it; the period lives in the binary.
+        auto resolve_frame_timing() -> games::ac::rogue::FrameTiming * {
+            if (g_frame_timing != nullptr || g_frame_timing_global == 0) {
+                return g_frame_timing;
+            }
+
+            auto ft_ptr = mem::read<std::uintptr_t>(g_frame_timing_global);
+            if (ft_ptr == 0) {
+                return nullptr;
+            }
+
+            g_frame_timing = reinterpret_cast<games::ac::rogue::FrameTiming *>(ft_ptr);
+            logger::get()->trace("FPSUnlockHook: FrameTiming instance at 0x{:X} "
+                                 "(timing_mode={}, fixed_rate={:.1f})",
+                                 ft_ptr,
+                                 g_frame_timing->timing_mode,
+                                 g_frame_timing->fixed_rate);
+
+            // The constructor sets vsync mode and nothing in the game writes the field
+            // afterwards. Any other value means the period below paces nothing.
+            if (g_frame_timing->timing_mode != k_mode_vsync) {
+                logger::get()->warn("FPSUnlockHook: unexpected timing_mode={}, expected {}",
+                                    g_frame_timing->timing_mode,
+                                    k_mode_vsync);
+            }
+            return g_frame_timing;
+        }
+
         void apply_fps_patch(float target) {
-            if (g_frame_timing == nullptr || g_cap_period == 0) {
+            if (g_cap_period == 0) {
                 return;
             }
 
@@ -56,8 +89,11 @@ namespace hooks {
             }
 
             // The pending deadline was computed from the previous period and would
-            // stall the wait loop once before the next frame recomputes it.
-            g_frame_timing->target_time = 0;
+            // stall the wait loop once before the next frame recomputes it. Before
+            // the game creates FrameTiming there is no deadline yet.
+            if (auto *frame_timing = resolve_frame_timing(); frame_timing != nullptr) {
+                frame_timing->target_time = 0;
+            }
 
             if (period == 0.0F) {
                 logger::get()->trace("FPSUnlockHook: uncapped (period=0.0)");
@@ -80,25 +116,14 @@ namespace hooks {
         auto global_addr = mem::insn::read_rel(thunk_addr + 3);
         logger::get()->trace("FPSUnlockHook: FrameTiming global at 0x{:X}", global_addr);
 
-        auto ft_ptr = mem::read<std::uintptr_t>(global_addr);
-        if (ft_ptr == 0) {
-            logger::get()->error("FPSUnlockHook: FrameTiming pointer is null");
-            return false;
-        }
+        g_frame_timing_global = global_addr;
 
-        g_frame_timing = reinterpret_cast<games::ac::rogue::FrameTiming *>(ft_ptr);
-        logger::get()->trace("FPSUnlockHook: FrameTiming instance at 0x{:X} "
-                             "(timing_mode={}, fixed_rate={:.1f})",
-                             ft_ptr,
-                             g_frame_timing->timing_mode,
-                             g_frame_timing->fixed_rate);
-
-        // The constructor sets vsync mode and nothing in the game writes the field
-        // afterwards. Any other value means the period below paces nothing.
-        if (g_frame_timing->timing_mode != k_mode_vsync) {
-            logger::get()->warn("FPSUnlockHook: unexpected timing_mode={}, expected {}",
-                                g_frame_timing->timing_mode,
-                                k_mode_vsync);
+        // The hooks can install before the game creates FrameTiming. The period
+        // below is a constant in the binary and paces every frame once the
+        // instance exists, so a missing instance is not a failure.
+        if (resolve_frame_timing() == nullptr) {
+            logger::get()->info("FPSUnlockHook: FrameTiming not created yet; "
+                                "the cap period applies from its first frame");
         }
 
         g_cap_period = mem::insn::read_rel(addrs.fps_cap_mulss.value() + 4);
