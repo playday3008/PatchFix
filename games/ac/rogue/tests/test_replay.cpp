@@ -6,6 +6,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include "core/mem/hook.hpp"
 #include "core/mem/x64/rflags.hpp"
@@ -99,7 +100,7 @@ TEST_CASE("coord_transform takes the ja path only when xmm1 > xmm0 * 9/16", "[ro
         replay::coord_transform(regs);
         CHECK(regs.xmm1.f32[0] == Catch::Approx(1920.0));
         CHECK(a5.x == Catch::Approx(2.0 * 2560.0 / 1920.0));
-        CHECK(regs.xmm0.f32[0] == a5.x);
+        CHECK_THAT(regs.xmm0.f32[0], Catch::Matchers::WithinULP(a5.x, 0));
         CHECK(a5.y == 3.0F);
     }
     SECTION("exactly 16:9 is not ja and keeps x") {
@@ -167,7 +168,7 @@ TEST_CASE("scaling_branch fits a square or portrait viewport by width", "[rogue]
         CHECK(regs.xmm6.f32[0] == Catch::Approx(-16.0));
         CHECK(regs.xmm6.f32[1] == 91.0F);
         CHECK(regs.xmm4.f32[0] == Catch::Approx(-0.0125));
-        CHECK(regs.xmm7.f32[0] == -9.0F);
+        CHECK_THAT(regs.xmm7.f32[0], Catch::Matchers::WithinULP(-9.0F, 0));
     }
 }
 

@@ -32,7 +32,7 @@ namespace util::bitfield {
     /// Mask with only the bit for `l` set.
     template<counted_enum E>
     constexpr auto bit(E l) -> mask_t<E> {
-        return static_cast<mask_t<E>>(1) << std::to_underlying(l);
+        return static_cast<mask_t<E>>(static_cast<mask_t<E>>(1) << std::to_underlying(l));
     }
 
     /// Whether the bit for `l` is set in `mask`.
