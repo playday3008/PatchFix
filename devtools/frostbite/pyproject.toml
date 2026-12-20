@@ -5,6 +5,9 @@ description = "Generate C++ structs from Frostbite game reflection data"
 requires-python = ">=3.13"
 dependencies = []
 
+[project.scripts]
+frostbite-structs = "frostbite_structs.cli:main"
+
 [build-system]
 requires = ["uv_build"]
 build-backend = "uv_build"

@@ -130,6 +130,20 @@ cmake --build --preset wine-x86-release --target tidy -- -k 0
 4. Add a `.clangd` pointing at the build directory of the game's architecture (copy one from a game with the same `ARCH`).
 5. Add `<series>/<game>` to the `game` choices in `.github/workflows/release.yml`.
 
+### Frostbite structs
+
+`devtools/frostbite` is a Python tool (uv, stdlib only) that generates a Frostbite game's C++ structs header from the reflection data in a memory dump of the game executable, plus a hand-written overlay for fields and types the reflection does not carry. It never needs IDA.
+
+A game keeps its inputs in `games/<series>/<game>/frostbite/`: `config.toml` (profile, how to find the type list, output path, namespace, root types, the expected image base and size) and `overlay.toml` (our reverse-engineered fields, vtable slots and non-reflected types). The generated header is committed.
+
+```sh
+cd devtools/frostbite
+uv run frostbite-structs ../../games/<series>/<game>/frostbite/config.toml --dump <exe dump>
+uv run frostbite-structs ../../games/<series>/<game>/frostbite/config.toml --dump <exe dump> --check
+```
+
+The output goes through `clang-format` with the repo's `.clang-format` (`--no-format` skips that, `--clang-format <path>` picks the binary). `--check` writes nothing and exits 1 with a diff if the committed header differs; exit 2 is any input error (wrong dump, bad overlay, unknown root). Tests and lint: `uv run pytest`, `uv run ruff check`, `uv run mypy` from `devtools/frostbite`.
+
 ## Credits
 
 - [**@lnx00**](https://github.com/lnx00): [game-patches](https://github.com/lnx00/game-patches), source of the Syndicate camera smoothing branch
