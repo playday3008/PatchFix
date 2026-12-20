@@ -166,7 +166,11 @@ def _banner_lines(entry: str) -> list[str]:
 
 
 def _is_alignas(alignment: int) -> bool:
-    """Reflection also reports 0 and 255, which `alignas` rejects; only powers of two above 1."""
+    """Whether `alignment` needs `alignas`: a power of two above 1.
+
+    Profiles deliver effective alignments, never the engine's placeholders. Alignment 1 needs
+    no `alignas`, and `alignas` rejects a value that is not a power of two.
+    """
     return alignment > 1 and alignment & (alignment - 1) == 0
 
 

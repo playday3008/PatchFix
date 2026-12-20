@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
+from frostbite_structs.layouts.base import ProfileError
 from frostbite_structs.model import EnumValue, Kind, Type
 from frostbite_structs.overlay import OverlayError, OverlayType, TypeRef
 
@@ -93,11 +94,6 @@ class _RefError(Exception):
     """A type reference that cannot be spelled; the message is the problem text."""
 
 
-def _known_alignment(alignment: int) -> int:
-    """Read a reflected alignment of 0 (1823 of 4616 NFS14 classes report it) as unknown: 1."""
-    return max(1, alignment)
-
-
 def _join_ptr(inner: str) -> str:
     return f"{inner}*" if inner.endswith("*") else f"{inner} *"
 
@@ -125,6 +121,9 @@ class _Resolver:
         seen: set[str] = set()
         for t in types:
             if t.kind in _STRUCT_KINDS:
+                if t.alignment < 1:
+                    msg = f"{t.name}: profile produced alignment {t.alignment}"
+                    raise ProfileError(msg)
                 if t.name in seen:
                     self.problems.append(f"{t.name}: reflected more than once")
                 seen.add(t.name)
@@ -283,7 +282,7 @@ class _Resolver:
         spelling = self.external.get(t.name, t.name)
         if t.kind is Kind.ENUM:
             return _Spelled(spelling, _ENUM_SIZE, _ENUM_SIZE, by_value=(t.name,))
-        return _Spelled(spelling, t.size, _known_alignment(t.alignment), by_value=(t.name,))
+        return _Spelled(spelling, t.size, t.alignment, by_value=(t.name,))
 
     def overlay_only(self, ov: OverlayType) -> Struct | None:
         start, alignment, base = 0, 1, None
@@ -303,7 +302,7 @@ class _Resolver:
                 )
             elif base_struct is not None and base_struct.size is not None:
                 base, start = ov.super_name, base_struct.size
-                alignment = _known_alignment(base_struct.alignment)
+                alignment = base_struct.alignment
         members = self.add_overlay(
             ov, [], start=start, size=ov.size, base=base, reflected_names=set()
         )
@@ -352,7 +351,7 @@ class _Resolver:
                 )
             elif size is not None and end > size:
                 problem = f"ends at {end:#x}, past the size {size:#x}"
-            elif f.offset % _known_alignment(spelled.alignment):
+            elif f.offset % spelled.alignment:
                 problem = f"offset {f.offset:#x} is not aligned to {spelled.alignment}"
             elif clash := next((m for m in out if _overlaps(f.offset, spelled.size, m)), None):
                 problem = f"overlaps {clash.name} at {clash.offset:#x}"
@@ -462,7 +461,7 @@ class _Resolver:
         if target is None or target.size is None:
             msg = f"by-value type {name!r} has unknown size"
             raise _RefError(msg)
-        return _Spelled(spelling, target.size, _known_alignment(target.alignment), by_value=(name,))
+        return _Spelled(spelling, target.size, target.alignment, by_value=(name,))
 
 
 def resolve(
@@ -474,5 +473,6 @@ def resolve(
 
     Raises:
         OverlayError: Every problem found in the overlay, the external map or the reflection.
+        ProfileError: The profile produced a struct, value type or enum with alignment below 1.
     """
     return _Resolver(reflection, overlay, external).run(reflection.types)

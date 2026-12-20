@@ -196,11 +196,12 @@ def test_pointer_outside_image() -> None:
         read_types(Image.from_bytes(pe.build()), head)
 
 
-def test_unknown_kind_code() -> None:
+@pytest.mark.parametrize("code", [24, 31])
+def test_unknown_kind_code(code: int) -> None:
     pe, head = _pe()
-    t = write_primitive(pe, "Weird", 31, 4, 4)
+    t = write_primitive(pe, "Weird", code, 4, 4)
     link(pe, head, [t])
-    with pytest.raises(ProfileError, match=r"Weird.*31"):
+    with pytest.raises(ProfileError, match=rf"Weird.*{code}"):
         read_types(Image.from_bytes(pe.build()), head)
 
 
@@ -223,6 +224,23 @@ def test_builtins_cover_primitive_kinds() -> None:
     assert get_profile("fb2013") is PROFILE
     with pytest.raises(ProfileError, match="fb2013"):
         get_profile("nope")
+
+
+@pytest.mark.parametrize(("pe32", "pointer"), [(False, 8), (True, 4)])
+def test_alignment_rules(*, pe32: bool, pointer: int) -> None:
+    pe, head = _pe(pe32=pe32)
+    runtime = write_class(pe, "Runtime", "game", 0x10, 0, 0, [])
+    wide = write_class(pe, "Wide", "game", 0x20, 16, 0, [])
+    mode = write_enum(pe, "Mode", "game", [("A", 0)], alignment=1)
+    message = write_value(pe, "FooMessageBase", "game", 0x10, 255, [])
+    packed = write_value(pe, "Packed", "game", 0x10, 8, [])
+    link(pe, head, [runtime, wide, mode, message, packed])
+    by_name = {t.name: t for t in read_types(Image.from_bytes(pe.build()), head)}
+    assert by_name["Runtime"].alignment == pointer
+    assert by_name["Wide"].alignment == 16
+    assert by_name["Mode"].alignment == 4
+    assert by_name["FooMessageBase"].alignment == pointer
+    assert by_name["Packed"].alignment == 8
 
 
 def test_kind_codes_follow_the_fb2013_table() -> None:

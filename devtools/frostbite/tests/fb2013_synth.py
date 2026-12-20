@@ -100,7 +100,12 @@ def write_value(  # noqa: PLR0913, PLR0917 - signature mirrors the record layout
 
 
 def write_enum(
-    pe: SynthPE, name: str, namespace: str | None, values: Sequence[tuple[str, int]]
+    pe: SynthPE,
+    name: str,
+    namespace: str | None,
+    values: Sequence[tuple[str, int]],
+    *,
+    alignment: int = 4,
 ) -> int:
     p = pe.pointer_size
     blob = bytearray()
@@ -113,7 +118,7 @@ def write_enum(
         namespace=namespace,
         code=_KIND_CODES["enum"],
         size=4,
-        align=4,
+        align=alignment,
         count=len(values),
         tail={4: table},
     )

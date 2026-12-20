@@ -7,6 +7,8 @@ Verified on:
 - NFS14.exe (v1.4.0.0, x64)
 - NFS14_x86.exe (v1.4.0.0, x86)
 
+Not every game of the generation shares it: late Battlefield 4 patches store the alignment and
+field count at `3p` as two u16 instead of two u8, so they need their own layout.
 """
 
 from collections.abc import Sequence
@@ -42,6 +44,7 @@ KIND_CODES: dict[int, Kind] = {
     22: Kind.SHA1,
     23: Kind.RESOURCEREF,
 }
+_UNRECORDED_VALUE_ALIGNMENT = 255
 _MAX_ARRAY_NESTING = 8
 
 # Primitives with a fixed C++ type; size and alignment still come from the dump.
@@ -148,6 +151,28 @@ class _Layout:
             for i in range(count)
         )
 
+    def effective_alignment(self, kind: Kind, size: int, recorded: int) -> int:
+        """The alignment a type has inside a struct, where the record holds a placeholder.
+
+        Measured on both NFS14 builds; other games of this generation are unverified, and no
+        other reflection tool documents these values. The 1823 classes recording 0 have no
+        creation function and a vtable, and their sizes are multiples of p; on x64, 690 of them
+        are 8 mod 16, on x86 681 are 4 mod 8, so any alignment above p would round those sizes
+        up: the alignment is p. (Frosty Toolsuite reads 0 on runtime-only classes as 4, its
+        32-bit EBX layout value, not the native alignment.) Every enum records 1 though each
+        enum field sits at a multiple of 4. The 29 `*MessageBase` value types record 255; that
+        maps to p, but all 29 sizes are multiples of 8, so the x86 dump cannot tell 4 from 8.
+        Harmless: nothing embeds those types.
+        """
+        p = self.image.pointer_size
+        if kind is Kind.CLASS and recorded == 0:
+            return p
+        if kind is Kind.ENUM:
+            return size
+        if kind is Kind.VALUE and recorded == _UNRECORDED_VALUE_ALIGNMENT:
+            return p
+        return recorded
+
     def read_type(self, ti: int) -> Type:
         image = self.image
         info = image.ptr(ti)
@@ -170,13 +195,14 @@ class _Layout:
             values = self.enum_values(image.ptr(info + self.enum_table), count)
         elif kind is Kind.ARRAY:
             element = self.maybe_name(image.ptr(info + self.array_element))
+        size = image.u16(info + self.size)
         return Type(
             ti,
             self.type_name(ti),
             namespace,
             kind,
-            image.u16(info + self.size),
-            image.u8(info + self.alignment),
+            size,
+            self.effective_alignment(kind, size, image.u8(info + self.alignment)),
             super_name,
             fields,
             values,

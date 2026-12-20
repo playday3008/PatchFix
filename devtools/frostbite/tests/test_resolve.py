@@ -1,5 +1,6 @@
 import pytest
 
+from frostbite_structs.layouts import ProfileError
 from frostbite_structs.layouts.fb2013 import reflection
 from frostbite_structs.model import Field, Kind, Type
 from frostbite_structs.overlay import (
@@ -229,15 +230,10 @@ def test_slot_refs_include_return_type() -> None:
     assert structs["Light"].slots[0].refs == ("Ret",)
 
 
-def test_zero_alignment_super_is_treated_as_unknown() -> None:
+def test_zero_alignment_is_a_profile_bug() -> None:
     base = Type(next(_next_address), "Base", "Entity", Kind.CLASS, 0x10, 0)
-    structs = run(
-        [base],
-        ov("Empty", size=0x10, super_name="Base"),
-        ov("Holder", ofld("Inner", 0x8, "Empty"), size=0x20),
-    )
-    assert structs["Empty"].alignment == 1
-    assert structs["Holder"].members[0].alignment == 1
+    with pytest.raises(ProfileError, match=r"Base.*alignment 0"):
+        run([base], ov("Empty", size=0x10, super_name="Base"))
 
 
 def test_x86_pointer_width() -> None:
