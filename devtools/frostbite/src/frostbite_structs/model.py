@@ -5,7 +5,7 @@ from enum import StrEnum
 
 
 class Kind(StrEnum):
-    """Reflected type category, in Frostbite type-code order."""
+    """Reflected type category."""
 
     VOID = "Void"
     DBOBJECT = "DbObject"

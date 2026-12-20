@@ -4,7 +4,33 @@ from frostbite_structs.image import Image, ImageError
 from frostbite_structs.layouts.base import CppType, Profile, ProfileError
 from frostbite_structs.model import EnumValue, Field, Kind, Type
 
-_KINDS = tuple(Kind)  # type code N is the Nth member
+# Type code -> kind, from `(TypeInfoData.flags >> 4) & 0x1F`.
+KIND_CODES: dict[int, Kind] = {
+    0: Kind.VOID,
+    1: Kind.DBOBJECT,
+    2: Kind.VALUE,
+    3: Kind.CLASS,
+    4: Kind.ARRAY,
+    5: Kind.FIXED_ARRAY,
+    6: Kind.STRING,
+    7: Kind.CSTRING,
+    8: Kind.ENUM,
+    9: Kind.FILEREF,
+    10: Kind.BOOLEAN,
+    11: Kind.INT8,
+    12: Kind.UINT8,
+    13: Kind.INT16,
+    14: Kind.UINT16,
+    15: Kind.INT32,
+    16: Kind.UINT32,
+    17: Kind.INT64,
+    18: Kind.UINT64,
+    19: Kind.FLOAT32,
+    20: Kind.FLOAT64,
+    21: Kind.GUID,
+    22: Kind.SHA1,
+    23: Kind.RESOURCEREF,
+}
 _FIELD_STRIDE = 0x18
 _MAX_ARRAY_NESTING = 8
 
@@ -36,11 +62,12 @@ _BUILTINS: dict[Kind, CppType] = {
 
 def _kind(image: Image, info: int, ti: int) -> Kind:
     code = (image.u16(info + 8) >> 4) & 0x1F
-    if code >= len(_KINDS):
+    kind = KIND_CODES.get(code)
+    if kind is None:
         name = image.cstr(image.u64(info)) if image.u64(info) else "<unnamed>"
         msg = f"type {name!r} at {ti:#x}: unknown kind code {code}"
         raise ProfileError(msg)
-    return _KINDS[code]
+    return kind
 
 
 def _type_name(image: Image, ti: int, depth: int = 0) -> str:

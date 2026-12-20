@@ -10,7 +10,7 @@ from fb2013_synth import (
 from synth import SynthPE
 
 from frostbite_structs.image import Image
-from frostbite_structs.layouts import ProfileError, get_profile
+from frostbite_structs.layouts import ProfileError, fb2013, get_profile
 from frostbite_structs.layouts.fb2013 import PROFILE, read_types
 from frostbite_structs.model import EnumValue, Field, Kind
 
@@ -121,3 +121,14 @@ def test_builtins_cover_primitive_kinds() -> None:
     assert get_profile("fb2013") is PROFILE
     with pytest.raises(ProfileError, match="fb2013"):
         get_profile("nope")
+
+
+def test_kind_codes_follow_the_fb2013_table() -> None:
+    expected = [
+        "Void", "DbObject", "ValueType", "Class", "Array", "FixedArray", "String", "CString",
+        "Enum", "FileRef", "Boolean", "Int8", "Uint8", "Int16", "Uint16", "Int32", "Uint32",
+        "Int64", "Uint64", "Float32", "Float64", "Guid", "SHA1", "ResourceRef",
+    ]  # fmt: skip
+    assert {code: str(kind) for code, kind in fb2013.KIND_CODES.items()} == dict(
+        enumerate(expected)
+    )
