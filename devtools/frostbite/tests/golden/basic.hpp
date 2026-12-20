@@ -10,10 +10,16 @@
 #include "ext/linear_transform.hpp"
 
 namespace games::test::fb {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+#pragma clang diagnostic ignored "-Wreserved-identifier"
+#pragma clang diagnostic ignored "-Wshadow-field"
+
     struct ComponentCollection;
     struct WheelNFS;
 
     /// Entity::EntityFlags, size 0x04. Reflected.
+    // NOLINTNEXTLINE(performance-enum-size)
     enum class EntityFlags : std::int32_t {
         NONE    = 0,
         VISIBLE = 1,
@@ -28,11 +34,8 @@ namespace games::test::fb {
         std::array<std::byte, 0x04> _pad0C;
     };
     static_assert(0x10 == sizeof(Entity));
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
     static_assert(0x00 == offsetof(Entity, vtable));
     static_assert(0x08 == offsetof(Entity, Flags));
-#pragma clang diagnostic pop
 
     static_assert(0x40 == sizeof(ext::LinearTransform));
     static_assert(0x10 == alignof(ext::LinearTransform));
@@ -45,12 +48,9 @@ namespace games::test::fb {
         std::array<std::byte, 0x04> _pad0C;
     };
     static_assert(0x10 == sizeof(Vec4));
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
     static_assert(0x00 == offsetof(Vec4, x));
     static_assert(0x04 == offsetof(Vec4, y));
     static_assert(0x08 == offsetof(Vec4, z));
-#pragma clang diagnostic pop
 
     /// Entity::ComponentEntity : Entity, size 0x80. Reflected; fields from overlay.
     /// padding covers Name at 0x70
@@ -58,16 +58,13 @@ namespace games::test::fb {
         Vec4                        Position;  ///< 0x10
         ext::LinearTransform        Transform; ///< 0x20
         std::array<std::byte, 0x08> _pad60;
-        ComponentCollection        *Collection; ///< 0x68: the entity's components
+        ComponentCollection        *Collection; ///< 0x68 (overlay): the entity's components
         std::array<std::byte, 0x10> _pad70;
     };
     static_assert(0x80 == sizeof(ComponentEntity));
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
     static_assert(0x10 == offsetof(ComponentEntity, Position));
     static_assert(0x20 == offsetof(ComponentEntity, Transform));
     static_assert(0x68 == offsetof(ComponentEntity, Collection));
-#pragma clang diagnostic pop
 
     /// Vtable of ComponentEntity.
     struct ComponentEntityVtable {
@@ -87,12 +84,11 @@ namespace games::test::fb {
     /// read through a pointer only
     struct WheelNFS {
         std::array<std::byte, 0x228> _pad00;
-        std::uint32_t                SpinAxis;  ///< 0x228: spin axis
-        std::uint32_t                SteerAxis; ///< 0x22C: steer axis
+        std::uint32_t                SpinAxis;  ///< 0x228 (overlay): spin axis
+        std::uint32_t                SteerAxis; ///< 0x22C (overlay): steer axis
     };
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
     static_assert(0x228 == offsetof(WheelNFS, SpinAxis));
     static_assert(0x22C == offsetof(WheelNFS, SteerAxis));
+
 #pragma clang diagnostic pop
 } // namespace games::test::fb

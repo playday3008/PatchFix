@@ -142,3 +142,12 @@ def test_slot_refs_are_forward_declared() -> None:
     sel = select(structs, ["Holder"])
     assert names(sel) == ["Holder"]
     assert sel.forward == ("Other",)
+
+
+def test_enum_pointer_targets_are_marked() -> None:
+    structs = world()
+    structs["Mode"] = replace(struct("Mode"), kind="enum")
+    structs["Holder"] = struct("Holder", mem("target", refs=("Target", "Mode")))
+    sel = select(structs, ["Holder"])
+    assert sel.forward == ("Mode", "Target")
+    assert sel.forward_enums == frozenset({"Mode"})

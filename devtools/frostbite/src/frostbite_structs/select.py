@@ -22,10 +22,14 @@ class SelectionError(KeyError):
 
 @dataclass(frozen=True, slots=True)
 class Selection:
-    """Structs in emit order, and the names only pointed to that need a forward declaration."""
+    """Structs in emit order, and the names only pointed to that need a forward declaration.
+
+    `forward_enums` are the forward names that are enums, declared as such.
+    """
 
     ordered: tuple[Struct, ...]
     forward: tuple[str, ...]
+    forward_enums: frozenset[str] = frozenset()
 
 
 def _needs(s: Struct) -> set[str]:
@@ -80,7 +84,8 @@ def select(structs: Mapping[str, Struct], roots: Sequence[str]) -> Selection:
         for r in _pointed_to(structs[n])
         if r not in chosen and (r not in structs or structs[r].external is None)
     }
-    return Selection(tuple(structs[n] for n in order), tuple(sorted(forward)))
+    enums = frozenset(r for r in forward if r in structs and structs[r].kind == "enum")
+    return Selection(tuple(structs[n] for n in order), tuple(sorted(forward)), enums)
 
 
 def _raise_cycle(stuck: set[str], deps: Mapping[str, set[str]]) -> None:

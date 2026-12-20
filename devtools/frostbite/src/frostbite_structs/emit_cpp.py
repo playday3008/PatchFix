@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from frostbite_structs.resolve import Struct
     from frostbite_structs.select import Selection
@@ -15,7 +15,8 @@ if TYPE_CHECKING:
 # Frostbite 2013 is x64 only: the vtable pointer and every vtable slot are 8 bytes.
 _POINTER_SIZE = 8
 _INDENT = "    "
-_NON_IDENT = re.compile(r"[^0-9A-Za-z_]")
+_NON_IDENT = re.compile(r"[^0-9A-Za-z_]+")
+_DOC_SPECIAL = re.compile(r"[\\@#<]")
 _KEYWORDS = frozenset(
     [
         "alignas",
@@ -117,11 +118,16 @@ _ORIGIN = {
     "overlay": "From overlay.",
     "both": "Reflected; fields from overlay.",
 }
-_OFFSETOF_PUSH = (
+# Names stay as reflected, so some are reserved (`_GoalType_Count`) or reuse a base field's name;
+# offsetof on a polymorphic struct is conditionally supported and fine on the targeted compilers.
+_DIAGNOSTICS_PUSH = (
     "#pragma clang diagnostic push",
     '#pragma clang diagnostic ignored "-Winvalid-offsetof"',
+    '#pragma clang diagnostic ignored "-Wreserved-identifier"',
+    '#pragma clang diagnostic ignored "-Wshadow-field"',
 )
-_OFFSETOF_POP = "#pragma clang diagnostic pop"
+_DIAGNOSTICS_POP = "#pragma clang diagnostic pop"
+_ENUM_NOLINT = "// NOLINTNEXTLINE(performance-enum-size)"
 
 
 class EmitError(Exception):
@@ -129,7 +135,10 @@ class EmitError(Exception):
 
 
 def cpp_ident(name: str) -> str:
-    """Escape a reflected name into a C++ identifier; valid names come back unchanged."""
+    """Escape a reflected name into a C++ identifier; valid names come back unchanged.
+
+    Each run of invalid characters becomes one `_`, so `A::B` is `A_B`, not the reserved `A__B`.
+    """
     out = _NON_IDENT.sub("_", name)
     if not out or out[0].isdigit():
         out = "_" + out
@@ -138,6 +147,29 @@ def cpp_ident(name: str) -> str:
 
 def _hex(value: int) -> str:
     return f"0x{value:02X}"
+
+
+def _doc_text(text: str) -> list[str]:
+    """Doxygen-safe comment lines, one per line of `text`, with command characters escaped.
+
+    A line ending in a backslash would splice the next source line into the comment, so an
+    escaped trailing backslash is closed with an empty HTML comment, which Doxygen drops.
+    """
+    out: list[str] = []
+    for line in text.splitlines() or [""]:
+        escaped = _DOC_SPECIAL.sub(lambda m: "\\" + m.group(0), line.rstrip())
+        out.append(escaped + "<!---->" if escaped.endswith("\\") else escaped)
+    return out
+
+
+def _banner_lines(entry: str) -> list[str]:
+    """Plain `//` lines; a trailing backslash would splice the next line into the comment."""
+    return [f"// {line.rstrip(' \t\\')}".rstrip() for line in entry.splitlines() or [""]]
+
+
+def _is_alignas(alignment: int) -> bool:
+    """Reflection also reports 0 and 255, which `alignas` rejects; only powers of two above 1."""
+    return alignment > 1 and alignment & (alignment - 1) == 0
 
 
 def _check_unique(scope: str, pairs: Iterable[tuple[str, str]]) -> None:
@@ -158,12 +190,18 @@ class _Decl:
     name: str
     offset: int | None
     note: str = ""
+    overlay: bool = False
 
     @property
-    def comment(self) -> str | None:
+    def comment(self) -> list[str] | None:
+        """The trailing comment's lines: offset, origin when it is the overlay, and the note."""
         if self.offset is None:
             return None
-        return f"{_hex(self.offset)}: {self.note}" if self.note else _hex(self.offset)
+        head = _hex(self.offset) + (" (overlay)" if self.overlay else "")
+        if not self.note:
+            return [head]
+        first, *rest = _doc_text(self.note)
+        return [f"{head}: {first}", *rest]
 
 
 def _decl_lines(decls: Sequence[_Decl]) -> list[str]:
@@ -178,11 +216,13 @@ def _decl_lines(decls: Sequence[_Decl]) -> list[str]:
         for (base, stars), d in zip(split, decls, strict=True)
     ]
     lines: list[str] = []
-    run: list[tuple[str, str]] = []
+    run: list[tuple[str, list[str]]] = []
 
     def flush() -> None:
         width = max((len(text) for text, _ in run), default=0)
-        lines.extend(f"{text.ljust(width)} ///< {comment}" for text, comment in run)
+        for text, (first, *rest) in run:
+            lines.append(f"{text.ljust(width)} ///< {first}")
+            lines.extend(f"{' ' * width} ///< {more}".rstrip() for more in rest)
         run.clear()
 
     for text, d in zip(texts, decls, strict=True):
@@ -202,6 +242,7 @@ def _pad(offset: int, size: int) -> _Decl:
 class _Emitter:
     def __init__(self, selection: Selection, namespace: str) -> None:
         self.selection = selection
+        self.namespace = namespace
         self.by_name = {s.name: s for s in selection.ordered if s.external is None}
         self.late = self.late_forward()
         names = sorted({*self.by_name, *selection.forward})
@@ -232,6 +273,14 @@ class _Emitter:
             return spelling
         return self.rename.sub(lambda m: self.idents[m.group(0)], spelling)
 
+    def hiding(self, members: Iterable[str]) -> Callable[[str], str]:
+        """Qualify the types that member names of one struct body hide (`Realm Realm;`)."""
+        hidden = sorted(set(members) & set(self.idents.values()), key=len, reverse=True)
+        if not hidden:
+            return lambda spelling: spelling
+        pattern = re.compile("|".join(rf"(?<![\w:]){re.escape(n)}(?!\w)" for n in hidden))
+        return lambda spelling: pattern.sub(lambda m: f"::{self.namespace}::{m.group(0)}", spelling)
+
     def blocks(self) -> list[list[str]]:
         out: list[list[str]] = []
         forward = sorted({*self.selection.forward, *self.late})
@@ -250,7 +299,7 @@ class _Emitter:
 
     def forward_decl(self, name: str) -> str:
         target = self.by_name.get(name)
-        if target is not None and target.kind == "enum":
+        if name in self.selection.forward_enums or (target is not None and target.kind == "enum"):
             return f"{_INDENT}enum class {self.idents[name]} : std::int32_t;"
         return f"{_INDENT}struct {self.idents[name]};"
 
@@ -265,10 +314,10 @@ class _Emitter:
         where = f"{s.namespace}::{s.name}" if s.namespace else s.name
         base = f" : {s.base}" if s.base else ""
         size = f"size {_hex(s.size)}" if s.size is not None else "size unknown"
-        out = [f"/// {where}{base}, {size}. {_ORIGIN[s.origin]}"]
+        text = f"{where}{base}, {size}. {_ORIGIN[s.origin]}"
         if s.note:
-            out.append(f"/// {s.note}")
-        return out
+            text += "\n" + s.note
+        return [f"/// {line}".rstrip() for line in _doc_text(text)]
 
     def enum(self, s: Struct) -> list[str]:
         ident = self.idents[s.name]
@@ -278,7 +327,7 @@ class _Emitter:
         body = [
             f"{_INDENT}{n.ljust(width)} = {v.value}," for n, v in zip(names, s.values, strict=True)
         ]
-        out = [*self.doc(s), f"enum class {ident} : std::int32_t {{", *body, "};"]
+        out = [*self.doc(s), _ENUM_NOLINT, f"enum class {ident} : std::int32_t {{", *body, "};"]
         if s.size is not None:
             out.append(f"static_assert({_hex(s.size)} == sizeof({ident}));")
         return [_INDENT + line for line in out]
@@ -288,6 +337,7 @@ class _Emitter:
         decls: list[_Decl] = []
         pairs: list[tuple[str, str]] = []
         cursor = 0
+        qualify = self.hiding(cpp_ident(m.name) for m in s.members)
         if s.has_vtable_ptr:
             decls.append(_Decl("const void *", "vtable", 0))
             pairs.append(("vtable", "vtable"))
@@ -297,7 +347,9 @@ class _Emitter:
         for m in s.members:
             if m.offset > cursor:
                 decls.append(_pad(cursor, m.offset - cursor))
-            decls.append(_Decl(self.spell(m.spelling), cpp_ident(m.name), m.offset, m.note))
+            spelling = qualify(self.spell(m.spelling))
+            overlay = m.origin == "overlay"
+            decls.append(_Decl(spelling, cpp_ident(m.name), m.offset, m.note, overlay))
             pairs.append((m.name, decls[-1].name))
             cursor = m.offset + m.size
         if s.size is not None and s.size > cursor:
@@ -305,25 +357,24 @@ class _Emitter:
         pairs += [(d.name, d.name) for d in decls if d.offset is None]
         _check_unique(f"struct {s.name}", pairs)
 
-        align = f"alignas({s.alignment}) " if s.kind == "value" else ""
+        align = f"alignas({s.alignment}) " if s.kind == "value" and _is_alignas(s.alignment) else ""
         base = f" : {self.idents[s.base]}" if s.base is not None else ""
         out = [_INDENT + line for line in [*self.doc(s), f"struct {align}{ident}{base} {{"]]
         out += _decl_lines(decls) if decls else []
         out.append(f"{_INDENT}}};")
         if s.size is not None:
             out.append(f"{_INDENT}static_assert({_hex(s.size)} == sizeof({ident}));")
-        asserts = [
+        out += [
             f"{_INDENT}static_assert({_hex(d.offset)} == offsetof({ident}, {d.name}));"
             for d in decls
             if d.offset is not None
         ]
-        if asserts:
-            out += [*_OFFSETOF_PUSH, *asserts, _OFFSETOF_POP]
         return out
 
     def vtable(self, s: Struct) -> list[str]:
         ident = self.idents[s.name] + "Vtable"
         aliases = [cpp_ident(sl.alias) for sl in s.slots]
+        qualify = self.hiding([*aliases, *(cpp_ident(sl.name) for sl in s.slots)])
         usings: list[str] = []
         run: list[tuple[str, str]] = []
 
@@ -337,8 +388,8 @@ class _Emitter:
         for sl, alias in zip(s.slots, aliases, strict=True):
             if sl.note:
                 flush()
-                usings.append(f"/// {sl.note}")
-            run.append((alias, self.spell(sl.spelling)))
+                usings.extend(f"/// {line}".rstrip() for line in _doc_text(sl.note))
+            run.append((alias, qualify(self.spell(sl.spelling))))
             if sl.index > cursor:
                 spelling = f"std::array<const void *, {_hex(sl.index - cursor)}>"
                 decls.append(_Decl(spelling, f"_pad{cursor * _POINTER_SIZE:02X}", None))
@@ -379,7 +430,7 @@ def emit(
         ("cstdint", "std::int" in body or "std::uint" in body),
     )
     groups = [[h for h, used in c_headers if used], ["array"] if "std::array<" in body else []]
-    out = [f"// {line}".rstrip() for line in banner]
+    out = [line for entry in banner for line in _banner_lines(entry)]
     out += ["#pragma once", ""]
     for group in groups:
         if group:
@@ -388,6 +439,6 @@ def emit(
         out += [*(f'#include "{path}"' for path in includes), ""]
     out.append(f"namespace {namespace} {{")
     if body:
-        out.append(body)
+        out += [*_DIAGNOSTICS_PUSH, "", body, "", _DIAGNOSTICS_POP]
     out.append(f"}} // namespace {namespace}")
     return "\n".join(out) + "\n"

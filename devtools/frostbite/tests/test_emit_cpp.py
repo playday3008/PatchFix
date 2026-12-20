@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -164,7 +165,8 @@ def test_keyword_field_escaped() -> None:
 def test_cpp_ident() -> None:
     assert cpp_ident("Name") == "Name"
     assert cpp_ident("register") == "register_"
-    assert cpp_ident("a::b c") == "a__b_c"
+    assert cpp_ident("a::b c") == "a_b_c"
+    assert cpp_ident("A::B") == "A_B"
     assert cpp_ident("3D") == "_3D"
 
 
@@ -192,3 +194,90 @@ def test_pointer_to_later_struct_is_forward_declared() -> None:
     sel = Selection((holder, struct("Target")), ())
     out = emit(sel, NAMESPACE, BANNER)
     assert "    struct Target;\n" in out
+
+
+def test_pointer_to_unselected_enum_is_forward_declared_as_enum() -> None:
+    holder = struct("Holder", mem("Mode", 0, 8, "Mode *", refs=("Mode",)), size=8)
+    sel = Selection((holder,), ("Mode",), forward_enums=frozenset({"Mode"}))
+    out = emit(sel, NAMESPACE, BANNER)
+    assert "    enum class Mode : std::int32_t;\n" in out
+    assert "struct Mode;" not in out
+
+
+def test_doc_note_lines_are_split_and_escaped() -> None:
+    note = "first \\cmd @param #Name <tag\nsecond ends in \\"
+    out = emit_one(struct("Holder", mem("A", 0, 4, "float"), size=4, alignment=4, note=note))
+    assert "    /// first \\\\cmd \\@param \\#Name \\<tag\n" in out
+    assert "    /// second ends in \\\\<!---->\n" in out
+    assert not any(line.rstrip().endswith("\\") for line in out.splitlines())
+
+
+def test_member_note_lines_are_split_and_escaped() -> None:
+    m = mem("A", 0, 4, "float", origin="overlay", note="one <b>\ntwo \\")
+    out = emit_one(struct("Holder", m, size=4, alignment=4))
+    assert "        float A; ///< 0x00 (overlay): one \\<b>\n" in out
+    assert "                 ///< two \\\\<!---->\n" in out
+
+
+def test_slot_note_lines_are_split_and_escaped() -> None:
+    slot = Slot("Go", 0, "GoFn", "void (*)(Holder *)", "a @b\n#c", ())
+    out = emit_one(struct("Holder", size=8, has_vtable_ptr=True, slots=(slot,)))
+    assert "        /// a \\@b\n        /// \\#c\n        using GoFn" in out
+
+
+def test_banner_lines_are_split_without_trailing_backslash() -> None:
+    out = emit(Selection((), ()), NAMESPACE, ("from a\\\nmulti-line source \\",))
+    assert out.startswith("// from a\n// multi-line source\n#pragma once\n")
+
+
+def test_reflected_member_note_has_no_origin() -> None:
+    m = mem("A", 0, 4, "float", note="shares bytes with B")
+    out = emit_one(struct("Holder", m, size=4, alignment=4))
+    assert "float A; ///< 0x00: shares bytes with B\n" in out
+
+
+def test_overlay_member_without_note_names_origin() -> None:
+    out = emit_one(struct("Holder", mem("A", 0, 4, "float", origin="overlay"), size=4, alignment=4))
+    assert "float A; ///< 0x00 (overlay)\n" in out
+
+
+@pytest.mark.parametrize(
+    ("alignment", "spelled"), [(16, True), (255, False), (1, False), (0, False)]
+)
+def test_alignas_only_for_powers_of_two(alignment: int, spelled: bool) -> None:  # noqa: FBT001  # parametrized flag
+    out = emit_one(struct("V", kind="value", size=4, alignment=alignment))
+    assert ("alignas(" in out) is spelled
+
+
+def test_enum_carries_enum_size_nolint() -> None:
+    e = struct("E", kind="enum", size=4, alignment=4, values=(EnumValue("A", 0),))
+    out = emit_one(e)
+    assert "    // NOLINTNEXTLINE(performance-enum-size)\n    enum class E" in out
+
+
+def test_member_named_like_a_type_qualifies_the_type() -> None:
+    realm = struct("Realm", kind="enum", size=4, alignment=4, values=(EnumValue("A", 0),))
+    holder = struct(
+        "Holder",
+        mem("Realm", 0, 4, "Realm", by_value=("Realm",)),
+        mem("Next", 8, 8, "Realm *", refs=("Realm",)),
+        size=0x10,
+    )
+    out = emit(Selection((realm, holder), ()), NAMESPACE, BANNER)
+    assert re.search(rf"::{NAMESPACE}::Realm +Realm;", out)
+    assert re.search(rf"::{NAMESPACE}::Realm +\*Next;", out)
+
+
+def test_slot_named_like_a_type_qualifies_the_type() -> None:
+    slot = Slot("Other", 0, "OtherFn", "Other *(*)(Holder *)", "", ("Other",))
+    holder = struct("Holder", size=8, has_vtable_ptr=True, slots=(slot,))
+    out = emit(Selection((holder,), ("Other",)), NAMESPACE, BANNER)
+    assert f"using OtherFn = ::{NAMESPACE}::Other *(*)(Holder *);" in out
+
+
+def test_diagnostics_suppressed_once_per_namespace() -> None:
+    out = emit_one(struct("_Reserved", mem("_X", 0, 4, "float"), size=4, alignment=4))
+    assert out.count("#pragma clang diagnostic push") == 1
+    assert out.count("#pragma clang diagnostic pop") == 1
+    for warning in ("-Winvalid-offsetof", "-Wreserved-identifier", "-Wshadow-field"):
+        assert f'#pragma clang diagnostic ignored "{warning}"' in out
