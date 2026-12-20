@@ -5,6 +5,7 @@
 #include "games/nfs/rivals/hooks/borderless.hpp"
 #include "games/nfs/rivals/hooks/delayed_events.hpp"
 #include "games/nfs/rivals/hooks/engine_sound.hpp"
+#include "games/nfs/rivals/hooks/listener_offset.hpp"
 #include "games/nfs/rivals/hooks/loose_part_wobble.hpp"
 #include "games/nfs/rivals/hooks/map_cursor.hpp"
 #include "games/nfs/rivals/hooks/movie_player_lock.hpp"
@@ -27,6 +28,7 @@ namespace games::nfs::rivals {
                                       WheelSpinHook,
                                       LoosePartWobbleHook,
                                       EngineSoundHook,
+                                      ListenerOffsetHook,
                                       MapCursorHook,
                                       WindAnimationHook,
                                       MoviePlayerLockHook,

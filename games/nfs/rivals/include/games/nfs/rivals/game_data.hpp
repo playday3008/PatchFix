@@ -181,6 +181,13 @@ namespace games {
             /// In the Ginsu player's render, `movss [rbx+220h], xmm0` storing a changed target
             /// frequency, right after the slew restarted; player in `rbx`, slew length in `xmm3`.
             std::optional<std::uintptr_t> ginsu_slew_restart;
+            /// In the audio listener's per-frame update, `movdqa xmm1, [rbx+110h]` loading the
+            /// listener offset the sim ticks added up, before it is applied in the camera's axes
+            /// and cleared; audio object in `rbx`. Updates without a listener or with a zero frame
+            /// time skip both, so the offset keeps adding up until an update gets here.
+            std::optional<std::uintptr_t> listener_offset_apply;
+            /// `mov [global], rbx` storing the object whose `+60h` points to the sim tick counter.
+            std::optional<std::uintptr_t> sim_tick_ref;
             /// Entry of the client's per-frame update.
             std::optional<std::uintptr_t> client_update;
             /// In the rigid mesh renderer's primitive build, the two `addss xmm2, [rsi+8Ch]` that
@@ -299,6 +306,8 @@ namespace games {
             {.name="CINEBOT_STEP_CLAMPED",      .field=&ResolvedAddresses::cinebot_step_clamped,           .offset=0x27,  .bytes="F3 0F 10 0F F3 0F 10 05 ? ? ? ? 0F 2F C1 F3 0F 11 4C 24 38 76 08 F3 0F 11 4C 24 3C EB 08 C7 44 24 3C 02 2B 07 3D 48 8B 93 80 05 00 00"},
             {.name="CAMERA_VIEWS_POST_SIM_JUMP",.field=&ResolvedAddresses::camera_views_post_sim_jump,     .offset=0x16,  .bytes="F3 0F 10 57 0C F3 0F 10 0F 45 33 C9 48 8B 74 24 48 48 83 C4 30 5F E9"},
             {.name="GINSU_SLEW_RESTART",        .field=&ResolvedAddresses::ginsu_slew_restart,             .offset=0x1B,  .bytes="0F 2E 83 20 02 00 00 F3 0F 59 D9 74 1C 8B 83 24 02 00 00 F3 0F 11 9B 18 02 00 00 F3 0F 11 83 20 02 00 00 89 83 1C 02 00 00"},
+            {.name="LISTENER_OFFSET_APPLY",     .field=&ResolvedAddresses::listener_offset_apply,          .offset=0x07,  .bytes="0F 29 A3 00 01 00 00 66 0F 6F 8B 10 01 00 00 66 0F 70 C1 00"},
+            {.name="SIM_TICK_REF",              .field=&ResolvedAddresses::sim_tick_ref,                   .offset=0x12,  .bytes="48 8B 4B 28 48 83 C1 08 BA 7C 0E 3A A2 E8 ? ? ? ? 48 89 1D"},
             {.name="CLIENT_UPDATE",             .field=&ResolvedAddresses::client_update,                  .offset=0x00,  .bytes="48 8B C4 55 56 57 41 54 41 55 41 56 41 57 48 8D 68 A1 48 81 EC C0 00 00 00 48 C7 45 C7 FE FF FF FF"},
             {.name="WIND_RIGID_STEP",           .field=&ResolvedAddresses::wind_rigid_step,                .offset=0x49,  .bytes="0F 28 4C 24 40 F3 0F 10 58 10 0F 59 C9 F3 41 0F 59 DE 66 0F 70 C1 00 66 0F 70 D1 55 66 0F 70 C9 AA 0F 58 D0 F3 41 0F 58 DC 0F 57 C0 F3 41 0F 59 DF 0F 58 D1 F3 0F 51 C2 F3 41 0F 59 C5 F3 0F 58 C3 0F 28 D0 F3 41 0F 58 C4 F3 0F 58 96 8C 00 00 00"},
             {.name="WIND_RIGID_STEP_2",         .field=&ResolvedAddresses::wind_rigid_step_2,              .offset=0x49,  .bytes="0F 28 4C 24 30 F3 0F 10 58 10 0F 59 C9 F3 41 0F 59 DE 66 0F 70 C1 00 66 0F 70 D1 55 66 0F 70 C9 AA 0F 58 D0 F3 41 0F 58 DC 0F 57 C0 F3 41 0F 59 DF 0F 58 D1 F3 0F 51 C2 F3 41 0F 59 C5 F3 0F 58 C3 0F 28 D0 F3 41 0F 58 C4 F3 0F 58 96 8C 00 00 00"},
