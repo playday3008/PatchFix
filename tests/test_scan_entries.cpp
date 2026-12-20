@@ -35,7 +35,7 @@ namespace {
             -> std::expected<std::uintptr_t, std::string> {
             ++calls[std::string(name)];
             if (auto it = hits.find(bytes); it != hits.end()) {
-                return it->second + offset;
+                return it->second + static_cast<std::uintptr_t>(offset);
             }
             return std::unexpected(std::string(name) + " not found");
         }
