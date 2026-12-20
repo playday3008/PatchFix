@@ -137,12 +137,14 @@ cmake --build --preset wine-x86-release --target tidy -- -k 0
 A game keeps its inputs in `games/<series>/<game>/frostbite/`: `config.toml` (profile, how to find the type list, output path, namespace, root types, the expected image base and size) and `overlay.toml` (our reverse-engineered fields, vtable slots and non-reflected types). The generated header is committed.
 
 ```sh
-cd devtools/frostbite
-uv run frostbite-structs ../../games/<series>/<game>/frostbite/config.toml --dump <exe dump>
-uv run frostbite-structs ../../games/<series>/<game>/frostbite/config.toml --dump <exe dump> --check
+uv sync --all-packages
+uv run frostbite-structs games/<series>/<game>/frostbite/config.toml --dump <exe dump>
+uv run frostbite-structs games/<series>/<game>/frostbite/config.toml --dump <exe dump> --check
 ```
 
-The output goes through `clang-format` with the repo's `.clang-format` (`--no-format` skips that, `--clang-format <path>` picks the binary). `--check` writes nothing and exits 1 with a diff if the committed header differs; exit 2 is any input error (wrong dump, bad overlay, unknown root). Tests and lint: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`, `uv run mypy` from `devtools/frostbite`.
+The output goes through `clang-format` with the repo's `.clang-format` (`--no-format` skips that, `--clang-format <path>` picks the binary). `--check` writes nothing and exits 1 with a diff if the committed header differs; exit 2 is any input error (wrong dump, bad overlay, unknown root). The `devtools/*` tools share one uv workspace and lock at the repo root. Tests and lint: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`, `uv run mypy` from `devtools/frostbite`, and `uv run pyright` (strict, all tools) from the repo root.
+
+To add a tool, make a folder under `devtools/` that is a uv project (its own `pyproject.toml`), then run `uv lock` at the repo root. CI finds it by its `pyproject.toml` and runs the checks above for it. Every non-empty directory under `devtools/` must be a uv project, or uv commands fail.
 
 ## Credits
 
