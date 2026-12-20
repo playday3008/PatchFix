@@ -121,3 +121,16 @@ vtable = [ { name = "Go", index = 1, type = "u32" } ]
     assert problems[2].startswith("B.Go:")
     assert "fn" in problems[2]
     assert str(info.value) == "\n".join(problems)
+
+
+@pytest.mark.parametrize("text", ["u8[010]", "u8[00]", "u8[0]", "u8[0x0]", "u8[0x]"])
+def test_array_count_must_be_positive_decimal_or_hex(text: str) -> None:
+    with pytest.raises(OverlayError, match="array length"):
+        parse_type_ref(text)
+
+
+def test_non_utf8_overlay_is_an_overlay_error(tmp_path: Path) -> None:
+    path = tmp_path / "overlay.toml"
+    path.write_bytes(b'[A]\nnote = "\xff"\n')
+    with pytest.raises(OverlayError, match=r"overlay\.toml"):
+        load_overlay(path)

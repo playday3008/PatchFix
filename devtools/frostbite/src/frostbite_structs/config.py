@@ -159,7 +159,7 @@ def load_config(path: Path) -> GameConfig:
     try:
         with path.open("rb") as fh:
             data = tomllib.load(fh)
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         msg = f"{path}: {exc}"
         raise ConfigError(msg) from exc
     problems: list[str] = []

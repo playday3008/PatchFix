@@ -226,3 +226,14 @@ def test_slot_refs_include_return_type() -> None:
         ov("Light", vtable=(VtableSlot("Get", 0x10, parse_type_ref(sig), ""),)),
     )
     assert structs["Light"].slots[0].refs == ("Ret",)
+
+
+def test_zero_alignment_super_is_treated_as_unknown() -> None:
+    base = Type(next(_next_address), "Base", "Entity", Kind.CLASS, 0x10, 0)
+    structs = run(
+        [base],
+        ov("Empty", size=0x10, super_name="Base"),
+        ov("Holder", ofld("Inner", 0x8, "Empty"), size=0x20),
+    )
+    assert structs["Empty"].alignment == 1
+    assert structs["Holder"].members[0].alignment == 1

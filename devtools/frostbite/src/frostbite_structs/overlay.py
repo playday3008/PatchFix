@@ -18,6 +18,16 @@ if TYPE_CHECKING:
 
 _BUILTINS = frozenset({"u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "f32", "f64", "bool"})
 _TOKEN = re.compile(r"\s*(->|[<>\[\](),]|[A-Za-z_][A-Za-z0-9_]*|0[xX][0-9A-Fa-f]+|[0-9]+)")
+# A leading zero is refused rather than read as decimal: C would read it as octal.
+_COUNT = re.compile(r"[1-9][0-9]*|0[xX][0-9A-Fa-f]+")
+
+
+def _array_count(token: str) -> int | None:
+    """A positive array length, or None when the token is not one."""
+    if _COUNT.fullmatch(token) is None:
+        return None
+    count = int(token, 0)
+    return count or None
 
 
 class OverlayError(Exception):
@@ -119,10 +129,13 @@ class _Parser:
         if ref.kind != "void" and self._peek() == "[":
             self._pos += 1
             count_tok = self._take()
-            if not (count_tok[0].isdigit()):
-                self._fail("array length must be a number")
+            count = _array_count(count_tok)
+            if count is None:
+                self._fail(
+                    f"array length must be a positive decimal or 0x number, not {count_tok!r}"
+                )
             self._expect("]")
-            return TypeRef("array", target=ref, count=int(count_tok, 0))
+            return TypeRef("array", target=ref, count=count)
         return ref
 
     def _base(self, *, allow_void: bool) -> TypeRef:
@@ -260,7 +273,7 @@ def load_overlay(path: Path) -> dict[str, OverlayType]:
     try:
         with path.open("rb") as fh:
             data = tomllib.load(fh)
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         msg = f"{path}: {exc}"
         raise OverlayError(msg) from exc
     problems: list[str] = []

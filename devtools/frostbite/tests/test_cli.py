@@ -216,3 +216,10 @@ def test_missing_clang_format_binary(tmp_path: Path, capsys: pytest.CaptureFixtu
     )
     assert code == 2
     assert "--no-format" in capsys.readouterr().err
+
+
+def test_non_utf8_config_is_a_config_error(tmp_path: Path) -> None:
+    cfg = tmp_path / "config.toml"
+    cfg.write_bytes(b'profile = "\xff"\n')
+    with pytest.raises(ConfigError, match=r"config\.toml"):
+        load_config(cfg)
