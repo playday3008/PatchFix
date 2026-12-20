@@ -23,3 +23,10 @@ out/
 
 # Local CMake presets
 CMakeUserPresets.json
+
+# === Python (devtools) ===
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

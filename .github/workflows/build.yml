@@ -40,6 +40,40 @@ jobs:
             cmake -DGAME_DIR="$(dirname "$f")" -P cmake/game_info.cmake
           done
 
+  devtools:
+    name: Devtools (${{ matrix.tool }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [frostbite]
+    defaults:
+      run:
+        shell: bash
+        working-directory: devtools/${{ matrix.tool }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Sync
+        run: uv sync --locked
+
+      - name: ruff check
+        run: uv run ruff check
+
+      - name: ruff format check
+        run: uv run ruff format --check
+
+      - name: mypy
+        run: uv run mypy
+
+      - name: pytest
+        run: uv run pytest
+
   tidy:
     name: Clang-Tidy (${{ matrix.arch }})
     runs-on: ubuntu-26.04

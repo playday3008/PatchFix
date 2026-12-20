@@ -6,5 +6,10 @@ updates:
       - /.github/actions/*
     schedule:
       interval: weekly
+  - package-ecosystem: uv
+    directories:
+      - /devtools/frostbite
+    schedule:
+      interval: weekly
   # FetchContent deps (cmake/deps/*.cmake), msvc-wine and LLVM have no
   # Dependabot ecosystem and are bumped by hand.
