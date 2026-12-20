@@ -123,6 +123,14 @@ def test_pointer_cycle_is_fine() -> None:
     assert sel.forward == ("B",)
 
 
+def test_external_pointer_target_is_not_forward() -> None:
+    structs = world()
+    structs["Mat"] = replace(struct("Mat"), kind="value", external="ext::Mat")
+    structs["Holder"] = struct("Holder", mem("target", refs=("Target", "Mat")))
+    sel = select(structs, ["Holder"])
+    assert sel.forward == ("Target",)
+
+
 def test_slot_refs_are_forward_declared() -> None:
     structs = world()
     structs["Holder"] = replace(

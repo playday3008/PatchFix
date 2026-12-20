@@ -73,7 +73,13 @@ def select(structs: Mapping[str, Struct], roots: Sequence[str]) -> Selection:
         stuck = {n for n, count in waiting.items() if count > 0}
         _raise_cycle(stuck, deps)
 
-    forward = {r for n in chosen for r in _pointed_to(structs[n])} - chosen
+    # External types live in a user header under a qualified name; a bare declaration is wrong.
+    forward = {
+        r
+        for n in chosen
+        for r in _pointed_to(structs[n])
+        if r not in chosen and (r not in structs or structs[r].external is None)
+    }
     return Selection(tuple(structs[n] for n in order), tuple(sorted(forward)))
 
 
