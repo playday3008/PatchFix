@@ -12,6 +12,7 @@ add_executable(PatchFix.Tests
     test_scan_entries.cpp
     test_registry_reload.cpp
     test_pe.cpp
+    test_scan_settled.cpp
     test_stack_walker.cpp
     test_trampoline_pool.cpp
     test_unhandled_filter.cpp

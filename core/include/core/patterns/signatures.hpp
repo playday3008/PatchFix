@@ -18,4 +18,13 @@ namespace patterns {
     [[nodiscard]] auto
         find_unique(std::string_view name, std::string_view pat_str, std::ptrdiff_t offset)
             -> std::expected<std::uintptr_t, std::string>;
+
+    /// Recomputes the cached `.text` range that `find_unique()` scans, for code whose pages are
+    /// committed or made executable after the first call.
+    void refresh_text_range();
+
+    /// A cheap hash of how the `.text` section looks right now: its page layout and protection and
+    /// a few bytes of every page. It changes while a DRM wrapper decrypts code, so a caller can
+    /// poll it instead of running a full scan.
+    [[nodiscard]] auto text_fingerprint() -> std::uint64_t;
 } // namespace patterns

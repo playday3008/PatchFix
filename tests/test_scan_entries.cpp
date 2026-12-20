@@ -128,3 +128,17 @@ TEST_CASE("fields resolve independently", "[scan]") {
     CHECK_FALSE(out.addrs.b.has_value());
     CHECK(out.missing == std::vector<std::string> {"B not found"});
 }
+
+TEST_CASE("distinct fields count alternatives for one field once", "[scan]") {
+    constexpr auto entries = std::to_array<Entry>({
+        {.name = "A", .field = &Addrs::a, .offset = 0, .bytes = "11"},
+        {.name = "B", .field = &Addrs::b, .offset = 0, .bytes = "33"},
+        {.name = "A_GOG", .field = &Addrs::a, .offset = 0, .bytes = "22"},
+    });
+
+    STATIC_REQUIRE(games::distinct_scan_fields<Addrs>(entries) == 2);
+}
+
+TEST_CASE("distinct fields of no entries is zero", "[scan]") {
+    STATIC_REQUIRE(games::distinct_scan_fields<Addrs>(std::span<const Entry> {}) == 0);
+}

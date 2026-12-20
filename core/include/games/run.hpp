@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <chrono>
 #include <exception>
 #include <expected>
 #include <filesystem>
@@ -10,6 +11,8 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 
 #include <Windows.h>
 
@@ -25,6 +28,7 @@
 #include "core/diagnostics/unhandled_filter.hpp"
 #include "core/mem/protect.hpp"
 #include "core/mem/trampoline_pool.hpp"
+#include "core/patterns/scan_settled.hpp"
 #include "core/patterns/signatures.hpp"
 #include "core/vmp/debug_breakin.hpp"
 #include "core/vmp/integrity_bypass.hpp"
@@ -35,16 +39,109 @@
 #include "games/scan.hpp"
 
 namespace games::detail {
+    /// Resolves `game_data<G>::scan_entries` with `patterns::find_unique`.
+    template<ValidGameData G>
+    auto scan() -> ScanOutcome<typename game_data<G>::ResolvedAddresses> {
+        return resolve_scan_entries<typename game_data<G>::ResolvedAddresses>(
+            game_data<G>::scan_entries,
+            [](std::string_view name,
+               std::string_view bytes,
+               std::ptrdiff_t   offset) -> std::expected<std::uintptr_t, std::string> {
+                return patterns::find_unique(name, bytes, offset);
+            });
+    }
+
+    /// Scans until `patterns::settle_scan` says the result is final, for code a DRM wrapper may
+    /// still be decrypting, or until `stop` is requested, and returns the last scan. An attempt
+    /// counts the fields it resolved against the distinct fields of `scan_entries`, so
+    /// alternatives for other builds that stay unmatched do not hold the scan open. The `.text`
+    /// range is recomputed before every scan, since pages appear as they are decrypted. Nothing
+    /// found yet is waited out for up to 10 minutes by polling `patterns::text_fingerprint()`; a
+    /// scan that keeps changing is given 30 s.
+    template<ValidGameData G>
+    auto scan_until_settled(const std::stop_token &stop)
+        -> ScanOutcome<typename game_data<G>::ResolvedAddresses> {
+        using Addrs = game_data<G>::ResolvedAddresses;
+
+        patterns::SettleTiming timing;
+        timing.now = [] -> std::chrono::steady_clock::time_point {
+            return std::chrono::steady_clock::now();
+        };
+        timing.sleep = [](std::chrono::milliseconds d) -> void {
+            std::this_thread::sleep_for(d);
+        };
+
+        ScanOutcome<Addrs>  last;
+        const std::uint64_t initial = patterns::text_fingerprint();
+        const auto          outcome = patterns::settle_scan(
+            [prev = initial] mutable -> bool {
+                // True only when the section moved since the last poll, so a change that
+                // yields nothing is not rescanned every 50 ms.
+                const std::uint64_t now = patterns::text_fingerprint();
+                return std::exchange(prev, now) != now;
+            },
+            [&] -> std::size_t {
+                patterns::refresh_text_range();
+                last = scan<G>();
+                return last.resolved.size();
+            },
+            distinct_scan_fields<Addrs>(game_data<G>::scan_entries),
+            timing,
+            stop);
+
+        switch (outcome.result) {
+            case patterns::SettleResult::settled:
+                logger::get()->info("Pattern scan settled after {} attempt(s)", outcome.attempts);
+                break;
+            case patterns::SettleResult::still_changing:
+                logger::get()->warn("Pattern scan still changing after {} attempt(s), using it",
+                                    outcome.attempts);
+                break;
+            case patterns::SettleResult::never_found:
+                logger::get()->warn(
+                    "Nothing decrypted after {} minutes ({} attempt(s)), unsupported build?",
+                    timing.nothing_limit.count(),
+                    outcome.attempts);
+                break;
+            case patterns::SettleResult::stopped:
+                logger::get()->warn("Pattern scan stopped after {} attempt(s), using it",
+                                    outcome.attempts);
+                break;
+            default:
+                std::unreachable();
+        }
+        return last;
+    }
+
+    /// Logs where each field resolved to, the misses another signature made up for, and the
+    /// signatures whose field stayed empty.
+    template<typename Addrs>
+    void log_scan(const ScanOutcome<Addrs> &outcome) {
+        for (const auto &[name, address] : outcome.resolved) {
+            logger::get()->trace("Pattern {}: 0x{:X}", name, address);
+        }
+        for (const auto &error : outcome.superseded) {
+            logger::get()->debug("{} (another signature for the same address matched)", error);
+        }
+        for (const auto &error : outcome.missing) {
+            logger::get()->warn("{}", error);
+        }
+        logger::get()->info("Pattern scan: {}",
+                            outcome.missing.empty() ? "all found" : "some missing");
+    }
+
     /// The part of `games::run()` after logging and crash reporting are up. For a VMProtect game it
-    /// arms the integrity bypass and waits for the packer, then opens the crash journal next to the
-    /// INI and warns if the previous session died with hooks active. It then reads the INI and
-    /// resolves `game_data<G>::scan_entries`, installs the registry's hooks, lifts the bypass again
-    /// and starts the INI watcher. An exception from `install_all` is logged and ends the function
-    /// there, with the bypass still armed and no watcher started.
+    /// arms the integrity bypass and waits for the packer. It then opens the crash journal next to
+    /// the INI and warns if the previous session died with hooks active. It then reads the INI and
+    /// resolves `game_data<G>::scan_entries`, for a DRM-encrypted game repeating the scan until it
+    /// settles, installs the registry's hooks, lifts the bypass again and starts the INI watcher.
+    /// An exception from `install_all` is logged and ends the function there, with the bypass still
+    /// armed and no watcher started.
     ///
     /// @param registry Captured by the watcher's callback, so it must outlive the plugin.
     /// @param ini_path INI to read and watch; the crash journal goes next to it.
-    /// @param stop Ends the VMProtect waits early; initialization continues either way.
+    /// @param stop Ends the VMProtect wait and the repeated scan early; initialization continues
+    /// either way.
     template<ValidGameData G, typename Registry>
     void init_hooks(Registry                    &registry,
                     const std::filesystem::path &ini_path,
@@ -99,26 +196,17 @@ namespace games::detail {
         }
         logger::get()->trace("INI loaded from {}", win32::utf8::from_path(ini_path));
 
-        auto [addrs, resolved, missing, superseded] = resolve_scan_entries<Addrs>(
-            Data::scan_entries,
-            [](std::string_view name,
-               std::string_view bytes,
-               std::ptrdiff_t   offset) -> std::expected<std::uintptr_t, std::string> {
-                return patterns::find_unique(name, bytes, offset);
-            });
-        for (const auto &[name, address] : resolved) {
-            logger::get()->trace("Pattern {}: 0x{:X}", name, address);
-        }
-        for (const auto &error : superseded) {
-            logger::get()->debug("{} (another signature for the same address matched)", error);
-        }
-        for (const auto &error : missing) {
-            logger::get()->warn("{}", error);
-        }
-        logger::get()->info("Pattern scan: {}", missing.empty() ? "all found" : "some missing");
+        const auto scanned = [&] -> ScanOutcome<Addrs> {
+            if constexpr (games::game_is_drm_encrypted<G>) {
+                return scan_until_settled<G>(stop);
+            } else {
+                return scan<G>();
+            }
+        }();
+        log_scan(scanned);
 
         try {
-            registry.template install_all<Data>(addrs, ini);
+            registry.template install_all<Data>(scanned.addrs, ini);
         } catch (const std::exception &e) {
             logger::get()->critical("install_all failed: {}", e.what());
             return;
@@ -166,11 +254,13 @@ namespace games {
     /// `install_all` is logged and the INI watcher is not started.
     ///
     /// For a VMProtect game it blocks before scanning until the packer has unpacked and started its
-    /// integrity thread, up to 30 s per wait.
+    /// integrity thread, and for a DRM-encrypted game it repeats the scan until it settles, up to
+    /// 30 s while the result keeps changing and 10 minutes while nothing matches.
     ///
     /// @param hModule This plugin's own module, which locates the log, the INI and the version
     /// resource.
-    /// @param stop Ends the VMProtect waits early; initialization continues either way.
+    /// @param stop Ends the VMProtect wait and the repeated scan early; initialization continues
+    /// either way.
     /// @param registry Captured by the watcher's callback, so it must outlive the plugin.
     template<ValidGameData G, typename Registry>
     void run(HMODULE hModule, const std::stop_token &stop, Registry &registry) {

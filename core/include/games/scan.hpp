@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <concepts>
 #include <expected>
 #include <functional>
@@ -66,5 +67,19 @@ namespace games {
             bucket.push_back(std::move(error));
         }
         return out;
+    }
+
+    /// How many distinct fields `entries` name: alternatives for one field count once, which is
+    /// the most fields a scan can resolve.
+    template<typename Addrs>
+    constexpr auto distinct_scan_fields(std::span<const ScanEntry<Addrs>> entries) -> std::size_t {
+        // Member pointers compare only for equality, so each entry searches the ones before it.
+        std::size_t count = 0;
+        for (auto it = entries.begin(); it != entries.end(); ++it) {
+            if (std::ranges::find(entries.begin(), it, it->field, &ScanEntry<Addrs>::field) == it) {
+                ++count;
+            }
+        }
+        return count;
     }
 } // namespace games

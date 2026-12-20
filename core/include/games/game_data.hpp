@@ -40,6 +40,24 @@ namespace games {
         { game_data<G>::vmp_section_prefix } -> std::convertible_to<std::string_view>;
     };
 
+    /// Satisfied when `game_data<G>` declares `drm_encrypted`: its executable ships with encrypted
+    /// sections that a DRM wrapper decrypts in memory before the original entry point runs, so
+    /// the signature scan is repeated until it settles.
+    template<typename G>
+    concept HasDrmEncrypted = requires {
+        { game_data<G>::drm_encrypted } -> std::convertible_to<bool>;
+    };
+
+    /// `game_data<G>::drm_encrypted`, or `false` when the game does not declare it.
+    template<typename G>
+    inline constexpr bool game_is_drm_encrypted = [] -> bool {
+        if constexpr (HasDrmEncrypted<G>) {
+            return game_data<G>::drm_encrypted;
+        } else {
+            return false;
+        }
+    }();
+
     /// Satisfied when `game_data<G>` provides `name`, `exe_name`, `scan_entries` and
     /// `ResolvedAddresses`, plus `vmp_section_prefix` whenever it declares `vmprotect`.
     ///
