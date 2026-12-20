@@ -190,8 +190,18 @@ def test_vtable_slots() -> None:
         ),
     )
     assert structs["Light"].slots == (
-        Slot("Update", 0x2C, "UpdateFn", "std::uint64_t (*)(Light *, void *)", "n"),
+        Slot("Update", 0x2C, "UpdateFn", "std::uint64_t (*)(Light *, void *)", "n", ()),
     )
+
+
+def test_slot_refs_exclude_self() -> None:
+    other = cls("Other", 0x10)
+    ptr_sig = "fn(ptr<Self>, ptr<Other>, ptr<Other>) -> void"
+    structs = run(
+        [cls("Light", 0x100), other],
+        ov("Light", vtable=(VtableSlot("Poke", 0x10, parse_type_ref(ptr_sig), ""),)),
+    )
+    assert structs["Light"].slots[0].refs == ("Other",)
 
 
 def test_external_value_type() -> None:
@@ -206,3 +216,13 @@ def test_external_value_type() -> None:
     assert member.spelling == "games::nfs::rivals::LinearTransform"
     assert (member.size, member.alignment) == (0x40, 16)
     assert member.by_value == ("LinearTransform",)
+
+
+def test_slot_refs_include_return_type() -> None:
+    ret = cls("Ret", 0x10)
+    sig = "fn(ptr<Self>) -> ptr<Ret>"
+    structs = run(
+        [cls("Light", 0x100), ret],
+        ov("Light", vtable=(VtableSlot("Get", 0x10, parse_type_ref(sig), ""),)),
+    )
+    assert structs["Light"].slots[0].refs == ("Ret",)

@@ -1,6 +1,8 @@
+from dataclasses import replace
+
 import pytest
 
-from frostbite_structs.resolve import Member, Struct
+from frostbite_structs.resolve import Member, Slot, Struct
 from frostbite_structs.select import Selection, SelectionError, select
 
 
@@ -119,3 +121,16 @@ def test_pointer_cycle_is_fine() -> None:
     sel = select(structs, ["A"])
     assert names(sel) == ["A"]
     assert sel.forward == ("B",)
+
+
+def test_slot_refs_are_forward_declared() -> None:
+    structs = world()
+    structs["Holder"] = replace(
+        structs["Holder"],
+        members=(),
+        slots=(Slot("Poke", 0x10, "PokeFn", "void (*)(Other *)", "", ("Other",)),),
+    )
+    structs["Other"] = struct("Other")
+    sel = select(structs, ["Holder"])
+    assert names(sel) == ["Holder"]
+    assert sel.forward == ("Other",)

@@ -36,6 +36,11 @@ def _needs(s: Struct) -> set[str]:
     return out
 
 
+def _pointed_to(s: Struct) -> set[str]:
+    """Names `s` mentions only behind a pointer: member pointees and vtable slot signatures."""
+    return {r for m in s.members for r in m.refs} | {r for sl in s.slots for r in sl.refs}
+
+
 def select(structs: Mapping[str, Struct], roots: Sequence[str]) -> Selection:
     """Choose roots, overlay types and everything they need, dependencies first.
 
@@ -68,7 +73,7 @@ def select(structs: Mapping[str, Struct], roots: Sequence[str]) -> Selection:
         stuck = {n for n, count in waiting.items() if count > 0}
         _raise_cycle(stuck, deps)
 
-    forward = {r for n in chosen for m in structs[n].members for r in m.refs} - chosen
+    forward = {r for n in chosen for r in _pointed_to(structs[n])} - chosen
     return Selection(tuple(structs[n] for n in order), tuple(sorted(forward)))
 
 

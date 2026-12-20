@@ -47,13 +47,17 @@ class Member:
 
 @dataclass(frozen=True, slots=True)
 class Slot:
-    """A typed vtable slot; `spelling` is the function pointer type `alias` names."""
+    """A typed vtable slot; `spelling` is the function pointer type `alias` names.
+
+    `refs` are the other structs its signature names, sorted.
+    """
 
     name: str
     index: int
     alias: str
     spelling: str
     note: str
+    refs: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -376,18 +380,21 @@ class _Resolver:
             indices.add(s.index)
             try:
                 ret = self.spell_ret(s.type.ret, name)
-                args = [self.spell(a, name, through_ptr=False).spelling for a in s.type.args]
+                spelled_args = [self.spell(a, name, through_ptr=False) for a in s.type.args]
+                args = [a.spelling for a in spelled_args]
+                named = {r for a in (ret, *spelled_args) for r in (*a.refs, *a.by_value)}
             except _RefError as exc:
                 self.problems.append(f"{where}: {exc}")
                 continue
-            spelling = f"{ret} (*)({', '.join(args)})"
-            out.append(Slot(s.name, s.index, s.name + "Fn", spelling, s.note))
+            spelling = f"{ret.spelling} (*)({', '.join(args)})"
+            refs = tuple(sorted(named - {name}))
+            out.append(Slot(s.name, s.index, s.name + "Fn", spelling, s.note, refs))
         return tuple(sorted(out, key=lambda s: s.index))
 
-    def spell_ret(self, ret: TypeRef | None, self_name: str) -> str:
+    def spell_ret(self, ret: TypeRef | None, self_name: str) -> _Spelled:
         if ret is None or ret.kind == "void":
-            return "void"
-        return self.spell(ret, self_name, through_ptr=False).spelling
+            return _Spelled("void", None, 1)
+        return self.spell(ret, self_name, through_ptr=False)
 
     def spell(self, ref: TypeRef, self_name: str, *, through_ptr: bool) -> _Spelled:
         """Spell an overlay type; behind a pointer, classes and unsized types are allowed."""
