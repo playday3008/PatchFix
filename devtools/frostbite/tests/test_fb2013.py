@@ -41,6 +41,15 @@ def test_reads_class_chain() -> None:
     assert by_name["Float32"].namespace is None
 
 
+def test_self_super_is_a_root_class() -> None:
+    pe, head = _pe()
+    root = write_class(pe, "Root", "game", 0x10, 8, 0, [])
+    pe.put(Image.from_bytes(pe.build()).u64(root) + 0x20, root.to_bytes(8, "little"))
+    link(pe, head, [root])
+    (typ,) = read_types(Image.from_bytes(pe.build()), head)
+    assert typ.super_name is None
+
+
 def test_reads_value_and_enum() -> None:
     pe, head = _pe()
     f32 = write_primitive(pe, "Float32", FLOAT32, 4, 4)

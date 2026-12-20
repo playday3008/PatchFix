@@ -105,7 +105,9 @@ def _read_type(image: Image, ti: int) -> Type:
     values: tuple[EnumValue, ...] = ()
     element: str | None = None
     if kind is Kind.CLASS:
-        super_name = _field_type_name(image, image.u64(info + 0x20))
+        # A hierarchy root names itself as its super type.
+        super_ti = image.u64(info + 0x20)
+        super_name = None if super_ti == ti else _field_type_name(image, super_ti)
         fields = _fields(image, image.u64(info + 0x30), count)
     elif kind is Kind.VALUE:
         fields = _fields(image, image.u64(info + 0x28), count)
