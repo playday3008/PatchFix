@@ -89,11 +89,14 @@ def test_check_mode(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "out" / "structs.hpp"
     assert run(cfg, dump) == 0
     assert run(cfg, dump, "--check") == 0
-    out.write_text(out.read_text(encoding="utf-8") + "// edited\n", encoding="utf-8")
+    generated = out.read_text(encoding="utf-8")
+    line = "static_assert(0x40 == sizeof(Derived));"
+    out.write_text(generated.replace(line, line + " // edited"), encoding="utf-8")
     capsys.readouterr()
     assert run(cfg, dump, "--check") == 1
     err = capsys.readouterr().err
-    assert "-// edited" in err
+    assert f"\n-    {line} // edited\n" in err
+    assert f"\n+    {line}\n" in err
     assert "out/structs.hpp" in err
 
 
@@ -166,8 +169,9 @@ fields = [
         encoding="utf-8",
     )
     assert run(cfg, dump) == 2
-    err = capsys.readouterr().err
-    assert len([line for line in err.splitlines() if line.strip()]) >= 2
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[0].startswith("frostbite-structs: Derived.A: overlaps Speed at 0x30")
+    assert lines[1] == "Derived.B: unknown type 'nosuchtype'"
 
 
 def test_deterministic(tmp_path: Path) -> None:

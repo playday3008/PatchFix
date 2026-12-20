@@ -142,7 +142,7 @@ uv run frostbite-structs ../../games/<series>/<game>/frostbite/config.toml --dum
 uv run frostbite-structs ../../games/<series>/<game>/frostbite/config.toml --dump <exe dump> --check
 ```
 
-The output goes through `clang-format` with the repo's `.clang-format` (`--no-format` skips that, `--clang-format <path>` picks the binary). `--check` writes nothing and exits 1 with a diff if the committed header differs; exit 2 is any input error (wrong dump, bad overlay, unknown root). Tests and lint: `uv run pytest`, `uv run ruff check`, `uv run mypy` from `devtools/frostbite`.
+The output goes through `clang-format` with the repo's `.clang-format` (`--no-format` skips that, `--clang-format <path>` picks the binary). `--check` writes nothing and exits 1 with a diff if the committed header differs; exit 2 is any input error (wrong dump, bad overlay, unknown root). Tests and lint: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`, `uv run mypy` from `devtools/frostbite`.
 
 ## Credits
 
