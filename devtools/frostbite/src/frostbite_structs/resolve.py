@@ -11,7 +11,7 @@ from frostbite_structs.overlay import OverlayError, OverlayType, TypeRef
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from frostbite_structs.layouts.base import Profile
+    from frostbite_structs.layouts.base import Reflection
 
 _OVERLAY_BUILTINS: dict[str, tuple[str, int]] = {
     "u8": ("std::uint8_t", 1),
@@ -28,6 +28,7 @@ _OVERLAY_BUILTINS: dict[str, tuple[str, int]] = {
 }
 _STRUCT_KINDS = frozenset({Kind.CLASS, Kind.VALUE, Kind.ENUM})
 _ENUM_SIZE = 4
+_X86_POINTER_SIZE = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,14 +109,13 @@ def _overlaps(offset: int, size: int, other: Member) -> bool:
 class _Resolver:
     def __init__(
         self,
-        types: Sequence[Type],
+        reflection: Reflection,
         overlay: Mapping[str, OverlayType],
-        profile: Profile,
         external: Mapping[str, str],
     ) -> None:
-        self.types = {t.name: t for t in types}
+        self.types = {t.name: t for t in reflection.types}
         self.overlay = overlay
-        self.profile = profile
+        self.reflection = reflection
         self.external = external
         self.problems: list[str] = []
         self.done: dict[str, Struct | None] = {}
@@ -219,8 +219,8 @@ class _Resolver:
         if t.kind is not Kind.CLASS:
             return 0, None, False
         if t.super_name is None:
-            if self.profile.polymorphic_classes:
-                return self.profile.pointer.size, None, True
+            if self.reflection.polymorphic_classes:
+                return self.reflection.pointer.size, None, True
             return 0, None, False
         base_type = self.types.get(t.super_name)
         if base_type is None or base_type.kind is not Kind.CLASS:
@@ -264,10 +264,10 @@ class _Resolver:
         t = self.types.get(type_name) if type_name is not None else None
         if t is None:
             return None
-        builtin = self.profile.builtins.get(t.kind)
+        builtin = self.reflection.builtins.get(t.kind)
         if builtin is not None:
             return _Spelled(builtin.spelling, builtin.size, builtin.alignment)
-        pointer = self.profile.pointer
+        pointer = self.reflection.pointer
         match t.kind:
             case Kind.VALUE | Kind.ENUM:
                 return self.by_value(t)
@@ -392,7 +392,16 @@ class _Resolver:
             except _RefError as exc:
                 self.problems.append(f"{where}: {exc}")
                 continue
-            spelling = f"{ret.spelling} (*)({', '.join(args)})"
+            if self.reflection.pointer.size == _X86_POINTER_SIZE:
+                # MSVC x86 virtuals are __thiscall; __fastcall with an unused edx second
+                # parameter matches it (this in ecx, callee pops the rest).
+                if not s.type.args or s.type.args[0].kind != "ptr":
+                    self.problems.append(f"{where}: x86 virtuals take this first")
+                    continue
+                args.insert(1, "void *edx")
+                spelling = f"{ret.spelling} (__fastcall *)({', '.join(args)})"
+            else:
+                spelling = f"{ret.spelling} (*)({', '.join(args)})"
             refs = tuple(sorted(named - {name}))
             out.append(Slot(s.name, s.index, s.name + "Fn", spelling, s.note, refs))
         return tuple(sorted(out, key=lambda s: s.index))
@@ -404,7 +413,7 @@ class _Resolver:
 
     def spell(self, ref: TypeRef, self_name: str, *, through_ptr: bool) -> _Spelled:
         """Spell an overlay type; behind a pointer, classes and unsized types are allowed."""
-        pointer = self.profile.pointer
+        pointer = self.reflection.pointer
         match ref.kind:
             case "builtin":
                 spelling, size = _OVERLAY_BUILTINS[str(ref.name)]
@@ -457,9 +466,8 @@ class _Resolver:
 
 
 def resolve(
-    types: Sequence[Type],
+    reflection: Reflection,
     overlay: Mapping[str, OverlayType],
-    profile: Profile,
     external: Mapping[str, str],
 ) -> dict[str, Struct]:
     """Merge reflection and overlay into structs keyed by name.
@@ -467,4 +475,4 @@ def resolve(
     Raises:
         OverlayError: Every problem found in the overlay, the external map or the reflection.
     """
-    return _Resolver(types, overlay, profile, external).run(types)
+    return _Resolver(reflection, overlay, external).run(reflection.types)

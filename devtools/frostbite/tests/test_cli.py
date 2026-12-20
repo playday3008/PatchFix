@@ -9,14 +9,26 @@ from frostbite_structs.config import ConfigError, load_config
 
 FLOAT32 = 19
 BASE = 0x140000000
+X86_BASE = 0x400000
 # mov rax, [rip + disp32]; the signature wildcards the displacement.
 LOAD = bytes.fromhex("488B05")
 SIGNATURE = "48 8B 05 ? ? ? ?"
+# mov eax, [abs32]; mov [ecx + 4], eax
+LOAD_ABS32 = bytes.fromhex("A1")
+SIGNATURE_ABS32 = "A1 ?? ?? ?? ?? 89 41 04"
 
 
 class Dump:
-    def __init__(self, tmp_path: Path, *, with_load: bool = False, dup_load: bool = False) -> None:
-        pe = SynthPE(BASE)
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        with_load: bool = False,
+        dup_load: bool = False,
+        pe32: bool = False,
+    ) -> None:
+        self.base = X86_BASE if pe32 else BASE
+        pe = SynthPE(self.base, pe32=pe32)
         text = pe.add_section(".text", 0x1000)
         pe.add_section(".data", 0x10000)
         self.head = pe.alloc(".data", bytes(8))
@@ -34,6 +46,9 @@ class Dump:
         self.path.write_bytes(pe.build())
 
     def _put_load(self, pe: SynthPE, at: int) -> None:
+        if pe.pe32:
+            pe.put(at, LOAD_ABS32 + self.head.to_bytes(4, "little") + bytes.fromhex("894104"))
+            return
         disp = self.head - (at + 7)
         pe.put(at, LOAD + disp.to_bytes(4, "little", signed=True))
 
@@ -54,7 +69,7 @@ def write_config(
 namespace = "games::test::fb"
 output = "out/structs.hpp"
 source = "synthetic dump"
-expect_image = {{ base = {BASE:#x}, size_of_image = {dump.size_of_image + size_delta:#x} }}
+expect_image = {{ base = {dump.base:#x}, size_of_image = {dump.size_of_image + size_delta:#x} }}
 {extra}
 
 [type_list]
@@ -121,6 +136,46 @@ def test_signature_mode(tmp_path: Path) -> None:
     cfg = write_config(tmp_path, dump, type_list=f'signature = "{SIGNATURE}"')
     assert run(cfg, dump) == 0
     assert "sizeof(Derived)" in (tmp_path / "out" / "structs.hpp").read_text(encoding="utf-8")
+
+
+def test_signature_abs32(tmp_path: Path) -> None:
+    dump = Dump(tmp_path, with_load=True, pe32=True)
+    type_list = f'signature = "{SIGNATURE_ABS32}"\nencoding = "abs32"\ndisp_at = 1'
+    cfg = write_config(tmp_path, dump, type_list=f"{type_list}\nglobal = {dump.head:#x}")
+    assert run(cfg, dump) == 0
+    text = (tmp_path / "out" / "structs.hpp").read_text(encoding="utf-8")
+    assert "static_assert(0x40 == sizeof(Derived));" in text
+    assert "std::array<std::byte, 0x1C> _pad04;" in text  # after a 4-byte vtable pointer
+    cfg = write_config(tmp_path, dump, type_list=type_list)
+    assert run(cfg, dump, "--check") == 0
+
+
+@pytest.mark.parametrize(
+    ("type_list", "pe32"),
+    [
+        (f'signature = "{SIGNATURE_ABS32}"\ndisp_at = 1', True),
+        (f'signature = "{SIGNATURE}"\nencoding = "abs32"', False),
+    ],
+)
+def test_encoding_must_match_pointer_size(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], type_list: str, *, pe32: bool
+) -> None:
+    dump = Dump(tmp_path, with_load=True, pe32=pe32)
+    cfg = write_config(tmp_path, dump, type_list=type_list)
+    assert run(cfg, dump) == 2
+    err = capsys.readouterr().err
+    expected = (
+        "encoding rel32 needs pointer size 8" if pe32 else "encoding abs32 needs pointer size 4"
+    )
+    assert expected in err
+    assert f"image's pointer size is {4 if pe32 else 8}" in err
+
+
+def test_unknown_encoding_rejected(tmp_path: Path) -> None:
+    dump = Dump(tmp_path)
+    cfg = write_config(tmp_path, dump, type_list=f'global = {dump.head:#x}\nencoding = "abs64"')
+    with pytest.raises(ConfigError, match="abs64"):
+        load_config(cfg)
 
 
 def test_signature_and_global_agree(tmp_path: Path) -> None:

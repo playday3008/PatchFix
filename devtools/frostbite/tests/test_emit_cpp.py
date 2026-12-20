@@ -147,12 +147,12 @@ def basic_selection() -> Selection:
     )
 
 
-def emit_one(s: Struct) -> str:
-    return emit(Selection((s,), ()), NAMESPACE, BANNER)
+def emit_one(s: Struct, *, pointer_size: int = 8) -> str:
+    return emit(Selection((s,), ()), NAMESPACE, BANNER, pointer_size=pointer_size)
 
 
 def test_golden_basic() -> None:
-    out = emit(basic_selection(), NAMESPACE, BANNER, ["ext/linear_transform.hpp"])
+    out = emit(basic_selection(), NAMESPACE, BANNER, ["ext/linear_transform.hpp"], pointer_size=8)
     assert out == (GOLDEN / "basic.hpp").read_text()
 
 
@@ -179,7 +179,7 @@ def test_escape_collision_errors() -> None:
 def test_type_name_collision_errors() -> None:
     sel = Selection((struct("A B"), struct("A_B")), ())
     with pytest.raises(EmitError, match="A_B"):
-        emit(sel, NAMESPACE, BANNER)
+        emit(sel, NAMESPACE, BANNER, pointer_size=8)
 
 
 def test_no_assert_without_size() -> None:
@@ -192,14 +192,14 @@ def test_no_assert_without_size() -> None:
 def test_pointer_to_later_struct_is_forward_declared() -> None:
     holder = struct("Holder", mem("Next", 0, 8, "Target *", refs=("Target",)), size=8)
     sel = Selection((holder, struct("Target")), ())
-    out = emit(sel, NAMESPACE, BANNER)
+    out = emit(sel, NAMESPACE, BANNER, pointer_size=8)
     assert "    struct Target;\n" in out
 
 
 def test_pointer_to_unselected_enum_is_forward_declared_as_enum() -> None:
     holder = struct("Holder", mem("Mode", 0, 8, "Mode *", refs=("Mode",)), size=8)
     sel = Selection((holder,), ("Mode",), forward_enums=frozenset({"Mode"}))
-    out = emit(sel, NAMESPACE, BANNER)
+    out = emit(sel, NAMESPACE, BANNER, pointer_size=8)
     assert "    enum class Mode : std::int32_t;\n" in out
     assert "struct Mode;" not in out
 
@@ -226,7 +226,7 @@ def test_slot_note_lines_are_split_and_escaped() -> None:
 
 
 def test_banner_lines_are_split_without_trailing_backslash() -> None:
-    out = emit(Selection((), ()), NAMESPACE, ("from a\\\nmulti-line source \\",))
+    out = emit(Selection((), ()), NAMESPACE, ("from a\\\nmulti-line source \\",), pointer_size=8)
     assert out.startswith("// from a\n// multi-line source\n#pragma once\n")
 
 
@@ -263,7 +263,7 @@ def test_member_named_like_a_type_qualifies_the_type() -> None:
         mem("Next", 8, 8, "Realm *", refs=("Realm",)),
         size=0x10,
     )
-    out = emit(Selection((realm, holder), ()), NAMESPACE, BANNER)
+    out = emit(Selection((realm, holder), ()), NAMESPACE, BANNER, pointer_size=8)
     assert re.search(rf"::{NAMESPACE}::Realm +Realm;", out)
     assert re.search(rf"::{NAMESPACE}::Realm +\*Next;", out)
 
@@ -271,7 +271,7 @@ def test_member_named_like_a_type_qualifies_the_type() -> None:
 def test_slot_named_like_a_type_qualifies_the_type() -> None:
     slot = Slot("Other", 0, "OtherFn", "Other *(*)(Holder *)", "", ("Other",))
     holder = struct("Holder", size=8, has_vtable_ptr=True, slots=(slot,))
-    out = emit(Selection((holder,), ("Other",)), NAMESPACE, BANNER)
+    out = emit(Selection((holder,), ("Other",)), NAMESPACE, BANNER, pointer_size=8)
     assert f"using OtherFn = ::{NAMESPACE}::Other *(*)(Holder *);" in out
 
 
@@ -281,3 +281,13 @@ def test_diagnostics_suppressed_once_per_namespace() -> None:
     assert out.count("#pragma clang diagnostic pop") == 1
     for warning in ("-Winvalid-offsetof", "-Wreserved-identifier", "-Wshadow-field"):
         assert f'#pragma clang diagnostic ignored "{warning}"' in out
+
+
+def test_vtable_x86() -> None:
+    slot = Slot("Go", 3, "GoFn", "void (*)(Holder *)", "", ())
+    m = mem("A", 4, 4, "float")
+    out = emit_one(struct("Holder", m, size=8, has_vtable_ptr=True, slots=(slot,)), pointer_size=4)
+    assert "static_assert(0x04 == offsetof(Holder, A));" in out
+    assert "_pad" not in out.split("struct HolderVtable")[0]
+    assert "std::array<const void *, 0x03> _pad00;" in out
+    assert "static_assert(0x0C == offsetof(HolderVtable, Go));" in out

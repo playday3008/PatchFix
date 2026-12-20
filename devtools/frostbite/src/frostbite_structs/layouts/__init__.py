@@ -1,7 +1,7 @@
 from frostbite_structs.layouts import fb2013
-from frostbite_structs.layouts.base import CppType, Profile, ProfileError
+from frostbite_structs.layouts.base import CppType, Profile, ProfileError, Reflection
 
-__all__ = ["CppType", "Profile", "ProfileError", "get_profile"]
+__all__ = ["CppType", "Profile", "ProfileError", "Reflection", "get_profile"]
 
 
 def get_profile(name: str) -> Profile:

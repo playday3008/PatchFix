@@ -18,6 +18,26 @@ def test_maps_sections() -> None:
     assert img.base == 0x140000000
     assert img.size_of_image == 0x4000
     assert [s.name for s in img.sections] == [".text", ".data"]
+    assert img.pointer_size == 8
+
+
+def test_pe32() -> None:
+    pe = SynthPE(0x400000, pe32=True)
+    va = pe.add_section(".data", 0x1000)
+    pe.put(va, bytes.fromhex("01 02 03 04 05 06 07 08"))
+    img = _image(pe)
+    assert img.pointer_size == 4
+    assert img.base == 0x400000
+    assert img.size_of_image == 0x2000
+    assert img.section(".data").va == va == 0x401000
+    assert img.ptr(va) == 0x04030201
+
+
+def test_ptr_is_u64_on_pe32_plus() -> None:
+    pe = SynthPE()
+    va = pe.add_section(".data", 0x1000)
+    pe.put(va, bytes.fromhex("01 02 03 04 05 06 07 08"))
+    assert _image(pe).ptr(va) == 0x0807060504030201
 
 
 def test_unknown_section_raises() -> None:

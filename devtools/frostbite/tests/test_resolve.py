@@ -1,6 +1,6 @@
 import pytest
 
-from frostbite_structs.layouts.fb2013 import PROFILE
+from frostbite_structs.layouts.fb2013 import reflection
 from frostbite_structs.model import Field, Kind, Type
 from frostbite_structs.overlay import (
     OverlayError,
@@ -46,7 +46,8 @@ def ofld(name: str, offset: int, type_text: str) -> OverlayField:
 def run(
     types: list[Type], *overlay: OverlayType, external: dict[str, str] | None = None
 ) -> dict[str, Struct]:
-    return resolve([*PRIMS, *types], {o.name: o for o in overlay}, PROFILE, external or {})
+    overlays = {o.name: o for o in overlay}
+    return resolve(reflection([*PRIMS, *types], 8), overlays, external or {})
 
 
 def test_reflected_class_members() -> None:
@@ -237,3 +238,33 @@ def test_zero_alignment_super_is_treated_as_unknown() -> None:
     )
     assert structs["Empty"].alignment == 1
     assert structs["Holder"].members[0].alignment == 1
+
+
+def test_x86_pointer_width() -> None:
+    target = cls("Target", 0x8)
+    holder = cls("Holder", 0x10, None, fld("Next", 0x4, "Target"))
+    ref = reflection([*PRIMS, target, holder], 4)
+    structs = resolve(ref, {"Holder": ov("Holder", ofld("Raw", 0x8, "ptr<u8>"))}, {})
+    (nxt, raw) = structs["Holder"].members
+    assert (nxt.offset, nxt.size, nxt.alignment, nxt.spelling) == (4, 4, 4, "Target *")
+    assert (raw.offset, raw.size, raw.alignment) == (8, 4, 4)
+
+
+def _x86_slots(sig: str) -> dict[str, Struct]:
+    ref = reflection([*PRIMS, cls("Light", 0x100)], 4)
+    overlay = {"Light": ov("Light", vtable=(VtableSlot("Update", 3, parse_type_ref(sig), ""),))}
+    return resolve(ref, overlay, {})
+
+
+def test_x86_slot_is_fastcall_with_edx() -> None:
+    structs = _x86_slots("fn(ptr<Self>, u32) -> u8")
+    (slot,) = structs["Light"].slots
+    assert slot.spelling == "std::uint8_t (__fastcall *)(Light *, void *edx, std::uint32_t)"
+    structs = _x86_slots("fn(ptr<Self>) -> void")
+    assert structs["Light"].slots[0].spelling == "void (__fastcall *)(Light *, void *edx)"
+
+
+@pytest.mark.parametrize("sig", ["fn() -> void", "fn(u32) -> void"])
+def test_x86_slot_needs_this_first(sig: str) -> None:
+    with pytest.raises(OverlayError, match=r"Light\.Update: x86 virtuals take this first"):
+        _x86_slots(sig)

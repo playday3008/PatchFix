@@ -12,8 +12,6 @@ if TYPE_CHECKING:
     from frostbite_structs.resolve import Struct
     from frostbite_structs.select import Selection
 
-# Frostbite 2013 is x64 only: the vtable pointer and every vtable slot are 8 bytes.
-_POINTER_SIZE = 8
 _INDENT = "    "
 _NON_IDENT = re.compile(r"[^0-9A-Za-z_]+")
 _DOC_SPECIAL = re.compile(r"[\\@#<]")
@@ -240,9 +238,10 @@ def _pad(offset: int, size: int) -> _Decl:
 
 
 class _Emitter:
-    def __init__(self, selection: Selection, namespace: str) -> None:
+    def __init__(self, selection: Selection, namespace: str, pointer_size: int) -> None:
         self.selection = selection
         self.namespace = namespace
+        self.pointer_size = pointer_size
         self.by_name = {s.name: s for s in selection.ordered if s.external is None}
         self.late = self.late_forward()
         names = sorted({*self.by_name, *selection.forward})
@@ -341,7 +340,7 @@ class _Emitter:
         if s.has_vtable_ptr:
             decls.append(_Decl("const void *", "vtable", 0))
             pairs.append(("vtable", "vtable"))
-            cursor = _POINTER_SIZE
+            cursor = self.pointer_size
         elif s.base is not None:
             cursor = self.by_name[s.base].size or 0
         for m in s.members:
@@ -392,8 +391,8 @@ class _Emitter:
             run.append((alias, qualify(self.spell(sl.spelling))))
             if sl.index > cursor:
                 spelling = f"std::array<const void *, {_hex(sl.index - cursor)}>"
-                decls.append(_Decl(spelling, f"_pad{cursor * _POINTER_SIZE:02X}", None))
-            decls.append(_Decl(alias, cpp_ident(sl.name), sl.index * _POINTER_SIZE))
+                decls.append(_Decl(spelling, f"_pad{cursor * self.pointer_size:02X}", None))
+            decls.append(_Decl(alias, cpp_ident(sl.name), sl.index * self.pointer_size))
             cursor = sl.index + 1
         flush()
         originals = [*(sl.alias for sl in s.slots), *(sl.name for sl in s.slots)]
@@ -417,13 +416,17 @@ def emit(
     namespace: str,
     banner: Sequence[str],
     includes: Sequence[str] = (),
+    *,
+    pointer_size: int,
 ) -> str:
     """Render the header text; `includes` are user headers that define the external types.
+
+    `pointer_size` is the target's: the width of the vtable pointer and of every vtable slot.
 
     Raises:
         EmitError: Two names in one scope escape to the same C++ identifier.
     """
-    blocks = _Emitter(selection, namespace).blocks()
+    blocks = _Emitter(selection, namespace, pointer_size).blocks()
     body = "\n\n".join("\n".join(block) for block in blocks)
     c_headers = (
         ("cstddef", "std::byte" in body or "offsetof" in body),

@@ -3,6 +3,7 @@
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from frostbite_structs._toml import is_str_list, is_table
 
@@ -20,7 +21,7 @@ _TOP_KEYS = frozenset(
         "external",
     }
 )
-_TYPE_LIST_KEYS = frozenset({"global", "signature", "disp_at", "insn_len"})
+_TYPE_LIST_KEYS = frozenset({"global", "signature", "encoding", "disp_at", "insn_len"})
 _IMAGE_KEYS = frozenset({"base", "size_of_image"})
 _EMIT_KEYS = frozenset({"roots"})
 _DEFAULT_DISP_AT = 3
@@ -40,13 +41,16 @@ class ConfigError(Exception):
 class TypeListSpec:
     """How to find the global that holds the head of the type list.
 
-    In signature mode the unique match `m` gives `m + insn_len + s32(m + disp_at)`.
+    In signature mode the unique match `m` gives the global: with `rel32` encoding (x64
+    RIP-relative) `m + insn_len + s32(m + disp_at)`, with `abs32` (x86 absolute address)
+    `u32(m + disp_at)`.
     """
 
     global_va: int | None
     signature: str | None
     disp_at: int
     insn_len: int
+    encoding: Literal["rel32", "abs32"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,11 +146,15 @@ def _type_list(root: _Reader, problems: list[str]) -> TypeListSpec:
         problems.append("[type_list]: needs 'global', 'signature' or both")
     disp_at = sub.maybe_integer("disp_at", _DEFAULT_DISP_AT)
     insn_len = sub.maybe_integer("insn_len", _DEFAULT_INSN_LEN)
+    encoding = sub.string("encoding", "rel32")
+    if encoding not in {"rel32", "abs32"}:
+        problems.append(f"[type_list]: 'encoding' must be 'rel32' or 'abs32', not {encoding!r}")
     return TypeListSpec(
         global_va,
         signature,
         _DEFAULT_DISP_AT if disp_at is None else disp_at,
         _DEFAULT_INSN_LEN if insn_len is None else insn_len,
+        "abs32" if encoding == "abs32" else "rel32",
     )
 
 

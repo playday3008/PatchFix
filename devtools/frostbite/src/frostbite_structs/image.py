@@ -1,4 +1,4 @@
-"""Read access to a PE32+ memory dump by virtual address."""
+"""Read access to a PE32 or PE32+ memory dump by virtual address."""
 
 import re
 import struct
@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
 
+_PE_MAGIC_32 = 0x10B
 _PE_MAGIC_64 = 0x20B
 _SECTION_HEADER_SIZE = 40
 _HEX_BYTE = re.compile(r"[0-9A-Fa-f]{2}")
@@ -31,25 +32,32 @@ class _Mapped:
 
 
 class Image:
-    """A PE32+ file mapped at its preferred base, readable by absolute VA."""
+    """A PE32 or PE32+ file mapped at its preferred base, readable by absolute VA.
+
+    `pointer_size` is 4 for PE32 and 8 for PE32+.
+    """
 
     base: int
     size_of_image: int
+    pointer_size: int
     sections: tuple[Section, ...]
 
-    def __init__(self, base: int, size_of_image: int, mapped: list[_Mapped]) -> None:
+    def __init__(
+        self, base: int, size_of_image: int, pointer_size: int, mapped: list[_Mapped]
+    ) -> None:
         """Use `from_bytes` or `from_path` instead."""
         self.base = base
         self.size_of_image = size_of_image
+        self.pointer_size = pointer_size
         self._mapped = sorted(mapped, key=lambda m: m.section.va)
         self.sections = tuple(m.section for m in self._mapped)
 
     @classmethod
     def from_bytes(cls, data: bytes) -> Self:
-        """Parse a PE32+ file; section data is referenced, not copied.
+        """Parse a PE32 or PE32+ file; section data is referenced, not copied.
 
         Raises:
-            ImageError: The headers are truncated or not a PE32+ image.
+            ImageError: The headers are truncated or not a PE32 or PE32+ image.
         """
         view = memoryview(data)
         try:
@@ -60,7 +68,7 @@ class Image:
 
     @classmethod
     def from_path(cls, path: Path) -> Self:
-        """Read and parse a PE32+ file from disk."""
+        """Read and parse a PE32 or PE32+ file from disk."""
         return cls.from_bytes(path.read_bytes())
 
     @classmethod
@@ -75,10 +83,15 @@ class Image:
         nsec, opt_size = struct.unpack_from("<2xH12xH", view, e_lfanew + 4)
         opt = e_lfanew + 24
         (magic,) = struct.unpack_from("<H", view, opt)
-        if magic != _PE_MAGIC_64:
-            msg = f"not a PE32+ image (optional header magic {magic:#x})"
+        if magic == _PE_MAGIC_64:
+            pointer_size = 8
+            (base,) = struct.unpack_from("<Q", view, opt + 24)
+        elif magic == _PE_MAGIC_32:
+            pointer_size = 4
+            (base,) = struct.unpack_from("<I", view, opt + 28)
+        else:
+            msg = f"not a PE32 or PE32+ image (optional header magic {magic:#x})"
             raise ImageError(msg)
-        (base,) = struct.unpack_from("<Q", view, opt + 24)
         (size_of_image,) = struct.unpack_from("<I", view, opt + 56)
 
         mapped: list[_Mapped] = []
@@ -93,7 +106,7 @@ class Image:
                 raise ImageError(msg)
             section = Section(name.rstrip(b"\0").decode("ascii", "replace"), base + rva, vsize)
             mapped.append(_Mapped(section, view[rawptr : rawptr + n]))
-        return cls(base, size_of_image, mapped)
+        return cls(base, size_of_image, pointer_size, mapped)
 
     def read(self, va: int, n: int) -> bytes:
         """Return `n` bytes at `va`, possibly spanning adjacent sections.
@@ -142,6 +155,10 @@ class Image:
     def u64(self, va: int) -> int:
         """Read an unsigned little-endian 64-bit value."""
         return int.from_bytes(self.read(va, 8), "little")
+
+    def ptr(self, va: int) -> int:
+        """Read a pointer: u32 in a PE32 image, u64 in a PE32+ image."""
+        return int.from_bytes(self.read(va, self.pointer_size), "little")
 
     def s32(self, va: int) -> int:
         """Read a signed little-endian 32-bit value."""

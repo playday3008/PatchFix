@@ -1,4 +1,4 @@
-"""Builds minimal PE32+ files for tests."""
+"""Builds minimal PE32+ (or, with `pe32`, PE32) files for tests."""
 
 import struct
 
@@ -24,8 +24,10 @@ class _Sec:
 
 
 class SynthPE:
-    def __init__(self, base: int = 0x140000000) -> None:
+    def __init__(self, base: int = 0x140000000, *, pe32: bool = False) -> None:
         self.base = base
+        self.pe32 = pe32
+        self.pointer_size = 4 if pe32 else 8
         self._sections: list[_Sec] = []
         self._next_rva = _PAGE
 
@@ -52,6 +54,10 @@ class SynthPE:
         sec.data[off : off + len(data)] = data
         sec.extent = max(sec.extent, off + len(data))
 
+    def ptr(self, value: int) -> bytes:
+        """Encode a pointer at this image's width."""
+        return value.to_bytes(self.pointer_size, "little")
+
     def alloc(self, section: str, data: bytes, align: int = 8) -> int:
         sec = next(s for s in self._sections if s.name == section)
         off = _align(sec.bump, align)
@@ -62,7 +68,10 @@ class SynthPE:
 
     def build(self) -> bytes:
         count = len(self._sections)
-        opt_size = 0xF0
+        # PE32 has a 4-byte BaseOfData before a 4-byte ImageBase, and 4-byte stack and heap
+        # sizes, so its optional header (with the 16 data directories) is 0x10 shorter.
+        opt_size = 0xE0 if self.pe32 else 0xF0
+        machine = 0x14C if self.pe32 else 0x8664
         size_of_image = self._next_rva
         e_lfanew = 0x40
         out = bytearray(_HEADERS_SIZE)
@@ -70,13 +79,17 @@ class SynthPE:
         struct.pack_into("<I", out, 0x3C, e_lfanew)
         out[e_lfanew : e_lfanew + 4] = b"PE\0\0"
         # Machine, NumberOfSections, timestamp, symtab, nsyms, SizeOfOptionalHeader, flags.
-        struct.pack_into("<HHIIIHH", out, e_lfanew + 4, 0x8664, count, 0, 0, 0, opt_size, 0x22)
+        struct.pack_into("<HHIIIHH", out, e_lfanew + 4, machine, count, 0, 0, 0, opt_size, 0x22)
         opt = e_lfanew + 24
-        struct.pack_into("<H", out, opt, 0x20B)
-        struct.pack_into("<Q", out, opt + 24, self.base)
+        if self.pe32:
+            struct.pack_into("<H", out, opt, 0x10B)
+            struct.pack_into("<I", out, opt + 28, self.base)
+        else:
+            struct.pack_into("<H", out, opt, 0x20B)
+            struct.pack_into("<Q", out, opt + 24, self.base)
         struct.pack_into("<II", out, opt + 32, _PAGE, _FILE_ALIGN)
         struct.pack_into("<II", out, opt + 56, size_of_image, _HEADERS_SIZE)
-        struct.pack_into("<I", out, opt + 108, 16)
+        struct.pack_into("<I", out, opt + (92 if self.pe32 else 108), 16)
 
         table = opt + opt_size
         raw_ptr = _HEADERS_SIZE
