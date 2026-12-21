@@ -2,7 +2,7 @@ import pytest
 
 from frostbite_structs.layouts import ProfileError
 from frostbite_structs.layouts.fb2013 import reflection
-from frostbite_structs.model import Field, Kind, Type
+from frostbite_structs.model import EnumValue, Field, Kind, Type
 from frostbite_structs.overlay import (
     OverlayError,
     OverlayField,
@@ -258,6 +258,30 @@ def test_x86_slot_is_fastcall_with_edx() -> None:
     assert slot.spelling == "std::uint8_t (__fastcall *)(Light *, void *edx, std::uint32_t)"
     structs = _x86_slots("fn(ptr<Self>) -> void")
     assert structs["Light"].slots[0].spelling == "void (__fastcall *)(Light *, void *edx)"
+
+
+@pytest.mark.parametrize("pointer_size", [4, 8])
+@pytest.mark.parametrize("ret", ["Vec3", "Guid"])
+def test_slot_rejects_aggregate_return(pointer_size: int, ret: str) -> None:
+    vec3 = Type(0, "Vec3", "Core", Kind.VALUE, 16, 16, fields=(Field("x", 0, "Float32", 0),))
+    guid = Type(0, "Guid", None, Kind.GUID, 16, 4)
+    ref = reflection([*PRIMS, guid, vec3, cls("Light", 0x100)], pointer_size)
+    sig = parse_type_ref(f"fn(ptr<Self>) -> {ret}")
+    overlay = {"Light": ov("Light", vtable=(VtableSlot("Get", 3, sig, ""),))}
+    with pytest.raises(OverlayError, match=r"Light\.Get: .*return pointer"):
+        resolve(ref, overlay, {})
+
+
+@pytest.mark.parametrize("pointer_size", [4, 8])
+def test_slot_allows_scalar_enum_and_pointer_returns(pointer_size: int) -> None:
+    mode = Type(0, "Mode", None, Kind.ENUM, 4, 4, values=(EnumValue("A", 0),))
+    ref = reflection([*PRIMS, mode, cls("Light", 0x100)], pointer_size)
+    slots = tuple(
+        VtableSlot(n, i, parse_type_ref(f"fn(ptr<Self>) -> {r}"), "")
+        for i, (n, r) in enumerate([("A", "u32"), ("B", "Mode"), ("C", "ptr<Self>"), ("D", "f32")])
+    )
+    structs = resolve(ref, {"Light": ov("Light", vtable=slots)}, {})
+    assert len(structs["Light"].slots) == len(slots)
 
 
 @pytest.mark.parametrize("sig", ["fn() -> void", "fn(u32) -> void"])

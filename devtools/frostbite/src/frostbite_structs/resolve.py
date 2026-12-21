@@ -391,6 +391,14 @@ class _Resolver:
             except _RefError as exc:
                 self.problems.append(f"{where}: {exc}")
                 continue
+            if self.is_aggregate(ret):
+                # MSVC member functions return aggregates through a hidden return pointer placed
+                # after `this`, which no free-function pointer type reproduces on x86 or x64.
+                self.problems.append(
+                    f"{where}: virtuals return aggregates through a hidden return pointer; "
+                    "declare it as an out parameter instead",
+                )
+                continue
             if self.reflection.pointer.size == _X86_POINTER_SIZE:
                 # MSVC x86 virtuals are __thiscall; __fastcall with an unused edx second
                 # parameter matches it (this in ecx, callee pops the rest).
@@ -404,6 +412,14 @@ class _Resolver:
             refs = tuple(sorted(named - {name}))
             out.append(Slot(s.name, s.index, s.name + "Fn", spelling, s.note, refs))
         return tuple(sorted(out, key=lambda s: s.index))
+
+    def is_aggregate(self, spelled: _Spelled) -> bool:
+        """Whether a by-value type is a struct or an opaque byte array rather than a scalar."""
+        if spelled.spelling.startswith("std::array<"):
+            return True
+        return any(
+            (t := self.types.get(n)) is None or t.kind is not Kind.ENUM for n in spelled.by_value
+        )
 
     def spell_ret(self, ret: TypeRef | None, self_name: str) -> _Spelled:
         if ret is None or ret.kind == "void":
