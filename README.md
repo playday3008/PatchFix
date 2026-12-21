@@ -130,28 +130,18 @@ cmake --build --preset wine-x86-release --target tidy -- -k 0
 4. Add a `.clangd` pointing at the build directory of the game's architecture (copy one from a game with the same `ARCH`).
 5. Add `<series>/<game>` to the `game` choices in `.github/workflows/release.yml`.
 
-### Frostbite structs
+### Devtools
 
-`devtools/frostbite` is a Python tool (uv, stdlib only) that generates a Frostbite game's C++ structs header from the reflection data in a memory dump of the game executable, plus a hand-written overlay for fields and types the reflection does not carry. It never needs IDA.
+`devtools/` holds Python tools for working on the games, sharing one uv workspace and lock at the repo root:
 
-A game keeps its inputs in `games/<series>/<game>/frostbite/`: `config.toml` (profile, how to find the type list, output path, namespace, root types, the expected image base and size) and `overlay.toml` (our reverse-engineered fields, vtable slots and non-reflected types). The generated header is committed.
+- [`devtools/frostbite`](devtools/frostbite/README.md): generates a Frostbite game's C++ structs header from the reflection in a memory dump of its executable.
 
 ```sh
 uv sync --all-packages
-uv run frostbite-structs games/<series>/<game>/frostbite/config.toml --dump <exe dump>
-uv run frostbite-structs games/<series>/<game>/frostbite/config.toml --dump <exe dump> --check
+uv run pyright
 ```
 
-Dumps of x64 (PE32+) and x86 (PE32) executables both work; the pointer size, and with it the reflection layout, primitive sizes and vtable stride, comes from the dump. On x86, vtable slots match MSVC `__thiscall` virtuals the way the repo's x86 hooks spell them: `Ret(__fastcall *)(Self *, void *edx, args...)`, with `this` in ecx, an unused edx, and the callee popping the rest; a slot whose first parameter is not a pointer is an overlay error. On both architectures a slot cannot return a struct or opaque value by value, since MSVC member functions return those through a hidden pointer after `this`; declare an out parameter instead. `[type_list]` locates the global that holds the head of the type list: `global` is its address, `signature` a byte pattern that must match exactly once in `.text`; with both, they must agree. `encoding` says how the matched instruction stores the address: `rel32` (the default, an x64 RIP-relative displacement at `disp_at`, relative to the end of the `insn_len`-byte instruction) or `abs32` (an x86 absolute address at `disp_at`). The fb2013 signatures, verified on Need for Speed Rivals v1.4.0.0:
-
-| Build | `signature` | `encoding` | `disp_at` | `insn_len` |
-|-------|-------------|------------|-----------|------------|
-| x64 | `48 8B 05 ?? ?? ?? ?? 48 89 41 08 48 89 0D ?? ?? ?? ?? 48 8B C1 C3` | `rel32` | 3 | 7 |
-| x86 | `A1 ?? ?? ?? ?? 89 41 04 89 0D ?? ?? ?? ?? 8B C1 5D C2 04 00` | `abs32` | 1 | - |
-
-The output goes through `clang-format` with the repo's `.clang-format` (`--no-format` skips that, `--clang-format <path>` picks the binary). `--check` writes nothing and exits 1 with a diff if the committed header differs; exit 2 is any input error (wrong dump, bad overlay, unknown root). The `devtools/*` tools share one uv workspace and lock at the repo root. Tests and lint: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`, `uv run mypy` from `devtools/frostbite`, and `uv run pyright` (strict, all tools) from the repo root.
-
-To add a tool, make a folder under `devtools/` that is a uv project (its own `pyproject.toml`), then run `uv lock` at the repo root. CI finds it by its `pyproject.toml` and runs the checks above for it. Every non-empty directory under `devtools/` must be a uv project, or uv commands fail.
+`uv run pyright` (strict) checks every tool from the repo root; each tool's README lists its own tests and lint. To add a tool, make a folder under `devtools/` that is a uv project (its own `pyproject.toml`), then run `uv lock` at the repo root. CI finds it by its `pyproject.toml` and runs its checks. Every non-empty directory under `devtools/` must be a uv project, or uv commands fail.
 
 ## Credits
 
