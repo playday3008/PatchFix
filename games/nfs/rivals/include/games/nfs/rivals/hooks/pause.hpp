@@ -24,23 +24,8 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_main_paused = 0x22;
     /// Main object: local server (pointer), null when the game is a client of another host.
     inline constexpr std::size_t k_main_server = 0x50;
-    /// Local server: its player manager, whose players (8-byte entries) run from `+0x3A90` to
-    /// `+0x3A98`.
-    inline constexpr std::size_t k_server_player_manager = 0x90;
-    inline constexpr std::size_t k_players_begin         = 0x3A90;
-    inline constexpr std::size_t k_players_end           = 0x3A98;
-    /// Local server: its simulation timer, whose first dword counts the server's ticks.
-    inline constexpr std::size_t k_server_timer = 0xF0;
-    /// Physics world: its `HavokPhysicsManager`. The client's world is held in a global.
-    inline constexpr std::size_t k_world_physics_manager = 0x50;
     /// Rumble manager's clear: offset of its `ret`.
     inline constexpr std::size_t k_rumble_clear_ret = 0xC2;
-    /// Entity update pass: its realm (0 = client), as an `int`.
-    inline constexpr std::size_t k_update_pass_realm = 0xEC;
-    /// Update info: the pass being run.
-    inline constexpr std::size_t k_update_info_pass = 0x14;
-    /// Entity updater: its class name, or its type info whose first field is the name.
-    inline constexpr std::size_t k_updater_name = 0x08;
     /// Entity update dispatcher: how far past the hooked instructions the prepare and update
     /// calls return.
     inline constexpr std::size_t k_prepare_call_return = 0x0D;
@@ -65,17 +50,6 @@ namespace games::nfs::rivals {
     /// menu.
     inline constexpr std::size_t k_menu_data_in_garage = 0xC0;
 
-    /// Client network time: the client context's peer manager (`[[context+68h]+38h]`), and its
-    /// stopwatch. The server's peer manager is `[server+68h]`, with its stopwatch at the same
-    /// offset. A stopwatch counts `QueryPerformanceCounter` time from its last read at `+0x00`,
-    /// with the total in seconds at `+0x18` (double).
-    inline constexpr std::size_t k_context_peers   = 0x68;
-    inline constexpr std::size_t k_client_peer     = 0x38;
-    inline constexpr std::size_t k_peer_stopwatch  = 0xA8;
-    inline constexpr std::size_t k_stopwatch_total = 0x18;
-    /// Particle emitter manager: the time scale every emitter update multiplies its frame time
-    /// by (float, 1 unless changed); a frame time of 0 or less skips the update altogether.
-    inline constexpr std::size_t k_emitter_time_scale = 0x3A18;
     /// Ginsu player: channels (byte), whether it has engine data (byte) and the samples asked for
     /// this block (`int`); render context: the output buffer (data at `+0x08`, channel stride in
     /// floats as a `uint16` at `+0x12`), and the samples and the sample rate the render produced.
@@ -88,9 +62,6 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_audio_buffer_data   = 0x08;
     inline constexpr std::size_t k_audio_buffer_stride = 0x12;
     inline constexpr std::size_t k_ginsu_early_return  = 0x0B;
-
-    /// Update info: the frame time (float).
-    inline constexpr std::size_t k_update_info_dt = 0x08;
 
     /// Client entity updaters skipped while the world is frozen: distant cars' simplified
     /// movement, AI driving and map markers, tire sounds and marks, effect timelines and the time

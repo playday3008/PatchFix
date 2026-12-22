@@ -178,3 +178,96 @@ fields = [
   { name = "Angle", offset = 0x28, type = "f32", note = "The wheel's rotation angle, integrated without wrapping." },
   { name = "AngularVelocity", offset = 0x48, type = "f32", note = "The wheel's angular velocity." },
 ]
+
+# Pause
+
+[GameMain]
+note = "The game's main update object, in rsi through the main update (sub_14000C380, where MAIN_PAUSE_SCALE sits)."
+fields = [
+  { name = "Server", offset = 0x50, type = "ptr<LocalServer>", note = "The local server, null when the game is a client of another host: the main update mov rax, [rsi+50h]; cmp qword ptr [rsi+50h], 0." },
+]
+
+[LocalServer]
+note = "The local server: in rsi through the server update (sub_1403F6DF0, SERVER_UPDATE_TIME), and held in the global SERVER_CLOCK_REF reads."
+fields = [
+  { name = "Peer", offset = 0x68, type = "ptr<Peer>", note = "The server's own peer, whose network clock race times and pursuit tech run on: SERVER_CLOCK_REF mov rcx, [rax+68h]; add rcx, 8, the same clock call CLIENT_CLOCK_REF makes on the client's peer. The client context holds a peer manager at this offset instead." },
+  { name = "PlayerManager", offset = 0x90, type = "ptr<PlayerManager>", note = "The server's player manager: the server update mov rcx, [rsi+90h]." },
+  { name = "Timer", offset = 0xF0, type = "ptr<ServerTimer>", note = "The server's simulation timer: the server update mov rcx, [rsi+0F0h]." },
+]
+
+[PlayerManager]
+note = "The local server's player manager."
+fields = [
+  { name = "PlayersBegin", offset = 0x3A90, type = "ptr<ptr<void>>", note = "Begin of the players, one pointer each; carried from the hook; no direct reference found." },
+  { name = "PlayersEnd", offset = 0x3A98, type = "ptr<ptr<void>>", note = "End of the players; carried from the hook; no direct reference found." },
+]
+
+[ServerTimer]
+note = "The local server's simulation timer."
+fields = [
+  { name = "Ticks", offset = 0x0, type = "u32", note = "The server's tick count; carried from the hook; no direct reference found." },
+]
+
+[ClientContext]
+note = "The client context, held in the global CLIENT_CLOCK_REF reads."
+fields = [
+  { name = "Peers", offset = 0x68, type = "ptr<PeerManager>", note = "The client's peer manager: CLIENT_CLOCK_REF mov rcx, [rax+68h], then the ClientPeer getter (sub_1410A73E0)." },
+]
+
+[PeerManager]
+note = "The client context's peer manager."
+fields = [
+  { name = "ClientPeer", offset = 0x38, type = "ptr<Peer>", note = "The client's peer: its getter sub_1410A73E0 is mov rax, [rcx+38h]; ret." },
+]
+
+[Peer]
+note = "A client or server peer, as far as its network clock: CLIENT_CLOCK_REF and SERVER_CLOCK_REF pass peer+8 to sub_1404D30B0, which works on the stopwatch at +0xA0 of that (lea rbx, [rcx+0A0h])."
+fields = [
+  { name = "Stopwatch", offset = 0xA8, type = "Stopwatch", note = "The network time stopwatch; race times and pursuit tech durations are deadlines on it." },
+]
+
+[Stopwatch]
+size = 0x20
+note = "Counts QueryPerformanceCounter time from its last read; advanced by STOPWATCH_ADVANCE (sub_1401343F0) whenever it is read. 0x20, the end of Total, is the least size the code shows."
+fields = [
+  { name = "LastQpc", offset = 0x0, type = "u64", note = "QueryPerformanceCounter at the last read: STOPWATCH_ADVANCE sub rdx, [rbx]; mov [rbx], rax; add [rbx+8], rdx." },
+  { name = "Total", offset = 0x18, type = "f64", note = "Total time in seconds, from the ticks at +0x08: sub_1401343F0 cvtsi2sd xmm1, qword ptr [rbx+8]; movsd qword ptr [rbx+18h], xmm1." },
+]
+
+[PhysicsWorld]
+note = "A physics world; the client's is held in the global CLIENT_PHYSICS_WORLD_REF reads."
+fields = [
+  { name = "PhysicsManager", offset = 0x50, type = "ptr<HavokPhysicsManager>", note = "The world's physics manager: CLIENT_PHYSICS_WORLD_REF mov rcx, [rcx+50h]." },
+]
+
+[HavokPhysicsManager]
+note = "A physics world's manager, in rsi through its update (sub_1405308B0), where PHYSICS_ENABLE_CHECK sits."
+fields = [
+  { name = "Settings", offset = 0x1C0, type = "ptr<PhysicsSettings>", note = "PHYSICS_ENABLE_CHECK mov rax, [rsi+1C0h]; cmp byte ptr [rax+3Ch], 0: with Enable clear, the update takes the branch for physics off, which skips the vehicle simulation and the world step but still processes added and removed bodies." },
+]
+
+[EntityUpdatePass]
+note = "A pass of the entity update dispatcher (sub_14024DE70), in rsi at ENTITY_UPDATE_CALL and ENTITY_PREPARE_CALL."
+fields = [
+  { name = "Realm", offset = 0xEC, type = "i32", note = "Realm the pass updates, 0 for the client: ENTITY_UPDATE_CALL movsxd rax, dword ptr [rsi+0ECh]." },
+]
+
+[UpdateInfo]
+size = 0x20
+note = "What the entity update dispatcher passes to an updater's prepare and update (r15 at ENTITY_PREPARE_CALL, r13 at ENTITY_UPDATE_CALL), and what ClientAiDirectorEntity's update takes in rdx. 0x20 covers every field past the frame time; the real size is not known."
+fields = [
+  { name = "Dt", offset = 0x08, type = "f32", note = "The frame time, the only field ClientAiDirectorEntity's update reads; carried from the hook; no direct reference found." },
+  { name = "Pass", offset = 0x14, type = "u32", note = "The pass being run; carried from the hook; no direct reference found." },
+]
+
+[EntityUpdater]
+note = "An entity updater the dispatcher prepares and updates, in rcx at ENTITY_PREPARE_CALL and ENTITY_UPDATE_CALL."
+fields = [
+  { name = "Name", offset = 0x08, type = "ptr<void>", note = "The updater's class name, or a type info whose first field is the name; carried from the hook; no direct reference found." },
+]
+
+[EmitterManager]
+note = "The particle emitter manager; its constructor stores it in the global at EMITTER_MANAGER_REF."
+fields = [
+  { name = "TimeScale", offset = 0x3A18, type = "f32", note = "Every emitter update multiplies its frame time by it, 1 unless changed; a frame time of 0 or less skips the update altogether. EMITTER_MANAGER_REF (the constructor) mov qword ptr [rdi+3A18h], 3F800000h stores 1.0f." },
+]

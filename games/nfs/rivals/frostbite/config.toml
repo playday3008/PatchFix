@@ -18,4 +18,4 @@ Vec3 = "games::nfs::rivals::Vector4"
 Vec4 = "games::nfs::rivals::Vector4"
 
 [emit]
-roots = ["GameTimeSettings", "ClientSettings", "DxDisplaySettings", "AntSettings", "LinearTransform", "CinebotTransitionData", "CinebotCameraModeEntityData"]
+roots = ["GameTimeSettings", "ClientSettings", "DxDisplaySettings", "AntSettings", "LinearTransform", "CinebotTransitionData", "CinebotCameraModeEntityData", "PhysicsSettings"]

@@ -122,6 +122,43 @@ namespace games::nfs::rivals {
                                         offsetof(fb::WheelNFS, SteerAxis),
                                         4));
 
+        // Pause
+
+        // mov rcx, [rax+68h]: the client context's peer manager.
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "CLIENT_CLOCK_REF"),
+                                        10,
+                                        offsetof(fb::ClientContext, Peers),
+                                        1));
+        // mov rcx, [rax+68h]: the server's peer.
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "SERVER_CLOCK_REF"),
+                                        10,
+                                        offsetof(fb::LocalServer, Peer),
+                                        1));
+        // mov rcx, [rcx+50h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "CLIENT_PHYSICS_WORLD_REF"),
+                                        18,
+                                        offsetof(fb::PhysicsWorld, PhysicsManager),
+                                        1));
+        // mov rax, [rsi+1C0h]; cmp byte ptr [rax+3Ch], 0
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "PHYSICS_ENABLE_CHECK"),
+                                        3,
+                                        offsetof(fb::HavokPhysicsManager, Settings),
+                                        4));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "PHYSICS_ENABLE_CHECK"),
+                                        9,
+                                        offsetof(fb::PhysicsSettings, Enable),
+                                        1));
+        // movsxd rax, dword ptr [rsi+0ECh]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "ENTITY_UPDATE_CALL"),
+                                        7,
+                                        offsetof(fb::EntityUpdatePass, Realm),
+                                        4));
+        // mov qword ptr [rdi+3A18h], 3F800000h
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "EMITTER_MANAGER_REF"),
+                                        25,
+                                        offsetof(fb::EmitterManager, TimeScale),
+                                        4));
+
 #pragma clang diagnostic pop
     } // namespace
 } // namespace games::nfs::rivals

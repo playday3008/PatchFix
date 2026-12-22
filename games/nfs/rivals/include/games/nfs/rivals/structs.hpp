@@ -23,6 +23,12 @@ namespace games::nfs::rivals::fb {
     struct ClientRaceVehicleComponent;
     struct ComponentEntity;
     struct DxDisplaySettings;
+    struct LocalServer;
+    struct Peer;
+    struct PeerManager;
+    struct PhysicsSettings;
+    struct PlayerManager;
+    struct ServerTimer;
 
     /// CameraUpdateInfo, size 0x20. From overlay.
     /// What the camera views pass to postSimUpdate and postFrameUpdate (CINEBOT_POST_FRAME reads it
@@ -100,6 +106,15 @@ namespace games::nfs::rivals::fb {
     static_assert(0x68 == offsetof(CinebotModeState, Transition));
     static_assert(0x80 == offsetof(CinebotModeState, TargetHandle));
     static_assert(0x88 == offsetof(CinebotModeState, Target));
+
+    /// ClientContext, size unknown. From overlay.
+    /// The client context, held in the global CLIENT_CLOCK_REF reads.
+    struct ClientContext {
+        std::array<std::byte, 0x68> _pad00;
+        PeerManager *Peers; ///< 0x68 (overlay): The client's peer manager: CLIENT_CLOCK_REF mov
+                            ///< rcx, [rax+68h], then the ClientPeer getter (sub_1410A73E0).
+    };
+    static_assert(0x68 == offsetof(ClientContext, Peers));
 
     /// ComponentCollection, size unknown. From overlay.
     /// An entity's components and transforms. ENTITY_SET_TRANSFORM finds the root transform slot
@@ -222,6 +237,18 @@ namespace games::nfs::rivals::fb {
     static_assert(0x20 == offsetof(CinebotTransitionData, Blend));
     static_assert(0x24 == offsetof(CinebotTransitionData, Clean));
 
+    /// EmitterManager, size unknown. From overlay.
+    /// The particle emitter manager; its constructor stores it in the global at
+    /// EMITTER_MANAGER_REF.
+    struct EmitterManager {
+        std::array<std::byte, 0x3A18> _pad00;
+        float TimeScale; ///< 0x3A18 (overlay): Every emitter update multiplies its frame time by
+                         ///< it, 1 unless changed; a frame time of 0 or less skips the update
+                         ///< altogether. EMITTER_MANAGER_REF (the constructor) mov qword ptr
+                         ///< [rdi+3A18h], 3F800000h stores 1.0f.
+    };
+    static_assert(0x3A18 == offsetof(EmitterManager, TimeScale));
+
     /// Entity::EntityBusPeer, size 0x08. Reflected.
     struct EntityBusPeer {
         const void *vtable; ///< 0x00
@@ -256,6 +283,26 @@ namespace games::nfs::rivals::fb {
     };
     static_assert(0x110 == sizeof(CinebotCameraModeEntity));
     static_assert(0x28 == offsetof(CinebotCameraModeEntity, Data));
+
+    /// EntityUpdatePass, size unknown. From overlay.
+    /// A pass of the entity update dispatcher (sub_14024DE70), in rsi at ENTITY_UPDATE_CALL and
+    /// ENTITY_PREPARE_CALL.
+    struct EntityUpdatePass {
+        std::array<std::byte, 0xEC> _pad00;
+        std::int32_t Realm; ///< 0xEC (overlay): Realm the pass updates, 0 for the client:
+                            ///< ENTITY_UPDATE_CALL movsxd rax, dword ptr [rsi+0ECh].
+    };
+    static_assert(0xEC == offsetof(EntityUpdatePass, Realm));
+
+    /// EntityUpdater, size unknown. From overlay.
+    /// An entity updater the dispatcher prepares and updates, in rcx at ENTITY_PREPARE_CALL and
+    /// ENTITY_UPDATE_CALL.
+    struct EntityUpdater {
+        std::array<std::byte, 0x08> _pad00;
+        void *Name; ///< 0x08 (overlay): The updater's class name, or a type info whose first field
+                    ///< is the name; carried from the hook; no direct reference found.
+    };
+    static_assert(0x08 == offsetof(EntityUpdater, Name));
 
     /// FloatPropertyWriter, size 0x28. From overlay.
     /// ProxyPropertyWriter\<float>: publishes a float to the fields its data connects. The active
@@ -372,6 +419,17 @@ namespace games::nfs::rivals::fb {
     static_assert(0x18 == sizeof(DataBusPeer));
     static_assert(0x10 == offsetof(DataBusPeer, Flags));
 
+    /// GameMain, size unknown. From overlay.
+    /// The game's main update object, in rsi through the main update (sub_14000C380, where
+    /// MAIN_PAUSE_SCALE sits).
+    struct GameMain {
+        std::array<std::byte, 0x50> _pad00;
+        LocalServer *Server; ///< 0x50 (overlay): The local server, null when the game is a client
+                             ///< of another host: the main update mov rax, [rsi+50h]; cmp qword ptr
+                             ///< [rsi+50h], 0.
+    };
+    static_assert(0x50 == offsetof(GameMain, Server));
+
     /// Entity::GameObjectData : DataBusPeer, size 0x18. Reflected.
     struct GameObjectData : DataBusPeer {};
     static_assert(0x18 == sizeof(GameObjectData));
@@ -393,6 +451,19 @@ namespace games::nfs::rivals::fb {
         GamePlatformCount    = 7,
     };
     static_assert(0x04 == sizeof(GamePlatform));
+
+    /// HavokPhysicsManager, size unknown. From overlay.
+    /// A physics world's manager, in rsi through its update (sub_1405308B0), where
+    /// PHYSICS_ENABLE_CHECK sits.
+    struct HavokPhysicsManager {
+        std::array<std::byte, 0x1C0> _pad00;
+        PhysicsSettings *Settings; ///< 0x1C0 (overlay): PHYSICS_ENABLE_CHECK mov rax, [rsi+1C0h];
+                                   ///< cmp byte ptr [rax+3Ch], 0: with Enable clear, the update
+                                   ///< takes the branch for physics off, which skips the vehicle
+                                   ///< simulation and the world step but still processes added and
+                                   ///< removed bodies.
+    };
+    static_assert(0x1C0 == offsetof(HavokPhysicsManager, Settings));
 
     static_assert(0x40 == sizeof(games::nfs::rivals::LinearTransform));
     static_assert(0x10 == alignof(games::nfs::rivals::LinearTransform));
@@ -445,6 +516,123 @@ namespace games::nfs::rivals::fb {
     static_assert(0x5C0 == offsetof(ClientFxComponent, Root));
     static_assert(0x678 == offsetof(ClientFxComponent, WheelStates));
 
+    /// LocalServer, size unknown. From overlay.
+    /// The local server: in rsi through the server update (sub_1403F6DF0, SERVER_UPDATE_TIME), and
+    /// held in the global SERVER_CLOCK_REF reads.
+    struct LocalServer {
+        std::array<std::byte, 0x68>     _pad00;
+        ::games::nfs::rivals::fb::Peer *Peer; ///< 0x68 (overlay): The server's own peer, whose
+                                              ///< network clock race times and pursuit tech run on:
+                                              ///< SERVER_CLOCK_REF mov rcx, [rax+68h]; add rcx, 8,
+                                              ///< the same clock call CLIENT_CLOCK_REF makes on the
+                                              ///< client's peer. The client context holds a peer
+                                              ///< manager at this offset instead.
+        std::array<std::byte, 0x20>     _pad70;
+        ::games::nfs::rivals::fb::PlayerManager *PlayerManager; ///< 0x90 (overlay): The server's
+                                                                ///< player manager: the server
+                                                                ///< update mov rcx, [rsi+90h].
+        std::array<std::byte, 0x58>              _pad98;
+        ServerTimer *Timer; ///< 0xF0 (overlay): The server's simulation timer: the server update
+                            ///< mov rcx, [rsi+0F0h].
+    };
+    static_assert(0x68 == offsetof(LocalServer, Peer));
+    static_assert(0x90 == offsetof(LocalServer, PlayerManager));
+    static_assert(0xF0 == offsetof(LocalServer, Timer));
+
+    /// PeerManager, size unknown. From overlay.
+    /// The client context's peer manager.
+    struct PeerManager {
+        std::array<std::byte, 0x38> _pad00;
+        Peer *ClientPeer; ///< 0x38 (overlay): The client's peer: its getter sub_1410A73E0 is mov
+                          ///< rax, [rcx+38h]; ret.
+    };
+    static_assert(0x38 == offsetof(PeerManager, ClientPeer));
+
+    /// Physics::PhysicsSettings : DataContainer, size 0x50. Reflected.
+    struct PhysicsSettings : DataContainer {
+        std::uint32_t               ClientEffectWorldThreadCount;         ///< 0x10
+        std::uint32_t               ClientClothWorldThreadCount;          ///< 0x14
+        std::uint32_t               ClientWorldThreadCount;               ///< 0x18
+        std::uint32_t               ServerWorldThreadCount;               ///< 0x1C
+        std::uint32_t               IntegrateJobCount;                    ///< 0x20
+        std::uint32_t               CollideJobCount;                      ///< 0x24
+        std::uint32_t               ClothJobCount;                        ///< 0x28
+        float                       WindManagerAwakeningRadius;           ///< 0x2C
+        std::uint32_t               ClientWorldWorkerThreadCount;         ///< 0x30
+        std::uint32_t               ServerWorldWorkerThreadCount;         ///< 0x34
+        std::uint32_t               EffectWorldWorkerThreadCount;         ///< 0x38
+        bool                        Enable;                               ///< 0x3C
+        bool                        EnableClothInterpolationJobs;         ///< 0x3D
+        bool                        EnableClothUpdateJob;                 ///< 0x3E
+        bool                        EnableAIRigidBody;                    ///< 0x3F
+        bool                        ForestEnable;                         ///< 0x40
+        bool                        EnableJobs;                           ///< 0x41
+        bool                        RemoveRagdollWhenWoken;               ///< 0x42
+        bool                        RemoveFromWorldOnCollisionOverflow;   ///< 0x43
+        bool                        SingleStepCharacter;                  ///< 0x44
+        bool                        ForceSingleStepCharacterInSP;         ///< 0x45
+        bool                        EnableFollowWheelRaycasts;            ///< 0x46
+        bool                        EnableClientWheelRaycasts;            ///< 0x47
+        bool                        EnableASyncWheelRaycasts;             ///< 0x48
+        bool                        UseDelayedWakeUpClient;               ///< 0x49
+        bool                        UseDelayedWakeUpServer;               ///< 0x4A
+        bool                        SuppressDebrisSpawnUntilReady;        ///< 0x4B
+        bool                        EnablePlayerVSAICollisions;           ///< 0x4C
+        bool                        EnableMassDisplacementForTOIContacts; ///< 0x4D
+        std::array<std::byte, 0x02> _pad4E;
+    };
+    static_assert(0x50 == sizeof(PhysicsSettings));
+    static_assert(0x10 == offsetof(PhysicsSettings, ClientEffectWorldThreadCount));
+    static_assert(0x14 == offsetof(PhysicsSettings, ClientClothWorldThreadCount));
+    static_assert(0x18 == offsetof(PhysicsSettings, ClientWorldThreadCount));
+    static_assert(0x1C == offsetof(PhysicsSettings, ServerWorldThreadCount));
+    static_assert(0x20 == offsetof(PhysicsSettings, IntegrateJobCount));
+    static_assert(0x24 == offsetof(PhysicsSettings, CollideJobCount));
+    static_assert(0x28 == offsetof(PhysicsSettings, ClothJobCount));
+    static_assert(0x2C == offsetof(PhysicsSettings, WindManagerAwakeningRadius));
+    static_assert(0x30 == offsetof(PhysicsSettings, ClientWorldWorkerThreadCount));
+    static_assert(0x34 == offsetof(PhysicsSettings, ServerWorldWorkerThreadCount));
+    static_assert(0x38 == offsetof(PhysicsSettings, EffectWorldWorkerThreadCount));
+    static_assert(0x3C == offsetof(PhysicsSettings, Enable));
+    static_assert(0x3D == offsetof(PhysicsSettings, EnableClothInterpolationJobs));
+    static_assert(0x3E == offsetof(PhysicsSettings, EnableClothUpdateJob));
+    static_assert(0x3F == offsetof(PhysicsSettings, EnableAIRigidBody));
+    static_assert(0x40 == offsetof(PhysicsSettings, ForestEnable));
+    static_assert(0x41 == offsetof(PhysicsSettings, EnableJobs));
+    static_assert(0x42 == offsetof(PhysicsSettings, RemoveRagdollWhenWoken));
+    static_assert(0x43 == offsetof(PhysicsSettings, RemoveFromWorldOnCollisionOverflow));
+    static_assert(0x44 == offsetof(PhysicsSettings, SingleStepCharacter));
+    static_assert(0x45 == offsetof(PhysicsSettings, ForceSingleStepCharacterInSP));
+    static_assert(0x46 == offsetof(PhysicsSettings, EnableFollowWheelRaycasts));
+    static_assert(0x47 == offsetof(PhysicsSettings, EnableClientWheelRaycasts));
+    static_assert(0x48 == offsetof(PhysicsSettings, EnableASyncWheelRaycasts));
+    static_assert(0x49 == offsetof(PhysicsSettings, UseDelayedWakeUpClient));
+    static_assert(0x4A == offsetof(PhysicsSettings, UseDelayedWakeUpServer));
+    static_assert(0x4B == offsetof(PhysicsSettings, SuppressDebrisSpawnUntilReady));
+    static_assert(0x4C == offsetof(PhysicsSettings, EnablePlayerVSAICollisions));
+    static_assert(0x4D == offsetof(PhysicsSettings, EnableMassDisplacementForTOIContacts));
+
+    /// PhysicsWorld, size unknown. From overlay.
+    /// A physics world; the client's is held in the global CLIENT_PHYSICS_WORLD_REF reads.
+    struct PhysicsWorld {
+        std::array<std::byte, 0x50> _pad00;
+        HavokPhysicsManager *PhysicsManager; ///< 0x50 (overlay): The world's physics manager:
+                                             ///< CLIENT_PHYSICS_WORLD_REF mov rcx, [rcx+50h].
+    };
+    static_assert(0x50 == offsetof(PhysicsWorld, PhysicsManager));
+
+    /// PlayerManager, size unknown. From overlay.
+    /// The local server's player manager.
+    struct PlayerManager {
+        std::array<std::byte, 0x3A90> _pad00;
+        void **PlayersBegin; ///< 0x3A90 (overlay): Begin of the players, one pointer each; carried
+                             ///< from the hook; no direct reference found.
+        void **PlayersEnd;   ///< 0x3A98 (overlay): End of the players; carried from the hook; no
+                             ///< direct reference found.
+    };
+    static_assert(0x3A90 == offsetof(PlayerManager, PlayersBegin));
+    static_assert(0x3A98 == offsetof(PlayerManager, PlayersEnd));
+
     /// Renderer, size unknown. From overlay.
     /// The DX renderer; the object in rbx at RENDERER_PRESENT and in rcx at
     /// RENDERER_SET_FULLSCREEN.
@@ -455,6 +643,14 @@ namespace games::nfs::rivals::fb {
                                             ///< RenderDevice.
     };
     static_assert(0x78 == offsetof(Renderer, DisplaySettings));
+
+    /// ServerTimer, size unknown. From overlay.
+    /// The local server's simulation timer.
+    struct ServerTimer {
+        std::uint32_t Ticks; ///< 0x00 (overlay): The server's tick count; carried from the hook; no
+                             ///< direct reference found.
+    };
+    static_assert(0x00 == offsetof(ServerTimer, Ticks));
 
     /// Entity::SpatialEntity : Entity, size 0x28. Reflected.
     struct SpatialEntity : Entity {
@@ -493,6 +689,35 @@ namespace games::nfs::rivals::fb {
         std::array<std::byte, 0x118> _pad68;
     };
     static_assert(0x180 == sizeof(ClientControllableEntity));
+
+    /// Stopwatch, size 0x20. From overlay.
+    /// Counts QueryPerformanceCounter time from its last read; advanced by STOPWATCH_ADVANCE
+    /// (sub_1401343F0) whenever it is read. 0x20, the end of Total, is the least size the code
+    /// shows.
+    struct Stopwatch {
+        std::uint64_t LastQpc; ///< 0x00 (overlay): QueryPerformanceCounter at the last read:
+                               ///< STOPWATCH_ADVANCE sub rdx, [rbx]; mov [rbx], rax; add [rbx+8],
+                               ///< rdx.
+        std::array<std::byte, 0x10> _pad08;
+        double Total; ///< 0x18 (overlay): Total time in seconds, from the ticks at +0x08:
+                      ///< sub_1401343F0 cvtsi2sd xmm1, qword ptr [rbx+8]; movsd qword ptr
+                      ///< [rbx+18h], xmm1.
+    };
+    static_assert(0x20 == sizeof(Stopwatch));
+    static_assert(0x00 == offsetof(Stopwatch, LastQpc));
+    static_assert(0x18 == offsetof(Stopwatch, Total));
+
+    /// Peer, size unknown. From overlay.
+    /// A client or server peer, as far as its network clock: CLIENT_CLOCK_REF and SERVER_CLOCK_REF
+    /// pass peer+8 to sub_1404D30B0, which works on the stopwatch at +0xA0 of that (lea rbx,
+    /// [rcx+0A0h]).
+    struct Peer {
+        std::array<std::byte, 0xA8>         _pad00;
+        ::games::nfs::rivals::fb::Stopwatch Stopwatch; ///< 0xA8 (overlay): The network time
+                                                       ///< stopwatch; race times and pursuit tech
+                                                       ///< durations are deadlines on it.
+    };
+    static_assert(0xA8 == offsetof(Peer, Stopwatch));
 
     /// Core::SystemSettings : DataContainer, size 0x20. Reflected.
     struct SystemSettings : DataContainer {
@@ -960,6 +1185,23 @@ namespace games::nfs::rivals::fb {
     static_assert(0x760 == offsetof(ClientRaceVehicleComponent, TransformProperty));
     static_assert(0x7D0 == offsetof(ClientRaceVehicleComponent, BodyProperty));
     static_assert(0x1360 == offsetof(ClientRaceVehicleComponent, TransformCache));
+
+    /// UpdateInfo, size 0x20. From overlay.
+    /// What the entity update dispatcher passes to an updater's prepare and update (r15 at
+    /// ENTITY_PREPARE_CALL, r13 at ENTITY_UPDATE_CALL), and what ClientAiDirectorEntity's update
+    /// takes in rdx. 0x20 covers every field past the frame time; the real size is not known.
+    struct UpdateInfo {
+        std::array<std::byte, 0x08> _pad00;
+        float Dt; ///< 0x08 (overlay): The frame time, the only field ClientAiDirectorEntity's
+                  ///< update reads; carried from the hook; no direct reference found.
+        std::array<std::byte, 0x08> _pad0C;
+        std::uint32_t Pass; ///< 0x14 (overlay): The pass being run; carried from the hook; no
+                            ///< direct reference found.
+        std::array<std::byte, 0x08> _pad18;
+    };
+    static_assert(0x20 == sizeof(UpdateInfo));
+    static_assert(0x08 == offsetof(UpdateInfo, Dt));
+    static_assert(0x14 == offsetof(UpdateInfo, Pass));
 
     /// Core::Vec2, size 0x08. Reflected.
     struct alignas(4) Vec2 {

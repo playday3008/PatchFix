@@ -4,8 +4,8 @@
 #include <cstdint>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <mutex>
 #include <optional>
@@ -21,12 +21,14 @@
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/engine_sound.hpp"
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
@@ -109,6 +111,11 @@ namespace games::nfs::rivals {
         std::vector<std::uintptr_t> g_playing_groups;
 #pragma clang diagnostic pop
 
+        template<typename T>
+        auto addr(const T *object) -> std::uintptr_t {
+            return std::bit_cast<std::uintptr_t>(object);
+        }
+
         // How many bytes from `addr` on are committed, readable memory, up to the end of its
         // region; 0 when `addr` itself is not.
         auto readable_bytes(std::uintptr_t addr) -> std::size_t {
@@ -154,7 +161,7 @@ namespace games::nfs::rivals {
 
         // An entity updater's class name: it holds either the name or a type info led by it.
         auto updater_name(std::uintptr_t updater) -> std::string {
-            const auto field = mem::read<std::uintptr_t>(updater + k_updater_name);
+            const auto field = addr(mem::start_lifetime_as<const fb::EntityUpdater>(updater)->Name);
             if (auto direct = readable_text(field); direct.size() >= 3) {
                 return direct;
             }
@@ -200,19 +207,21 @@ namespace games::nfs::rivals {
             return groups;
         }
 
-        auto player_count(std::uintptr_t server) -> std::size_t {
-            const auto manager = mem::read<std::uintptr_t>(server + k_server_player_manager);
-            if (manager == 0) {
+        auto player_count(const fb::LocalServer &server) -> std::size_t {
+            const fb::PlayerManager *manager = server.PlayerManager;
+            if (manager == nullptr) {
                 return 0;
             }
-            const auto begin = mem::read<std::uintptr_t>(manager + k_players_begin);
-            const auto end   = mem::read<std::uintptr_t>(manager + k_players_end);
+            const auto begin = addr(manager->PlayersBegin);
+            const auto end   = addr(manager->PlayersEnd);
             return end >= begin ? (end - begin) / sizeof(std::uintptr_t) : 0;
         }
 
         auto client_physics_manager() -> std::uintptr_t {
             const auto world = mem::read<std::uintptr_t>(g_client_world_global);
-            return world != 0 ? mem::read<std::uintptr_t>(world + k_world_physics_manager) : 0;
+            return world != 0
+                       ? addr(mem::start_lifetime_as<const fb::PhysicsWorld>(world)->PhysicsManager)
+                       : 0;
         }
 
         auto tracing() -> bool {
@@ -298,21 +307,22 @@ namespace games::nfs::rivals {
             if (g_client_context_global == 0) {
                 return 0;
             }
-            const auto context = mem::read<std::uintptr_t>(g_client_context_global);
-            const auto peers   = context != 0 ? mem::read<std::uintptr_t>(context + k_context_peers)
-                                              : 0;
-            const auto peer    = peers != 0 ? mem::read<std::uintptr_t>(peers + k_client_peer) : 0;
-            return peer != 0 ? peer + k_peer_stopwatch : 0;
+            const auto             context = mem::read<std::uintptr_t>(g_client_context_global);
+            const fb::PeerManager *peers =
+                context != 0 ? mem::start_lifetime_as<const fb::ClientContext>(context)->Peers
+                             : nullptr;
+            const fb::Peer *peer = peers != nullptr ? peers->ClientPeer : nullptr;
+            return peer != nullptr ? addr(&peer->Stopwatch) : 0;
         }
 
         auto server_stopwatch() -> std::uintptr_t {
             if (g_server_global == 0) {
                 return 0;
             }
-            const auto server = mem::read<std::uintptr_t>(g_server_global);
-            const auto peers  = server != 0 ? mem::read<std::uintptr_t>(server + k_context_peers)
-                                            : 0;
-            return peers != 0 ? peers + k_peer_stopwatch : 0;
+            const auto      server = mem::read<std::uintptr_t>(g_server_global);
+            const fb::Peer *peer =
+                server != 0 ? mem::start_lifetime_as<const fb::LocalServer>(server)->Peer : nullptr;
+            return peer != nullptr ? addr(&peer->Stopwatch) : 0;
         }
 
         // Slows every particle emitter to a near standstill, or puts its time scale back, on the
@@ -326,14 +336,14 @@ namespace games::nfs::rivals {
                 if (manager != 0 && g_held_emitter_manager == 0) {
                     g_held_emitter_manager = manager;
                     g_emitter_time_scale   = std::exchange(
-                        mem::span_at<float>(manager + k_emitter_time_scale, 1).front(),
+                        mem::start_lifetime_as<fb::EmitterManager>(manager)->TimeScale,
                         k_frozen_particle_scale);
                 }
                 return;
             }
             const auto held = std::exchange(g_held_emitter_manager, 0);
             if (held != 0 && held == manager) {
-                mem::span_at<float>(manager + k_emitter_time_scale, 1).front() =
+                mem::start_lifetime_as<fb::EmitterManager>(manager)->TimeScale =
                     g_emitter_time_scale;
             }
         }
@@ -376,7 +386,7 @@ namespace games::nfs::rivals {
         auto skips_updater(std::uintptr_t updater, std::uint32_t pass) -> bool {
             const std::scoped_lock<CallbackMutex<std::mutex>> lock(g_updater_mutex);
             auto                                             &skips = updater_skips();
-            const auto key = mem::read<std::uintptr_t>(updater + k_updater_name);
+            const auto key = addr(mem::start_lifetime_as<const fb::EntityUpdater>(updater)->Name);
             if (const auto it = skips.find(key); it != skips.end()) {
                 return it->second;
             }
@@ -418,12 +428,13 @@ namespace games::nfs::rivals {
                     return;
                 }
 
-                auto      &reg     = registry();
-                const auto server  = mem::read<std::uintptr_t>(main + k_main_server);
+                auto                  &reg = registry();
+                const fb::LocalServer *server =
+                    mem::start_lifetime_as<const fb::GameMain>(main)->Server;
                 const bool want    = reg.enabled<PauseHook>() &&
-                                     reg.config<PauseHook>().pause_in_menu.get() && server != 0 &&
-                                     pause_menu_open();
-                const auto players = want ? player_count(server) : 0;
+                                     reg.config<PauseHook>().pause_in_menu.get() &&
+                                     server != nullptr && pause_menu_open();
+                const auto players = want ? player_count(*server) : 0;
                 const bool freeze  = want && players == 1;
                 g_gate_freeze.store(freeze, std::memory_order_relaxed);
                 if (g_freeze.exchange(freeze, std::memory_order_relaxed) != freeze) {
@@ -439,32 +450,36 @@ namespace games::nfs::rivals {
                     hold_particles(freeze);
                 }
                 if (freeze) {
-                    trace_frozen(server);
+                    trace_frozen(*server);
                 }
             }
 
             // While tracing, once a second: whether anything still moves.
-            static void trace_frozen(std::uintptr_t server) {
+            static void trace_frozen(const fb::LocalServer &server) {
                 static std::chrono::steady_clock::time_point last {};
                 const auto                                   now = std::chrono::steady_clock::now();
                 if (!tracing() || now - last < std::chrono::seconds(1)) {
                     return;
                 }
-                last                    = now;
-                const auto timer        = mem::read<std::uintptr_t>(server + k_server_timer);
-                const auto step         = player_vehicle_step();
-                const auto client_clock = client_stopwatch();
-                const auto server_clock = server_stopwatch();
+                last                                = now;
+                const fb::ServerTimer *timer        = server.Timer;
+                const auto             step         = player_vehicle_step();
+                const auto             client_clock = client_stopwatch();
+                const auto             server_clock = server_stopwatch();
                 logger::get()->info(
                     "[Trace] pause: server ticks={} client physics skipped={} player=({:.2f}, "
                     "{:.2f}, {:.2f}) clocks client={:.3f} server={:.3f}",
-                    timer != 0 ? mem::read<std::uint32_t>(timer) : 0U,
+                    timer != nullptr ? timer->Ticks : 0U,
                     g_physics_skipped.load(std::memory_order_relaxed),
                     step ? step->latest.trans.at(0) : 0.0F,
                     step ? step->latest.trans.at(1) : 0.0F,
                     step ? step->latest.trans.at(2) : 0.0F,
-                    client_clock != 0 ? mem::read<double>(client_clock + k_stopwatch_total) : 0.0,
-                    server_clock != 0 ? mem::read<double>(server_clock + k_stopwatch_total) : 0.0);
+                    client_clock != 0
+                        ? mem::start_lifetime_as<const fb::Stopwatch>(client_clock)->Total
+                        : 0.0,
+                    server_clock != 0
+                        ? mem::start_lifetime_as<const fb::Stopwatch>(server_clock)->Total
+                        : 0.0);
             }
         };
 
@@ -529,7 +544,7 @@ namespace games::nfs::rivals {
                 }
                 const std::uintptr_t stopwatch = regs.rbx;
                 if (stopwatch == client_stopwatch() || stopwatch == server_stopwatch()) {
-                    mem::span_at<std::uintptr_t>(stopwatch, 1).front() = regs.rax;
+                    mem::start_lifetime_as<fb::Stopwatch>(stopwatch)->LastQpc = regs.rax;
                 }
             }
         };
@@ -579,21 +594,15 @@ namespace games::nfs::rivals {
         struct AiDirectorUpdate : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
-            /// Covers the info past its frame time.
-            static constexpr std::size_t k_info_copy_size = 0x20;
-
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const CallbackScope scope;
                 if (!frozen()) {
                     return;
                 }
-                alignas(16) thread_local std::array<std::byte, k_info_copy_size> frozen_info {};
-                std::ranges::copy(mem::span_at(regs.rdx, k_info_copy_size), frozen_info.begin());
-                mem::span_at<float>(reinterpret_cast<std::uintptr_t>(frozen_info.data()) +
-                                        k_update_info_dt,
-                                    1)
-                    .front() = 0.0F;
-                regs.rdx     = reinterpret_cast<std::uintptr_t>(frozen_info.data());
+                alignas(16) thread_local fb::UpdateInfo frozen_info {};
+                frozen_info    = *mem::start_lifetime_as<const fb::UpdateInfo>(regs.rdx);
+                frozen_info.Dt = 0.0F;
+                regs.rdx       = addr(&frozen_info);
             }
         };
 
@@ -607,9 +616,9 @@ namespace games::nfs::rivals {
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const CallbackScope scope;
                 if (g_gate_freeze.load(std::memory_order_relaxed) &&
-                    mem::read<std::int32_t>(regs.rsi + k_update_pass_realm) == 0 &&
+                    mem::start_lifetime_as<const fb::EntityUpdatePass>(regs.rsi)->Realm == 0 &&
                     skips_updater(regs.rcx,
-                                  mem::read<std::uint32_t>(regs.r15 + k_update_info_pass))) {
+                                  mem::start_lifetime_as<const fb::UpdateInfo>(regs.r15)->Pass)) {
                     regs.rax = 0;
                     regs.rip = g_prepare_return;
                 }
@@ -625,14 +634,14 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const CallbackScope scope;
-                if (mem::read<std::int32_t>(regs.rsi + k_update_pass_realm) != 0) {
+                if (mem::start_lifetime_as<const fb::EntityUpdatePass>(regs.rsi)->Realm != 0) {
                     return;
                 }
                 const bool frozen = g_gate_freeze.load(std::memory_order_relaxed);
                 if (!frozen && !tracing()) {
                     return;
                 }
-                const auto pass = mem::read<std::uint32_t>(regs.r13 + k_update_info_pass);
+                const auto pass = mem::start_lifetime_as<const fb::UpdateInfo>(regs.r13)->Pass;
                 if (skips_updater(regs.rcx, pass) && frozen) {
                     regs.rip = g_update_return;
                 }
