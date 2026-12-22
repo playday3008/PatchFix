@@ -5,6 +5,8 @@
 
 #include <tuple>
 
+#include <Windows.h>
+
 #include "core/patterns/encodes.hpp"
 
 #include "games/game_data.hpp"
@@ -295,6 +297,35 @@ namespace games::nfs::rivals {
                                         11,
                                         offsetof(fb::AudioListener, Offset),
                                         4));
+
+        // Movie player lock
+
+        // The critical sections the hook logs whole.
+        static_assert(sizeof(RTL_CRITICAL_SECTION) == sizeof(fb::MoviePlayer::Lock));
+        static_assert(sizeof(RTL_CRITICAL_SECTION) == sizeof(fb::DxThreadOwnershipCs::Lock));
+        // mov rcx, [rdi+8]; ...; mov rcx, [rdi+8]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MOVIE_POLL_PLAYER"),
+                                        3,
+                                        offsetof(fb::MovieSlot, Player),
+                                        1));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MOVIE_POLL_PLAYER"),
+                                        21,
+                                        offsetof(fb::MovieSlot, Player),
+                                        1));
+        // lea rcx, [rbx+10h]; ...; jmp DeleteCriticalSection
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MOVIE_PLAYER_FREE"),
+                                        31,
+                                        offsetof(fb::MoviePlayer, Lock),
+                                        1));
+        // call qword ptr [rax+30h]; ...; jmp qword ptr [rax+38h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "RENDER_DISPATCH"),
+                                        25,
+                                        offsetof(fb::DxThreadOwnershipCsVtable, Lock),
+                                        1));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "RENDER_DISPATCH"),
+                                        52,
+                                        offsetof(fb::DxThreadOwnershipCsVtable, Unlock),
+                                        1));
 
 #pragma clang diagnostic pop
     } // namespace

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -14,20 +13,6 @@
 #include "games/nfs/rivals/game_data.hpp"
 
 namespace games::nfs::rivals {
-    /// UI movie slot: the movie player playing in it, or 0.
-    inline constexpr std::size_t k_movie_slot_player = 0x08;
-    /// Movie player: its critical section, taken by every player method.
-    inline constexpr std::size_t k_movie_player_cs = 0x10;
-    /// `DxThreadOwnershipCs` vtable slots: `lock()` and `unlock()` of its recursive critical
-    /// section.
-    inline constexpr std::size_t k_dx_lock_slot   = 0x30;
-    inline constexpr std::size_t k_dx_unlock_slot = 0x38;
-    /// `DxThreadOwnershipCs`: the engine thread object holding it, its recursion depth and its
-    /// critical section.
-    inline constexpr std::size_t k_dx_owner = 0x80;
-    inline constexpr std::size_t k_dx_depth = 0x88;
-    inline constexpr std::size_t k_dx_cs    = 0x90;
-
     /// Fixes the title screen hanging when a video ends. Each frame the main thread's UI update
     /// polls the movie player of every UI movie slot, taking the player's critical section. A
     /// finished video is stopped from the render job, which on a worker thread still draws the

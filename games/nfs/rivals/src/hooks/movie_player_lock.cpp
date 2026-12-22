@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include <atomic>
+#include <bit>
 #include <string_view>
 #include <utility>
 
@@ -13,22 +14,22 @@
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/lifetime.hpp"
+#include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
-        /// `DxThreadOwnershipCs::lock(this)` and `unlock(this)`.
-        using DxLockFn = void (*)(std::uintptr_t);
-
         std::uintptr_t g_dx_global = 0; ///< Global holding the live `DxThreadOwnershipCs`.
 
         /// Player the main thread's UI movie poll is using, or 0 outside the poll.
         std::atomic<std::uintptr_t> g_polled_player {0};
 
-        /// Lock object the poll on this thread holds, or 0.
-        thread_local std::uintptr_t t_held = 0;
+        /// Lock object the poll on this thread holds, or null.
+        thread_local fb::DxThreadOwnershipCs *t_held = nullptr;
 
         /// Set once PollExit has faulted: it never runs again, so PollPlayer must not lock.
         std::atomic<bool> g_exit_dead {false};
@@ -42,9 +43,17 @@ namespace games::nfs::rivals {
         mem::MidHook g_free_hook;
 #pragma clang diagnostic pop
 
-        void call_slot(std::uintptr_t object, std::size_t slot) {
-            const auto vtable = mem::read<std::uintptr_t>(object);
-            reinterpret_cast<DxLockFn>(mem::read<std::uintptr_t>(vtable + slot))(object);
+        template<typename T>
+        auto addr(const T *object) -> std::uintptr_t {
+            return std::bit_cast<std::uintptr_t>(object);
+        }
+
+        auto slots(const fb::DxThreadOwnershipCs &lock) -> const fb::DxThreadOwnershipCsVtable & {
+            return *mem::start_lifetime_as<const fb::DxThreadOwnershipCsVtable>(lock.vtable);
+        }
+
+        auto player_of(std::uintptr_t slot) -> std::uintptr_t {
+            return addr(mem::start_lifetime_as<const fb::MovieSlot>(slot)->Player);
         }
 
         // UI movie slot update, after the slot's own critical section is released and before the
@@ -57,17 +66,19 @@ namespace games::nfs::rivals {
                 if (g_exit_dead.load(std::memory_order_relaxed)) {
                     return;
                 }
-                const auto player = mem::read<std::uintptr_t>(regs.rdi + k_movie_slot_player);
+                const auto player = player_of(regs.rdi);
                 g_polled_player.store(player, std::memory_order_relaxed);
-                if (t_held != 0 || !registry().enabled<MoviePlayerLockHook>() || player == 0) {
+                if (t_held != nullptr || !registry().enabled<MoviePlayerLockHook>() ||
+                    player == 0) {
                     return;
                 }
                 const auto dx = mem::read<std::uintptr_t>(g_dx_global);
                 if (dx == 0) {
                     return;
                 }
-                call_slot(dx, k_dx_lock_slot);
-                t_held = dx;
+                auto *const lock = mem::start_lifetime_as<fb::DxThreadOwnershipCs>(dx);
+                slots(*lock).Lock(lock);
+                t_held = lock;
             }
         };
 
@@ -80,8 +91,8 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
                 g_polled_player.store(0, std::memory_order_relaxed);
-                if (const auto dx = std::exchange(t_held, 0); dx != 0) {
-                    call_slot(dx, k_dx_unlock_slot);
+                if (auto *const lock = std::exchange(t_held, nullptr); lock != nullptr) {
+                    slots(*lock).Unlock(lock);
                 }
             }
         };
@@ -103,7 +114,7 @@ namespace games::nfs::rivals {
                 logger::get()->info(
                     "[Trace] movie stop slot={:#x} player={:#x} tid={} main_tid={} from={:#x}",
                     regs.rcx,
-                    mem::read<std::uintptr_t>(regs.rcx + k_movie_slot_player),
+                    player_of(regs.rcx),
                     GetCurrentThreadId(),
                     main_thread_id(),
                     mem::read<std::uintptr_t>(regs.rsp));
@@ -132,7 +143,8 @@ namespace games::nfs::rivals {
                 logger::get()->warn("[Trace] {} critical section {:#x}: not committed", what, addr);
                 return;
             }
-            const auto cs = mem::read<RTL_CRITICAL_SECTION>(addr);
+            const RTL_CRITICAL_SECTION cs =
+                *mem::start_lifetime_as<const RTL_CRITICAL_SECTION>(addr);
             logger::get()->warn("[Trace] {} critical section {:#x}: debug_info={:#x} lock_count={} "
                                 "recursion={} owner_tid={} semaphore={:#x} spin={:#x}",
                                 what,
@@ -165,19 +177,23 @@ namespace games::nfs::rivals {
                             player,
                             main_thread_id());
         if (player != 0) {
-            log_critical_section("movie player", player + k_movie_player_cs);
+            // The player may be freed already; nothing of it is read before the check.
+            log_critical_section("movie player", player + offsetof(fb::MoviePlayer, Lock));
         }
         const auto dx = g_dx_global != 0 && readable(g_dx_global, sizeof(std::uintptr_t))
                             ? mem::read<std::uintptr_t>(g_dx_global)
                             : 0;
-        if (dx == 0 || !readable(dx, k_dx_cs + sizeof(RTL_CRITICAL_SECTION))) {
+        if (dx == 0 || !readable(dx,
+                                 offsetof(fb::DxThreadOwnershipCs, Lock) +
+                                     sizeof(fb::DxThreadOwnershipCs::Lock))) {
             return;
         }
+        const auto &lock = *mem::start_lifetime_as<const fb::DxThreadOwnershipCs>(dx);
         logger::get()->warn("[Trace] device lock {:#x}: owner={:#x} depth={}",
                             dx,
-                            mem::read<std::uintptr_t>(dx + k_dx_owner),
-                            mem::read<std::int32_t>(dx + k_dx_depth));
-        log_critical_section("device lock", dx + k_dx_cs);
+                            addr(lock.Owner),
+                            lock.Depth);
+        log_critical_section("device lock", dx + offsetof(fb::DxThreadOwnershipCs, Lock));
     }
 } // namespace games::nfs::rivals
 
