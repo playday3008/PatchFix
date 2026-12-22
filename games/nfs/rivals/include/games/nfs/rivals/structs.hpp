@@ -119,7 +119,10 @@ namespace games::nfs::rivals::fb {
         float Dt; ///< 0x00 (overlay): Time step: CINEBOT_STEP_CLAMPED movss xmm1, [rdi]; clamped to
                   ///< 0.033 s.
         float Factor; ///< 0x04 (overlay): The frame's interpolation factor between the last two sim
-                      ///< ticks.
+                      ///< ticks: CAMERA_VIEWS_POST_FRAME gets it in xmm3, and its per-view update
+                      ///< (sub_1402C8710) stores it with movss [rsp+34h], xmm8 next to the step at
+                      ///< [rsp+30h], then passes lea rdx, [rsp+30h] to postFrameUpdate (call qword
+                      ///< ptr [rax+80h]).
         std::array<std::byte, 0x18> _pad08;
     };
     static_assert(0x20 == sizeof(CameraUpdateInfo));
@@ -146,7 +149,8 @@ namespace games::nfs::rivals::fb {
     struct CinebotModeLink {
         std::array<std::byte, 0x08> _pad00;
         CinebotModeNode *Tail; ///< 0x08 (overlay): In the head, the newest node; the head itself
-                               ///< when the list is empty.
+                               ///< when the list is empty. The mode evaluation (sub_1400F9180)
+                               ///< walks the list from it: mov rcx, [rax+8].
     };
     static_assert(0x10 == sizeof(CinebotModeLink));
     static_assert(0x08 == offsetof(CinebotModeLink, Tail));
@@ -154,7 +158,9 @@ namespace games::nfs::rivals::fb {
     /// CinebotModeNode : CinebotModeLink, size unknown. From overlay.
     /// Node of CinebotCamera.Modes.
     struct CinebotModeNode : CinebotModeLink {
-        CinebotModeState *State; ///< 0x10 (overlay): The node's mode state.
+        CinebotModeState *State; ///< 0x10 (overlay): The node's mode state: the mode evaluation
+                                 ///< (sub_1400F9180) mov rdi, [rcx+10h]; cmp dword ptr
+                                 ///< [rdi+10h], 2.
     };
     static_assert(0x10 == offsetof(CinebotModeNode, State));
 
@@ -162,17 +168,27 @@ namespace games::nfs::rivals::fb {
     /// One mode of a Cinebot camera and the transition into it.
     struct CinebotModeState {
         std::array<std::byte, 0x08> _pad00;
-        float         Progress; ///< 0x08 (overlay): Eased progress of the transition; traced only.
-        float         Elapsed;  ///< 0x0C (overlay): Time since the transition started; traced only.
+        float Progress; ///< 0x08 (overlay): Eased progress of the transition; traced only. The
+                        ///< transition update (sub_1400E9DE0, which gets the state + 8 in rcx)
+                        ///< movss dword ptr [rbx], xmm0, and mov dword ptr [rcx], 3F800000h once
+                        ///< done.
+        float Elapsed;  ///< 0x0C (overlay): Time since the transition started; traced only. The
+                        ///< transition update addss xmm1, dword ptr [rcx+4]; movss dword ptr
+                        ///< [rcx+4], xmm1.
         std::uint32_t Status; ///< 0x10 (overlay): Transition status: 0 waiting, 1 blending, 2 done;
-                              ///< traced only.
+                              ///< traced only. The transition update cmp dword ptr [rcx+8], 0, then
+                              ///< mov dword ptr [rcx+8], 2 or 1.
         std::array<std::byte, 0x4C> _pad14;
         std::uint8_t Jumped; ///< 0x60 (overlay): Set when the transition went straight from waiting
-                             ///< to done without blending, i.e. a cut.
+                             ///< to done without blending, i.e. a cut: the transition update mov
+                             ///< byte ptr [rcx+58h], 1 on that path.
         std::array<std::byte, 0x07> _pad61;
         CinebotTransitionData *Transition; ///< 0x68 (overlay): Transition into the mode, which
                                            ///< holds its delay, blend time and blend type; traced
-                                           ///< only.
+                                           ///< only. The mode evaluation (sub_1400F9180) mov r8,
+                                           ///< [r14+68h] passes it to the transition update, which
+                                           ///< reads the delay and the time at [r8+10h] and
+                                           ///< [r8+14h].
         std::array<std::byte, 0x10> _pad70;
         void *TargetHandle; ///< 0x80 (overlay): Handle of the mode the transition leads to:
                             ///< CINEBOT_FIND_MODE takes its address and reads 16 bytes there, this
@@ -202,7 +218,9 @@ namespace games::nfs::rivals::fb {
     /// An entity's components and transforms. ENTITY_SET_TRANSFORM finds the root transform slot
     /// from the two counts: coll + 16 * (EntryCount + 4 * TransformCount + 1).
     struct ComponentCollection {
-        ComponentEntity *Owner; ///< 0x00 (overlay): The entity the collection belongs to.
+        ComponentEntity *Owner; ///< 0x00 (overlay): The entity the collection belongs to: the
+                                ///< component's entity getter (sub_1403ADC00) mov rax, [rcx+8]; mov
+                                ///< rax, [rax].
         std::array<std::byte, 0x01> _pad08;
         std::uint8_t EntryCount;     ///< 0x09 (overlay): Number of 16-byte entries before the root
                                      ///< slot: ENTITY_SET_TRANSFORM movzx r10d, byte ptr [r11+9].
@@ -382,7 +400,9 @@ namespace games::nfs::rivals::fb {
         ComponentCollection *Collection; ///< 0x08 (overlay): The collection of the entity the
                                          ///< component belongs to, whose Owner is that entity: the
                                          ///< VehicleInterpolation hook finds a race vehicle's
-                                         ///< entity through it.
+                                         ///< entity through it. The component's entity getter
+                                         ///< (sub_1403ADC00) is mov rax, [rcx+8]; mov rax, [rax];
+                                         ///< ret.
         std::array<std::byte, 0x10> _pad10;
     };
     static_assert(0x20 == sizeof(Component));
@@ -404,7 +424,9 @@ namespace games::nfs::rivals::fb {
         std::array<std::byte, 0x08>  _pad20;
         CinebotCameraModeEntityData *Data; ///< 0x28 (overlay): The entity's data, whose
                                            ///< IsInsertShot marks modes that cut away from the car
-                                           ///< to a shot of their own.
+                                           ///< to a shot of their own: sub_1400F7FF0, after a
+                                           ///< CINEBOT_FIND_MODE call, mov rcx, [rax+28h]; cmp byte
+                                           ///< ptr [rcx+5Eh], 0.
         std::array<std::byte, 0xE0>  _pad30;
     };
     static_assert(0x110 == sizeof(CinebotCameraModeEntity));
@@ -467,7 +489,9 @@ namespace games::nfs::rivals::fb {
     /// FxEffectGroupEntry, size 0x10. From overlay.
     /// Entry of ClientFxComponent's effect groups.
     struct FxEffectGroupEntry {
-        FxEffectGroup              *Group; ///< 0x00 (overlay): The group.
+        FxEffectGroup              *Group; ///< 0x00 (overlay): The group: the FX component update
+                                           ///< (sub_14086D060) mov rcx, [rbx]; call FX_GROUP_UPDATE
+                                           ///< (sub_140870AF0).
         std::array<std::byte, 0x08> _pad08;
     };
     static_assert(0x10 == sizeof(FxEffectGroupEntry));
@@ -485,7 +509,10 @@ namespace games::nfs::rivals::fb {
                                     ///< (puddle splashes), live while Volume is set: the wheel
                                     ///< effect update mov edx, [rdi+40h].
         std::array<std::byte, 0x04> _pad44;
-        void *Volume; ///< 0x48 (overlay): The surface volume the wheel is in, or null.
+        void *Volume; ///< 0x48 (overlay): The surface volume the wheel is in, or null:
+                      ///< sub_1408707A0, which the wheel effect update calls with the state in rdx,
+                      ///< cmp rax, [rdi+48h], stores a new one with mov [rdi+48h], r14 and clears
+                      ///< it with mov qword ptr [rdi+48h], 0.
         std::array<std::byte, 0x08> _pad50;
     };
     static_assert(0x58 == sizeof(FxWheelState));
@@ -514,21 +541,26 @@ namespace games::nfs::rivals::fb {
     static_assert(0x38 == sizeof(ClientGameComponent));
 
     /// RaceClient::ClientAnimationComponent : ClientGameComponent, size 0x2E8. Reflected; fields
-    /// from overlay.
+    /// from overlay. The fields and the slot below are those of the active aero instance (spoilers,
+    /// air brakes), whose constructor stores vtable 0x14154E620 at AERO_COMPONENT_VTABLE; other
+    /// ClientAnimationComponent instances are not checked.
     struct ClientAnimationComponent : ClientGameComponent {
         std::array<std::byte, 0x148> _pad38;
-        ClientRaceVehicleComponent  *VehicleComponent; ///< 0x180 (overlay): The race vehicle
-                                                       ///< component of the vehicle whose active
-                                                       ///< aero (spoilers, air brakes) this
-                                                       ///< animates.
-        std::array<FloatPropertyWriter, 8> Writers; ///< 0x188 (overlay): Publish Values, writer i
-                                                    ///< taking value i: AERO_COMPONENT_VTABLE lea
-                                                    ///< rdx, [rcx+188h]; FLOAT_PROPERTY_ASSIGN_CALL
-                                                    ///< lea rcx, [rbp+1D8h] is writer 2.
-        std::array<float, 8> Values; ///< 0x2C8 (overlay): The eight values the per-tick update
-                                     ///< eases towards speed-dependent targets and publishes
-                                     ///< through Writers: FLOAT_PROPERTY_ASSIGN_CALL movss
-                                     ///< [rbp+2E4h] stores value 7.
+        ClientRaceVehicleComponent  *VehicleComponent; ///< 0x180 (overlay): In the active aero
+                                                       ///< instance, the race vehicle component of
+                                                       ///< the vehicle it animates: its Update
+                                                       ///< (sub_14086CBA0) mov rax, [rcx+180h]; mov
+                                                       ///< rcx, [rax+258h].
+        std::array<FloatPropertyWriter, 8> Writers;    ///< 0x188 (overlay): In the active aero
+                                                    ///< instance, publish Values, writer i taking
+                                                    ///< value i: AERO_COMPONENT_VTABLE lea rdx,
+                                                    ///< [rcx+188h]; FLOAT_PROPERTY_ASSIGN_CALL lea
+                                                    ///< rcx, [rbp+1D8h] is writer 2.
+        std::array<float, 8> Values; ///< 0x2C8 (overlay): In the active aero instance, the eight
+                                     ///< values the per-tick update eases towards speed-dependent
+                                     ///< targets and publishes through Writers:
+                                     ///< FLOAT_PROPERTY_ASSIGN_CALL movss [rbp+2E4h] stores
+                                     ///< value 7.
     };
     static_assert(0x2E8 == sizeof(ClientAnimationComponent));
     static_assert(0x180 == offsetof(ClientAnimationComponent, VehicleComponent));
@@ -537,8 +569,9 @@ namespace games::nfs::rivals::fb {
 
     /// Vtable of ClientAnimationComponent.
     struct ClientAnimationComponentVtable {
-        /// The per-tick update, update(component, updateInfo); it ends in a tail call of the float
-        /// writer's assign, whose rax it returns. The VehicleInterpolation hook wraps it.
+        /// The active aero instance's per-tick update (sub_14086CBA0), update(component,
+        /// updateInfo); it ends in a tail call of the float writer's assign, whose rax it returns.
+        /// The VehicleInterpolation hook wraps it.
         using UpdateFn = std::uint64_t (*)(ClientAnimationComponent *, void *);
 
         std::array<const void *, 0x2C> _pad00;
@@ -684,11 +717,15 @@ namespace games::nfs::rivals::fb {
         const void                         *vtable; ///< 0x00
         std::array<std::byte, 0x08>         _pad08;
         games::nfs::rivals::LinearTransform Transform; ///< 0x10 (overlay): World transform of the
-                                                       ///< camera; what the views read and the
-                                                       ///< TickCamera hook writes its shown shot
-                                                       ///< to.
+                                                       ///< camera, which the TickCamera hook writes
+                                                       ///< its shown shot to: the Cinebot shot
+                                                       ///< apply (sub_1400F47F0, called by the mode
+                                                       ///< evaluation sub_1400F9180) copies it with
+                                                       ///< movaps xmm0, xmmword ptr [rcx+10h]
+                                                       ///< through [rcx+40h].
         std::array<std::byte, 0x60>         _pad50;
-        float Fov; ///< 0xB0 (overlay): Field of view; written with Transform as one shot.
+        float Fov; ///< 0xB0 (overlay): Field of view; written with Transform as one shot: the
+                   ///< Cinebot shot apply (sub_1400F47F0) mov [rdi+0B0h], eax stores the shot's.
         std::array<std::byte, 0x0C> _padB4;
     };
     static_assert(0xC0 == sizeof(Camera));
@@ -701,13 +738,20 @@ namespace games::nfs::rivals::fb {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
     struct ClientFxComponent : ClientGameComponent {
         FxEffectGroupEntry *GroupsBegin; ///< 0x38 (overlay): Begin of the component's effect
-                                         ///< groups, 16-byte entries each led by the group.
-        FxEffectGroupEntry *GroupsEnd;   ///< 0x40 (overlay): End of the effect groups.
+                                         ///< groups, 16-byte entries each led by the group: the FX
+                                         ///< component update (sub_14086D060) mov rbx, [rdi+38h],
+                                         ///< then calls FX_GROUP_UPDATE per entry (add rbx, 10h).
+        FxEffectGroupEntry *GroupsEnd;   ///< 0x40 (overlay): End of the effect groups: the FX
+                                       ///< component update (sub_14086D060) mov rbp, [rdi+40h]; cmp
+                                       ///< rbx, rbp.
         std::array<std::byte, 0x150> _pad48;
         ClientRaceVehicleComponent  *VehicleComponent; ///< 0x198 (overlay): The race vehicle
                                                        ///< component of the vehicle the effects
-                                                       ///< belong to.
-        std::array<std::byte, 0x420> _pad1A0;
+                                                       ///< belong to: the FX component update
+        ///< (sub_14086D060) mov rcx, [rcx+198h], then
+        ///< calls the component's entity getter
+        ///< (sub_1403ADC00).
+        std::array<std::byte, 0x420>        _pad1A0;
         games::nfs::rivals::LinearTransform Root; ///< 0x5C0 (overlay): Copy of the vehicle's root,
                                                   ///< taken each tick, that the effect groups place
                                                   ///< their emitters from: FX_GROUP_UPDATE movaps
@@ -1393,6 +1437,8 @@ namespace games::nfs::rivals::fb {
                                  ///< CINEBOT_POST_FRAME compares [rbx+460h] with its own address to
                                  ///< skip an empty list.
         std::uint32_t ModesSize; ///< 0x470 (overlay): Number of mode states in Modes; traced only.
+                                 ///< The mode evaluation (sub_1400F9180) lea rsi, [rcx+460h], then
+                                 ///< dec dword ptr [rsi+10h] when it unlinks a node.
         std::array<std::byte, 0xFC> _pad474;
         CinebotTransitionData *OwnedTransition; ///< 0x570 (overlay): A CinebotTransitionData the
                                                 ///< constructor (sub_1400EF920) allocates and
@@ -1407,11 +1453,14 @@ namespace games::nfs::rivals::fb {
                           ///< ClientCinebotCameraEntity virtual (sub_1400FE980) from a lookup of
                           ///< its data.
         std::array<std::byte, 0xB8> _pad588;
-        std::uint8_t Active; ///< 0x640 (overlay): Set on activation; CINEBOT_POST_FRAME evaluates
-                             ///< an inactive camera only when the update info asks for it.
+        std::uint8_t Active; ///< 0x640 (overlay): Set on activation; CINEBOT_POST_FRAME cmp byte
+                             ///< ptr [rbx+640h], 0 evaluates an inactive camera only when the
+                             ///< update info asks for it.
         std::array<std::byte, 0x0F> _pad641;
         std::uint8_t Blending; ///< 0x650 (overlay): Set while the newest started mode state is
-                               ///< still blending; traced only.
+                               ///< still blending; traced only. The mode evaluation (sub_1400F9180)
+                               ///< clears it (mov [r13+650h], r15b), then sets it from a walk of
+                               ///< the states (mov [r13+650h], al).
         std::array<std::byte, 0x1F> _pad651;
     };
     static_assert(0x670 == sizeof(CinebotCamera));
@@ -1454,11 +1503,16 @@ namespace games::nfs::rivals::fb {
         std::array<std::byte, 0x148> _pad38;
         ClientRaceVehicleComponent  *VehicleComponent; ///< 0x180 (overlay): The race vehicle
                                                        ///< component of the vehicle the lights
-                                                       ///< belong to.
+                                                       ///< belong to: OnPostPhysicsUpdateSync
+                                                       ///< (sub_1408215D0) mov rax, [rcx+180h]; mov
+                                                       ///< rcx, [rax+258h].
         std::array<std::byte, 0x138> _pad188;
         TransformPropertyWriter BodyProperty; ///< 0x2C0 (overlay): Publishes the body transform the
                                               ///< lights (headlight beams among them) follow, only
-                                              ///< on sim ticks.
+                                              ///< on sim ticks: OnPostPhysicsUpdateSync
+                                              ///< (sub_1408215D0) lea rcx, [rbx+2C0h], then the
+                                              ///< inlined assign compares the new value with the
+                                              ///< writer's.
         std::array<std::byte, 0x28> _pad328;
     };
     static_assert(0x350 == sizeof(ClientRaceLightComponent));
@@ -1491,12 +1545,17 @@ namespace games::nfs::rivals::fb {
                                                        ///< RaceVehicleTransform, the simulated
                                                        ///< transform, world-space marked, every sim
                                                        ///< tick to the nodes the component's data
-                                                       ///< connects.
+        ///< connects: RVC_POST_PHYSICS_UPDATE lea rcx,
+        ///< [rbx+760h], then call sub_14081A610
+        ///< (TRANSFORM_PROPERTY_ASSIGN) with
+        ///< TransformCache in rdx.
         std::array<std::byte, 0x08> _pad7C8;
         TransformPropertyWriter     BodyProperty; ///< 0x7D0 (overlay): Publishes
                                                   ///< RaceVehicleBodyTransform, the physics body
                                                   ///< transform, the same pose as the entity root,
-                                                  ///< every sim tick.
+        ///< every sim tick: RVC_POST_PHYSICS_UPDATE lea rcx,
+        ///< [rbx+7D0h], then call sub_14081A610
+        ///< (TRANSFORM_PROPERTY_ASSIGN).
         std::array<std::byte, 0xB28>        _pad838;
         games::nfs::rivals::LinearTransform TransformCache; ///< 0x1360 (overlay):
                                                             ///< m_raceVehicleTransformCache: the
@@ -1504,6 +1563,10 @@ namespace games::nfs::rivals::fb {
                                                             ///< on the latest tick, a plain field
                                                             ///< the vehicle UI reads every frame to
                                                             ///< place its markers.
+                                                            ///< RVC_POST_PHYSICS_UPDATE lea rdx,
+                                                            ///< [rbx+1360h] stores the transform
+                                                            ///< there and passes it to
+                                                            ///< TransformProperty's assign.
         std::array<std::byte, 0x30>         _pad13A0;
     };
     static_assert(0x13D0 == sizeof(ClientRaceVehicleComponent));
@@ -1894,7 +1957,10 @@ namespace games::nfs::rivals::fb {
         std::array<std::byte, 0x228>  _pad3F0;
         ClientRaceVehicleComponent   *Component; ///< 0x618 (overlay): The vehicle's race vehicle
                                                  ///< component, which points back at the entity
-                                                 ///< through its Collection.
+                                                 ///< through its Collection: sub_1408277B0 casts a
+                                                 ///< component's entity to ClientRaceVehicleEntity,
+                                                 ///< then mov rbx, [rbx+618h]; test byte ptr
+                                                 ///< [rbx+28h], 4.
         std::array<std::byte, 0x1D30> _pad620;
         games::nfs::rivals::Vector4 Acceleration; ///< 0x2350 (overlay): The vehicle's acceleration,
                                                   ///< which the HUD sway reads every frame:
@@ -1959,9 +2025,11 @@ namespace games::nfs::rivals::fb {
     /// tick (r8 and r9 at WHEEL_INTERP_SPIN).
     struct WheelNFSState {
         std::array<std::byte, 0x28> _pad00;
-        float Angle; ///< 0x28 (overlay): The wheel's rotation angle, integrated without wrapping.
+        float Angle; ///< 0x28 (overlay): The wheel's rotation angle, integrated without wrapping;
+                     ///< carried from the hook; no direct reference found.
         std::array<std::byte, 0x1C> _pad2C;
-        float AngularVelocity; ///< 0x48 (overlay): The wheel's angular velocity.
+        float AngularVelocity; ///< 0x48 (overlay): The wheel's angular velocity; carried from the
+                               ///< hook; no direct reference found.
     };
     static_assert(0x28 == offsetof(WheelNFSState, Angle));
     static_assert(0x48 == offsetof(WheelNFSState, AngularVelocity));
