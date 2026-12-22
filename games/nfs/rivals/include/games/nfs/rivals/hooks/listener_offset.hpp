@@ -14,12 +14,6 @@
 #include "games/nfs/rivals/game_data.hpp"
 
 namespace games::nfs::rivals {
-    /// Audio object: the listener offset the sim ticks added up since the listener last applied
-    /// it, in the camera's axes.
-    inline constexpr std::size_t k_audio_listener_offset = 0x110;
-    /// Object behind the sim tick global: pointer to the sim tick counter, a dword.
-    inline constexpr std::size_t k_sim_tick_counter = 0x60;
-
     /// The listener offset to apply on each listener update: one sim tick's offset, held until
     /// the next tick. Not thread-safe.
     class OffsetHold {

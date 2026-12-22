@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-#include <algorithm>
 #include <array>
 #include <optional>
 #include <string_view>
@@ -12,9 +11,11 @@
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
@@ -35,11 +36,12 @@ namespace games::nfs::rivals {
             if (object == 0) {
                 return std::nullopt;
             }
-            const auto counter = mem::read<std::uintptr_t>(object + k_sim_tick_counter);
-            if (counter == 0) {
+            const std::uint32_t *counter =
+                mem::start_lifetime_as<const fb::SimTick>(object)->Counter;
+            if (counter == nullptr) {
                 return std::nullopt;
             }
-            return mem::read<std::uint32_t>(counter);
+            return *counter;
         }
 
         // In the listener's per-frame update, before it reads the offset to apply and then
@@ -59,10 +61,10 @@ namespace games::nfs::rivals {
                     g_hold.reset();
                     return;
                 }
-                const auto offset = mem::span_at<float>(regs.rbx + k_audio_listener_offset, 3);
-                std::array<float, 3> accumulated {};
-                std::ranges::copy(offset, accumulated.begin());
-                std::ranges::copy(g_hold.apply(*tick, accumulated), offset.begin());
+                // The offset goes in by value: the hold takes what the ticks added up, then its
+                // result replaces it.
+                auto &offset = mem::start_lifetime_as<fb::AudioListener>(regs.rbx)->Offset;
+                offset       = g_hold.apply(*tick, offset);
             }
         };
     } // namespace

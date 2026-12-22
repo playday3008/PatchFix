@@ -358,6 +358,20 @@ fields = [
   { name = "Pending", offset = 0x30, type = "u8", note = "Events the entity has queued on its updater and not yet sent: DELAY_ENTITY_CANCEL (sub_140227F10) cmp byte ptr [rcx+30h], 0 skips the cancel when none are." },
 ]
 
+# Listener offset
+
+[AudioListener]
+note = "The audio object the hood camera's listener offset entity adds its offset to once per sim tick; in rbx through the listener's per-frame update (sub_14034C2D0, LISTENER_OFFSET_APPLY), which applies the offset and then clears it."
+fields = [
+  { name = "Offset", offset = 0x110, type = "f32[3]", note = "The listener offset the sim ticks added up since the listener last applied it, in the camera's axes: LISTENER_OFFSET_APPLY movdqa xmm1, [rbx+110h], then each lane times one of the camera's axes." },
+]
+
+[SimTick]
+note = "The object whose address SIM_TICK_REF stores in a global (sub_14027ED90: mov [global], rbx)."
+fields = [
+  { name = "Counter", offset = 0x60, type = "ptr<u32>", note = "The sim tick counter, a dword; carried from the hook; no direct reference found." },
+]
+
 # Trace
 
 [Message]

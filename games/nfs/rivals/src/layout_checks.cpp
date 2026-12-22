@@ -288,6 +288,14 @@ namespace games::nfs::rivals {
         static_assert(patterns::encodes(
             scan_bytes(Data::scan_entries, "DELAY_ENTITY_CANCEL"), 80, k_entity_flags_realm, 1));
 
+        // Listener offset
+
+        // movdqa xmm1, [rbx+110h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "LISTENER_OFFSET_APPLY"),
+                                        11,
+                                        offsetof(fb::AudioListener, Offset),
+                                        4));
+
 #pragma clang diagnostic pop
     } // namespace
 } // namespace games::nfs::rivals

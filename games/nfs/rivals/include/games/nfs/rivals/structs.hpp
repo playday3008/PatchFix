@@ -80,6 +80,19 @@ namespace games::nfs::rivals::fb {
     static_assert(0x08 == offsetof(AudioBuffer, Data));
     static_assert(0x12 == offsetof(AudioBuffer, Stride));
 
+    /// AudioListener, size unknown. From overlay.
+    /// The audio object the hood camera's listener offset entity adds its offset to once per sim
+    /// tick; in rbx through the listener's per-frame update (sub_14034C2D0, LISTENER_OFFSET_APPLY),
+    /// which applies the offset and then clears it.
+    struct AudioListener {
+        std::array<std::byte, 0x110> _pad00;
+        std::array<float, 3> Offset; ///< 0x110 (overlay): The listener offset the sim ticks added
+                                     ///< up since the listener last applied it, in the camera's
+                                     ///< axes: LISTENER_OFFSET_APPLY movdqa xmm1, [rbx+110h], then
+                                     ///< each lane times one of the camera's axes.
+    };
+    static_assert(0x110 == offsetof(AudioListener, Offset));
+
     /// AudioMixer, size unknown. From overlay.
     /// The audio mixer, held in the global AUDIO_MIXER_REF reads; setMixGroupPause (sub_141080C70,
     /// MIX_GROUP_PAUSE) takes it in rcx.
@@ -837,6 +850,15 @@ namespace games::nfs::rivals::fb {
                              ///< direct reference found.
     };
     static_assert(0x00 == offsetof(ServerTimer, Ticks));
+
+    /// SimTick, size unknown. From overlay.
+    /// The object whose address SIM_TICK_REF stores in a global (sub_14027ED90: mov [global], rbx).
+    struct SimTick {
+        std::array<std::byte, 0x60> _pad00;
+        std::uint32_t *Counter; ///< 0x60 (overlay): The sim tick counter, a dword; carried from the
+                                ///< hook; no direct reference found.
+    };
+    static_assert(0x60 == offsetof(SimTick, Counter));
 
     /// Entity::SpatialEntity : Entity, size 0x28. Reflected.
     struct SpatialEntity : Entity {
