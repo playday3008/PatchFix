@@ -3,9 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <array>
 #include <concepts>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 namespace games {
     /// One signature to resolve at startup. `games::run()` scans the game's code for `bytes` and
@@ -25,6 +27,20 @@ namespace games {
         /// Hex byte pattern in Hooking.Patterns syntax, where `?` matches any byte.
         std::string_view bytes;
     };
+
+    /// The `bytes` of the first entry named `name` in `entries`; names need not be unique (AC
+    /// Rogue repeats some). An unknown name is not a constant expression, so a `static_assert`
+    /// that names a missing signature fails the build.
+    template<typename Addrs, std::size_t N>
+    consteval auto scan_bytes(const std::array<ScanEntry<Addrs>, N> &entries, std::string_view name)
+        -> std::string_view {
+        for (const auto &entry : entries) {
+            if (entry.name == name) {
+                return entry.bytes;
+            }
+        }
+        std::unreachable();
+    }
 
     /// Per-game constants, signatures and resolved addresses, specialized once per game
     /// tag. `ValidGameData` lists the members every specialization must provide.

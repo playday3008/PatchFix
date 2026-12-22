@@ -10,6 +10,7 @@ add_executable(PatchFix.Tests
     test_patch_registry.cpp
     test_pattern_report.cpp
     test_scan_entries.cpp
+    test_pattern_encodes.cpp
     test_registry_reload.cpp
     test_pe.cpp
     test_scan_settled.cpp
