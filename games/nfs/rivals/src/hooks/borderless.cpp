@@ -12,11 +12,12 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
-#include "core/mem/write.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/win32/module.hpp"
 
 #include "games/nfs/rivals/hooks/settings_override.hpp"
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
@@ -48,8 +49,8 @@ namespace games::nfs::rivals {
         /// Value the game last passed to the renderer's setFullscreen, for present to record;
         /// -1 once recorded.
         std::atomic<std::int8_t> g_set_fullscreen {-1};
-        /// DxDisplaySettings last seen by present, 0 before; read by the window's thread.
-        std::atomic<std::uintptr_t> g_display_settings {0};
+        /// DxDisplaySettings last seen by present, null before; read by the window's thread.
+        std::atomic<const fb::DxDisplaySettings *> g_display_settings {nullptr};
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
@@ -90,12 +91,12 @@ namespace games::nfs::rivals {
         // resolution the player chose, which may have changed while borderless; `normal` while
         // that resolution is not known.
         auto chosen_rect(const RECT &normal) -> RECT {
-            const auto settings = g_display_settings.load(std::memory_order_relaxed);
-            if (settings == 0) {
+            const auto *const settings = g_display_settings.load(std::memory_order_relaxed);
+            if (settings == nullptr) {
                 return normal;
             }
-            const auto width  = mem::read<std::uint32_t>(settings + k_display_fullscreen_width);
-            const auto height = mem::read<std::uint32_t>(settings + k_display_fullscreen_height);
+            const std::uint32_t width  = settings->FullscreenWidth;
+            const std::uint32_t height = settings->FullscreenHeight;
             if (width == 0 || height == 0) {
                 return normal;
             }
@@ -287,9 +288,9 @@ namespace games::nfs::rivals {
             [[maybe_unused]] static constexpr std::string_view name = "Borderless";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                const auto settings =
-                    mem::read<std::uintptr_t>(regs.rbx + k_renderer_display_settings);
-                if (settings == 0) {
+                auto *const settings =
+                    mem::start_lifetime_as<const fb::Renderer>(regs.rbx)->DisplaySettings;
+                if (settings == nullptr) {
                     return;
                 }
                 g_display_settings.store(settings, std::memory_order_relaxed);
@@ -298,9 +299,8 @@ namespace games::nfs::rivals {
                     set >= 0) {
                     g_fullscreen.record(set != 0);
                 }
-                const bool on    = enabled();
-                auto      &field = mem::span_at<bool>(settings + k_display_fullscreen, 1).front();
-                g_fullscreen.apply(field, on ? std::optional(false) : std::nullopt);
+                const bool on = enabled();
+                g_fullscreen.apply(settings->Fullscreen, on ? std::optional(false) : std::nullopt);
                 std::int8_t game = -1;
                 if (const auto seen = g_fullscreen.game()) {
                     game = *seen ? 1 : 0;
