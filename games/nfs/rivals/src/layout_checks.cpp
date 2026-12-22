@@ -34,6 +34,15 @@ namespace games::nfs::rivals {
                                         28,
                                         offsetof(fb::AntSettings, InterpolatePoses),
                                         1));
+        // movss xmm6, [rbp+34h]; ...; movss xmm0, [rbp+38h], GameTimeSettings in rbp
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "FRAME_LIMIT_ACTIVE"),
+                                        4,
+                                        offsetof(fb::GameTimeSettings, MaxVariableFps),
+                                        1));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "FRAME_LIMIT_ACTIVE"),
+                                        40,
+                                        offsetof(fb::GameTimeSettings, MaxInactiveVariableFps),
+                                        1));
 
         // Display
 
