@@ -1,7 +1,6 @@
 #include "games/nfs/rivals/hooks/settings_override.hpp"
 
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -16,17 +15,20 @@
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/hooks/sim_rate.hpp"
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace hooks {
     namespace {
         using Tag    = games::nfs::rivals::SettingsOverrideHook;
         using Config = HookTraits<Tag>::Config;
         using games::nfs::rivals::TrackedSetting;
+        namespace fb = games::nfs::rivals::fb;
 
         /// `SettingsManager::getByType(manager, TypeInfo*)`: the registered settings object of
         /// that type, or 0 before it is registered. Takes the manager's own lock.
@@ -81,11 +83,6 @@ namespace hooks {
         // the launch option once at startup, so the first apply already holds the final rate.
         std::atomic<std::uint32_t> g_sim_rate {0};
 
-        template<typename T>
-        auto field(std::uintptr_t object, std::size_t offset) -> T & {
-            return mem::span_at<T>(object + offset, 1).front();
-        }
-
         // Whether the simulation should run extra ticks after a slow frame: at a recorded rate
         // other than 30 Hz, while SimRate has its plan, is on and asks for it. The plan check
         // matters during SimRate's own install, where the registry still counts it enabled.
@@ -108,31 +105,34 @@ namespace hooks {
 
             const std::scoped_lock<games::nfs::rivals::CallbackMutex<std::mutex>> lock(g_mutex);
             if (type_info == g_targets.client) {
-                g_tracked.unlock.apply(field<bool>(object, nr::k_client_visual_frame_interpolation),
-                                       unlock ? std::optional(true) : std::nullopt);
+                g_tracked.unlock.apply(
+                    mem::start_lifetime_as<fb::ClientSettings>(object)->VisualFrameInterpolation,
+                    unlock ? std::optional(true) : std::nullopt);
             } else if (type_info == g_targets.ant && g_targets.ant != 0) {
-                g_tracked.interpolate_poses.apply(field<bool>(object, nr::k_ant_interpolate_poses),
-                                                  unlock ? std::optional(true) : std::nullopt);
+                g_tracked.interpolate_poses.apply(
+                    mem::start_lifetime_as<fb::AntSettings>(object)->InterpolatePoses,
+                    unlock ? std::optional(true) : std::nullopt);
             } else if (type_info == g_targets.gametime) {
+                auto &settings = *mem::start_lifetime_as<fb::GameTimeSettings>(object);
                 g_tracked.frame_cap.apply(
-                    field<float>(object, nr::k_gametime_max_variable_fps),
+                    settings.MaxVariableFps,
                     unlock ? std::optional(nr::frame_cap_value(cfg->frame_cap.get()))
                            : std::nullopt);
                 g_tracked.background_cap.apply(
-                    field<float>(object, nr::k_gametime_max_inactive_variable_fps),
+                    settings.MaxInactiveVariableFps,
                     unlock ? std::optional(nr::frame_cap_value(cfg->background_cap.get()))
                            : std::nullopt);
                 const bool catch_up = cfg != nullptr && catches_up();
-                g_tracked.single_player_fixed_tick.apply(
-                    field<bool>(object, nr::k_gametime_single_player_fixed_tick),
-                    catch_up ? std::optional(false) : std::nullopt);
+                g_tracked.single_player_fixed_tick.apply(settings.EnableSinglePlayerFixedTick,
+                                                         catch_up ? std::optional(false)
+                                                                  : std::nullopt);
                 g_tracked.clamp_ticks.apply(
-                    field<std::int32_t>(object, nr::k_gametime_clamp_ticks),
+                    settings.ClampTicks,
                     catch_up ? std::optional(nr::catch_up_ticks(g_sim_rate.load())) : std::nullopt);
             } else if (type_info == g_targets.renderdevice) {
-                g_tracked.vsync.apply(field<bool>(object, nr::k_renderdevice_vsync_enable),
-                                      cfg != nullptr ? nr::vsync_value(cfg->vsync.get())
-                                                     : std::nullopt);
+                g_tracked.vsync.apply(
+                    mem::start_lifetime_as<fb::DxDisplaySettings>(object)->VSyncEnable,
+                    cfg != nullptr ? nr::vsync_value(cfg->vsync.get()) : std::nullopt);
             }
         }
 
@@ -140,24 +140,22 @@ namespace hooks {
         // `type_info`, so what the game's applier leaves there afterwards is what it wrote. Objects
         // of other types are left alone.
         void release(std::uintptr_t type_info, std::uintptr_t object) {
-            namespace nr = games::nfs::rivals;
             const std::scoped_lock<games::nfs::rivals::CallbackMutex<std::mutex>> lock(g_mutex);
             if (type_info == g_targets.client) {
                 g_tracked.unlock.release(
-                    field<bool>(object, nr::k_client_visual_frame_interpolation));
+                    mem::start_lifetime_as<fb::ClientSettings>(object)->VisualFrameInterpolation);
             } else if (type_info == g_targets.ant && g_targets.ant != 0) {
                 g_tracked.interpolate_poses.release(
-                    field<bool>(object, nr::k_ant_interpolate_poses));
+                    mem::start_lifetime_as<fb::AntSettings>(object)->InterpolatePoses);
             } else if (type_info == g_targets.gametime) {
-                g_tracked.frame_cap.release(field<float>(object, nr::k_gametime_max_variable_fps));
-                g_tracked.background_cap.release(
-                    field<float>(object, nr::k_gametime_max_inactive_variable_fps));
-                g_tracked.single_player_fixed_tick.release(
-                    field<bool>(object, nr::k_gametime_single_player_fixed_tick));
-                g_tracked.clamp_ticks.release(
-                    field<std::int32_t>(object, nr::k_gametime_clamp_ticks));
+                auto &settings = *mem::start_lifetime_as<fb::GameTimeSettings>(object);
+                g_tracked.frame_cap.release(settings.MaxVariableFps);
+                g_tracked.background_cap.release(settings.MaxInactiveVariableFps);
+                g_tracked.single_player_fixed_tick.release(settings.EnableSinglePlayerFixedTick);
+                g_tracked.clamp_ticks.release(settings.ClampTicks);
             } else if (type_info == g_targets.renderdevice) {
-                g_tracked.vsync.release(field<bool>(object, nr::k_renderdevice_vsync_enable));
+                g_tracked.vsync.release(
+                    mem::start_lifetime_as<fb::DxDisplaySettings>(object)->VSyncEnable);
             }
         }
 
@@ -232,7 +230,8 @@ namespace hooks {
                 // up at the new rate.
                 std::uint32_t rate = 0;
                 if (pending.type_info == g_targets.gametime) {
-                    rate = field<std::uint32_t>(pending.object, nr::k_gametime_force_sim_rate);
+                    rate = mem::start_lifetime_as<const fb::GameTimeSettings>(pending.object)
+                               ->ForceSimRate;
                     if (rate == 0) {
                         rate = nr::k_default_sim_rate;
                     }

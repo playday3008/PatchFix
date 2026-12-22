@@ -28,33 +28,6 @@ namespace games::nfs::rivals {
         _count,
     };
 
-    /// `ClientSettings.VisualFrameInterpolation` (bool): selects the engine's variable frame rate
-    /// mode, where the simulation keeps its fixed tick rate and frames are interpolated between
-    /// ticks.
-    inline constexpr std::size_t k_client_visual_frame_interpolation = 0xCA;
-    /// `GameTimeSettings.ForceSimRate` (u32): simulation ticks per second, read once when the
-    /// game starts; 30 unless a `-GameTime.ForceSimRate` launch option sets it.
-    inline constexpr std::size_t k_gametime_force_sim_rate = 0x30;
-    /// `GameTimeSettings.EnableSinglePlayerFixedTick` (bool): with `ForceSinglePlayerFixedTick`,
-    /// which the client sets when a single-player level starts, caps a frame's time step at one
-    /// tick.
-    inline constexpr std::size_t k_gametime_single_player_fixed_tick = 0x56;
-    /// `GameTimeSettings.ClampTicks` (i32): most simulation ticks the engine runs in one frame;
-    /// ticks due beyond it are dropped, so a frame slower than that slows the game. 1 in the
-    /// shipped data.
-    inline constexpr std::size_t k_gametime_clamp_ticks = 0x44;
-    /// `GameTimeSettings.MaxVariableFps` (float): frame cap in that mode; below 1 is uncapped.
-    inline constexpr std::size_t k_gametime_max_variable_fps = 0x34;
-    /// `GameTimeSettings.MaxInactiveVariableFps` (float): frame cap in that mode while the window
-    /// is minimized or hidden, when above 0; the plugin extends this to an unfocused window.
-    inline constexpr std::size_t k_gametime_max_inactive_variable_fps = 0x38;
-    /// `DxDisplaySettings.VSyncEnable` (bool), registered as `RenderDevice`; read on every Present.
-    inline constexpr std::size_t k_renderdevice_vsync_enable = 0x72;
-    /// `AntSettings.InterpolatePoses` (bool): blend animation poses between the last two ticks on
-    /// frames between them, so animated characters such as the driver move like the interpolated
-    /// cars; turned on while unlocked.
-    inline constexpr std::size_t k_ant_interpolate_poses = 0x47;
-
     /// Simulation tick rate the game was made for, and the one assumed until the real one is known.
     inline constexpr std::uint32_t k_default_sim_rate = 30;
     /// Highest tick rate taken as real; anything above is a garbled setting.
