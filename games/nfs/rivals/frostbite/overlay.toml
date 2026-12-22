@@ -1,0 +1,7 @@
+# Display
+
+[Renderer]
+note = "The DX renderer; the object in rbx at RENDERER_PRESENT and in rcx at RENDERER_SET_FULLSCREEN."
+fields = [
+  { name = "DisplaySettings", offset = 0x78, type = "ptr<DxDisplaySettings>", note = "RENDERER_SET_FULLSCREEN: mov rax, [rcx+78h]; the DxDisplaySettings registered as RenderDevice." },
+]

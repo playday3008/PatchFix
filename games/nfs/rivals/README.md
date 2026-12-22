@@ -97,3 +97,12 @@ Toggle individual hooks. A hook off at startup stays off until the next launch. 
 - With `Borderless`, the restored window's client area is sized with the system DPI, so on a per-monitor scaled secondary monitor it can be a few pixels off the chosen resolution.
 - Simulation rates other than 30 Hz are experimental. The timers the plugin adjusts were found by searching the game's code; timing kept in game data or counted in ticks elsewhere can still run fast, the car's physics take finer steps and may handle slightly differently, and online play with players at another rate is untested.
 - At very low frame rates, with the CPU fully loaded, the driver can fall out of step with the car.
+
+## Structs
+
+The hooks read the game's objects through `include/games/nfs/rivals/structs.hpp`, generated from the game's Frostbite reflection by [frostbite-structs](../../../devtools/frostbite/README.md); fields and types the reflection lacks go in `frostbite/overlay.toml`. Do not edit the header. From the repo root, with a dump of `NFS14.exe` v1.4.0.0, regenerate it and check that the committed header is current:
+
+```sh
+uv run frostbite-structs games/nfs/rivals/frostbite/config.toml --dump <NFS14 dump>
+uv run frostbite-structs games/nfs/rivals/frostbite/config.toml --dump <NFS14 dump> --check
+```
