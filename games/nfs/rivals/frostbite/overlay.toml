@@ -133,3 +133,34 @@ fields = [
 vtable = [
   { name = "Update", index = 0x2C, type = "fn(ptr<Self>, ptr<void>) -> u64", note = "The per-tick update, update(component, updateInfo); it ends in a tail call of the float writer's assign, whose rax it returns. The VehicleInterpolation hook wraps it." },
 ]
+
+[ClientFxComponent]
+fields = [
+  { name = "GroupsBegin", offset = 0x38, type = "ptr<FxEffectGroupEntry>", note = "Begin of the component's effect groups, 16-byte entries each led by the group." },
+  { name = "GroupsEnd", offset = 0x40, type = "ptr<FxEffectGroupEntry>", note = "End of the effect groups." },
+  { name = "VehicleComponent", offset = 0x198, type = "ptr<ClientRaceVehicleComponent>", note = "The race vehicle component of the vehicle the effects belong to." },
+  { name = "Root", offset = 0x5C0, type = "LinearTransform", note = "Copy of the vehicle's root, taken each tick, that the effect groups place their emitters from: FX_GROUP_UPDATE movaps xmm1, [rsi+5C0h] with the component from the group." },
+  { name = "WheelStates", offset = 0x678, type = "FxWheelState[4]", note = "One state per wheel: the wheel effect update (sub_140872B20, FX_WHEEL_PLACED) lea rdi, [r13+678h]." },
+]
+
+[FxEffectGroupEntry]
+size = 0x10
+note = "Entry of ClientFxComponent's effect groups."
+fields = [
+  { name = "Group", offset = 0x00, type = "ptr<FxEffectGroup>", note = "The group." },
+]
+
+[FxEffectGroup]
+note = "One of a ClientFxComponent's effect groups (exhaust, nitrous, sparks, smoke), which FX_GROUP_UPDATE updates once per tick, placing its emitters."
+fields = [
+  { name = "Component", offset = 0xB8, type = "ptr<ClientFxComponent>", note = "The FX component that owns the group: FX_GROUP_UPDATE mov rsi, [rcx+0B8h]." },
+]
+
+[FxWheelState]
+size = 0x58
+note = "A ClientFxComponent's effects of one wheel."
+fields = [
+  { name = "Handles", offset = 0x30, type = "u32[4]", note = "Handles of the wheel's four contact effects (tire smoke, dust, sparks): EFFECT_SET_TRANSFORM_REF lea rbx, [rdi+30h]; mov esi, 4, then mov edx, [rbx] per handle." },
+  { name = "VolumeHandle", offset = 0x40, type = "u32", note = "Handle of the wheel's surface volume effect (puddle splashes), live while Volume is set: the wheel effect update mov edx, [rdi+40h]." },
+  { name = "Volume", offset = 0x48, type = "ptr<void>", note = "The surface volume the wheel is in, or null." },
+]

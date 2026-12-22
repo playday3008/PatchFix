@@ -3,6 +3,8 @@
 
 #include <cstddef>
 
+#include <tuple>
+
 #include "core/patterns/encodes.hpp"
 
 #include "games/game_data.hpp"
@@ -105,6 +107,15 @@ namespace games::nfs::rivals {
                               11,
                               offsetof(fb::ClientAnimationComponent, Values) + (7 * sizeof(float)),
                               4));
+        // lea rbx, [rdi+30h]; mov esi, 4: the wheel state's contact effect handles.
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "EFFECT_SET_TRANSFORM_REF"),
+                                        6,
+                                        offsetof(fb::FxWheelState, Handles),
+                                        1));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "EFFECT_SET_TRANSFORM_REF"),
+                                        8,
+                                        std::tuple_size_v<decltype(fb::FxWheelState::Handles)>,
+                                        4));
 
 #pragma clang diagnostic pop
     } // namespace

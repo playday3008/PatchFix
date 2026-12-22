@@ -79,6 +79,9 @@ namespace games::nfs::rivals {
             std::uint32_t  tick {}; ///< That tick, as counted by g_tick_count.
         };
 
+        constexpr std::size_t k_fx_wheel_count =
+            std::tuple_size_v<decltype(fb::ClientFxComponent::WheelStates)>;
+
         /// `ClientFxComponent` update of one effect group, `update(group, culled)`.
         using FxGroupUpdate = void (*)(std::uintptr_t, std::uintptr_t);
 
@@ -510,13 +513,16 @@ namespace games::nfs::rivals {
 
         // Whether `group` is still one of its FX component's effect groups.
         auto fx_group_live(std::uintptr_t component, std::uintptr_t group) -> bool {
-            const auto begin = mem::read<std::uintptr_t>(component + k_fx_groups_begin);
-            const auto end   = mem::read<std::uintptr_t>(component + k_fx_groups_end);
-            if (end < begin || end - begin > k_max_fx_groups * k_fx_group_entry_size) {
+            constexpr auto k_entry_size = sizeof(fb::FxEffectGroupEntry);
+            const auto    &fx    = *mem::start_lifetime_as<const fb::ClientFxComponent>(component);
+            const auto     begin = addr(fx.GroupsBegin);
+            const auto     end   = addr(fx.GroupsEnd);
+            if (end < begin || end - begin > k_max_fx_groups * k_entry_size) {
                 return false;
             }
-            for (auto entry = begin; entry < end; entry += k_fx_group_entry_size) {
-                if (mem::read<std::uintptr_t>(entry) == group) {
+            for (auto entry = begin; entry < end; entry += k_entry_size) {
+                if (addr(mem::start_lifetime_as<const fb::FxEffectGroupEntry>(entry)->Group) ==
+                    group) {
                     return true;
                 }
             }
@@ -536,8 +542,9 @@ namespace games::nfs::rivals {
                 v.fx_pending.clear();
             }
             for (const FxGroup &fx : v.fx_groups) {
-                if (mem::read<std::uintptr_t>(fx.component) == fx.vtable &&
-                    mem::read<std::uintptr_t>(fx.component + k_fx_vehicle_component) == vehicle &&
+                const auto &object =
+                    *mem::start_lifetime_as<const fb::ClientFxComponent>(fx.component);
+                if (addr(object.vtable) == fx.vtable && addr(object.VehicleComponent) == vehicle &&
                     fx_group_live(fx.component, fx.group)) {
                     fx_work().push_back(
                         {.group = fx.group, .component = fx.component, .body = body});
@@ -550,7 +557,7 @@ namespace games::nfs::rivals {
         // copy back. Effects the tick started are already running, so the update only moves them.
         void replay_effects() {
             for (const FxWork &work : fx_work()) {
-                auto &root = mem::span_at<LinearTransform>(work.component + k_fx_root, 1).front();
+                auto &root = mem::start_lifetime_as<fb::ClientFxComponent>(work.component)->Root;
                 const LinearTransform ticked = root;
                 root                         = work.body;
                 t_fx_replaying               = true;
@@ -588,8 +595,10 @@ namespace games::nfs::rivals {
                 v.wheel_fx_pending.clear();
             }
             for (const WheelFx &fx : v.wheel_fx) {
-                if (mem::read<std::uintptr_t>(fx.component) != fx.vtable ||
-                    mem::read<std::uintptr_t>(fx.component + k_fx_vehicle_component) != component) {
+                const auto &object =
+                    *mem::start_lifetime_as<const fb::ClientFxComponent>(fx.component);
+                if (addr(object.vtable) != fx.vtable ||
+                    addr(object.VehicleComponent) != component) {
                     continue;
                 }
                 for (std::size_t wheel = 0; wheel < k_fx_wheel_count; ++wheel) {
@@ -617,19 +626,14 @@ namespace games::nfs::rivals {
                 return;
             }
             for (const WheelWork &work : work_list) {
-                const auto state =
-                    work.component + k_fx_wheel_states + (work.wheel * k_fx_wheel_state_size);
-                for (std::size_t i = 0; i < k_fx_wheel_handle_count; ++i) {
-                    g_set_effect_transform(
-                        manager,
-                        mem::read<std::uint32_t>(state + k_fx_wheel_handles + (4 * i)),
-                        &work.world);
+                const fb::FxWheelState &state =
+                    mem::start_lifetime_as<const fb::ClientFxComponent>(work.component)
+                        ->WheelStates.at(work.wheel);
+                for (const std::uint32_t handle : state.Handles) {
+                    g_set_effect_transform(manager, handle, &work.world);
                 }
-                if (mem::read<std::uintptr_t>(state + k_fx_wheel_volume) != 0) {
-                    g_set_effect_transform(
-                        manager,
-                        mem::read<std::uint32_t>(state + k_fx_wheel_volume_handle),
-                        &work.world);
+                if (state.Volume != nullptr) {
+                    g_set_effect_transform(manager, state.VolumeHandle, &work.world);
                 }
             }
             work_list.clear();
@@ -854,7 +858,8 @@ namespace games::nfs::rivals {
                 if (t_fx_replaying || (regs.rdx & 0xFFU) != 0) {
                     return;
                 }
-                const auto component = mem::read<std::uintptr_t>(regs.rcx + k_fx_group_component);
+                const auto component =
+                    addr(mem::start_lifetime_as<const fb::FxEffectGroup>(regs.rcx)->Component);
                 if (component == 0) {
                     return;
                 }
@@ -862,8 +867,9 @@ namespace games::nfs::rivals {
                 if (!active()) {
                     return;
                 }
-                const auto vehicle = mem::read<std::uintptr_t>(component + k_fx_vehicle_component);
-                const auto it      = vehicles().find(vehicle);
+                const auto &fx = *mem::start_lifetime_as<const fb::ClientFxComponent>(component);
+                const auto  vehicle = addr(fx.VehicleComponent);
+                const auto  it      = vehicles().find(vehicle);
                 if (tracing()) {
                     static std::array<bool, 2> logged {};
                     const bool                 tracked = it != vehicles().end();
@@ -882,7 +888,7 @@ namespace games::nfs::rivals {
                     it->second.fx_pending.push_back({
                         .group     = regs.rcx,
                         .component = component,
-                        .vtable    = mem::read<std::uintptr_t>(component),
+                        .vtable    = addr(fx.vtable),
                     });
                 }
             }
@@ -903,20 +909,21 @@ namespace games::nfs::rivals {
 
                 const auto component =
                     mem::read<std::uintptr_t>(regs.rsp + k_wheel_fx_component_slot);
-                const auto first = component + k_fx_wheel_states;
+                const auto &fx    = *mem::start_lifetime_as<const fb::ClientFxComponent>(component);
+                const auto  first = addr(fx.WheelStates.data());
                 if (regs.rdi < first) {
                     return;
                 }
                 const auto offset = regs.rdi - first;
-                const auto wheel  = offset / k_fx_wheel_state_size;
-                if (offset % k_fx_wheel_state_size != 0 || wheel >= k_fx_wheel_count) {
+                const auto wheel  = offset / sizeof(fb::FxWheelState);
+                if (offset % sizeof(fb::FxWheelState) != 0 || wheel >= k_fx_wheel_count) {
                     return;
                 }
                 const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
                 if (!active()) {
                     return;
                 }
-                const auto vehicle = mem::read<std::uintptr_t>(component + k_fx_vehicle_component);
+                const auto vehicle = addr(fx.VehicleComponent);
                 const auto it      = vehicles().find(vehicle);
                 if (tracing()) {
                     static std::array<bool, 2> logged {};
@@ -934,14 +941,14 @@ namespace games::nfs::rivals {
                 }
                 const auto placed =
                     mem::read<LinearTransform>(regs.rbp - k_wheel_fx_transform_slot);
-                const auto root    = mem::read<LinearTransform>(component + k_fx_root);
-                auto      &pending = it->second.wheel_fx_pending;
-                auto       found   = std::ranges::find(pending, component, &WheelFx::component);
+                const LinearTransform root    = fx.Root;
+                auto                 &pending = it->second.wheel_fx_pending;
+                auto found = std::ranges::find(pending, component, &WheelFx::component);
                 if (found == pending.end()) {
                     found = pending.insert(pending.end(),
                                            WheelFx {
                                                .component = component,
-                                               .vtable    = mem::read<std::uintptr_t>(component),
+                                               .vtable    = addr(fx.vtable),
                                                .local     = {},
                                                .placed    = 0,
                                            });

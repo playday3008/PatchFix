@@ -19,6 +19,7 @@ namespace games::nfs::rivals::fb {
     struct CinebotModeNode;
     struct CinebotModeState;
     struct CinebotTransitionData;
+    struct ClientFxComponent;
     struct ClientRaceVehicleComponent;
     struct ComponentEntity;
     struct DxDisplaySettings;
@@ -269,6 +270,45 @@ namespace games::nfs::rivals::fb {
     static_assert(0x28 == sizeof(FloatPropertyWriter));
     static_assert(0x18 == offsetof(FloatPropertyWriter, Value));
 
+    /// FxEffectGroup, size unknown. From overlay.
+    /// One of a ClientFxComponent's effect groups (exhaust, nitrous, sparks, smoke), which
+    /// FX_GROUP_UPDATE updates once per tick, placing its emitters.
+    struct FxEffectGroup {
+        std::array<std::byte, 0xB8> _pad00;
+        ClientFxComponent *Component; ///< 0xB8 (overlay): The FX component that owns the group:
+                                      ///< FX_GROUP_UPDATE mov rsi, [rcx+0B8h].
+    };
+    static_assert(0xB8 == offsetof(FxEffectGroup, Component));
+
+    /// FxEffectGroupEntry, size 0x10. From overlay.
+    /// Entry of ClientFxComponent's effect groups.
+    struct FxEffectGroupEntry {
+        FxEffectGroup              *Group; ///< 0x00 (overlay): The group.
+        std::array<std::byte, 0x08> _pad08;
+    };
+    static_assert(0x10 == sizeof(FxEffectGroupEntry));
+    static_assert(0x00 == offsetof(FxEffectGroupEntry, Group));
+
+    /// FxWheelState, size 0x58. From overlay.
+    /// A ClientFxComponent's effects of one wheel.
+    struct FxWheelState {
+        std::array<std::byte, 0x30>  _pad00;
+        std::array<std::uint32_t, 4> Handles; ///< 0x30 (overlay): Handles of the wheel's four
+                                              ///< contact effects (tire smoke, dust, sparks):
+                                              ///< EFFECT_SET_TRANSFORM_REF lea rbx, [rdi+30h]; mov
+                                              ///< esi, 4, then mov edx, [rbx] per handle.
+        std::uint32_t VolumeHandle; ///< 0x40 (overlay): Handle of the wheel's surface volume effect
+                                    ///< (puddle splashes), live while Volume is set: the wheel
+                                    ///< effect update mov edx, [rdi+40h].
+        std::array<std::byte, 0x04> _pad44;
+        void *Volume; ///< 0x48 (overlay): The surface volume the wheel is in, or null.
+        std::array<std::byte, 0x08> _pad50;
+    };
+    static_assert(0x58 == sizeof(FxWheelState));
+    static_assert(0x30 == offsetof(FxWheelState, Handles));
+    static_assert(0x40 == offsetof(FxWheelState, VolumeHandle));
+    static_assert(0x48 == offsetof(FxWheelState, Volume));
+
     /// GameCommon::GameComponent : Component, size 0x30. Reflected.
     struct GameComponent : Component {
         std::array<std::byte, 0x10> _pad20;
@@ -374,6 +414,36 @@ namespace games::nfs::rivals::fb {
     static_assert(0x00 == offsetof(Camera, vtable));
     static_assert(0x10 == offsetof(Camera, Transform));
     static_assert(0xB0 == offsetof(Camera, Fov));
+
+    /// RaceClient::ClientFxComponent : ClientGameComponent, size 0x7F0. Reflected; fields from
+    /// overlay.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct ClientFxComponent : ClientGameComponent {
+        FxEffectGroupEntry *GroupsBegin; ///< 0x38 (overlay): Begin of the component's effect
+                                         ///< groups, 16-byte entries each led by the group.
+        FxEffectGroupEntry *GroupsEnd;   ///< 0x40 (overlay): End of the effect groups.
+        std::array<std::byte, 0x150> _pad48;
+        ClientRaceVehicleComponent  *VehicleComponent; ///< 0x198 (overlay): The race vehicle
+                                                       ///< component of the vehicle the effects
+                                                       ///< belong to.
+        std::array<std::byte, 0x420> _pad1A0;
+        games::nfs::rivals::LinearTransform Root; ///< 0x5C0 (overlay): Copy of the vehicle's root,
+                                                  ///< taken each tick, that the effect groups place
+                                                  ///< their emitters from: FX_GROUP_UPDATE movaps
+                                                  ///< xmm1, [rsi+5C0h] with the component from the
+                                                  ///< group.
+        std::array<std::byte, 0x78>         _pad600;
+        std::array<FxWheelState, 4> WheelStates; ///< 0x678 (overlay): One state per wheel: the
+                                                 ///< wheel effect update (sub_140872B20,
+                                                 ///< FX_WHEEL_PLACED) lea rdi, [r13+678h].
+        std::array<std::byte, 0x18> _pad7D8;
+    };
+    static_assert(0x7F0 == sizeof(ClientFxComponent));
+    static_assert(0x38 == offsetof(ClientFxComponent, GroupsBegin));
+    static_assert(0x40 == offsetof(ClientFxComponent, GroupsEnd));
+    static_assert(0x198 == offsetof(ClientFxComponent, VehicleComponent));
+    static_assert(0x5C0 == offsetof(ClientFxComponent, Root));
+    static_assert(0x678 == offsetof(ClientFxComponent, WheelStates));
 
     /// Renderer, size unknown. From overlay.
     /// The DX renderer; the object in rbx at RENDERER_PRESENT and in rcx at

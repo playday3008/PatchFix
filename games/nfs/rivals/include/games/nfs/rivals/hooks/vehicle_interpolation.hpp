@@ -18,26 +18,6 @@
 #include "games/nfs/rivals/transform_interp.hpp"
 
 namespace games::nfs::rivals {
-    /// `ClientFxComponent`: its `ClientRaceVehicleComponent`, its effect groups (16-byte entries,
-    /// each led by the group, from `+0x38` to `+0x40`), and the copy of the vehicle's root it
-    /// places their emitters from, taken each tick.
-    inline constexpr std::size_t k_fx_vehicle_component = 0x198;
-    inline constexpr std::size_t k_fx_groups_begin      = 0x38;
-    inline constexpr std::size_t k_fx_groups_end        = 0x40;
-    inline constexpr std::size_t k_fx_group_entry_size  = 0x10;
-    inline constexpr std::size_t k_fx_root              = 0x5C0;
-    /// FX effect group: its `ClientFxComponent`.
-    inline constexpr std::size_t k_fx_group_component = 0xB8;
-    /// `ClientFxComponent` wheel effects: one state per wheel, 0x58 apart from `+0x678`, holding
-    /// the handles of its four contact effects (tire smoke, dust, sparks) from `+0x30` and of its
-    /// surface volume effect (puddle splashes) at `+0x40`, live while the volume at `+0x48` is set.
-    inline constexpr std::size_t k_fx_wheel_states        = 0x678;
-    inline constexpr std::size_t k_fx_wheel_state_size    = 0x58;
-    inline constexpr std::size_t k_fx_wheel_count         = 4;
-    inline constexpr std::size_t k_fx_wheel_handles       = 0x30;
-    inline constexpr std::size_t k_fx_wheel_handle_count  = 4;
-    inline constexpr std::size_t k_fx_wheel_volume_handle = 0x40;
-    inline constexpr std::size_t k_fx_wheel_volume        = 0x48;
     /// Draws race vehicles, and the cameras that follow them, between simulation ticks. The game
     /// simulates at 30 Hz and, each tick, sets every vehicle's root transform and publishes its
     /// transform properties with the latest simulated pose, so with the frame rate unlocked the
