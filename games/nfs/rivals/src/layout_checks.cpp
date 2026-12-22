@@ -187,6 +187,17 @@ namespace games::nfs::rivals {
                                         offsetof(fb::ClientRaceUIWidgetEntity, Shown),
                                         4));
 
+        // cmp [rsi+22h], r14b
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MAIN_PAUSE_SCALE"),
+                                        12,
+                                        offsetof(fb::GameMain, Paused),
+                                        1));
+        // mov rcx, [rcx+1C8h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MENU_SELECT_TAB"),
+                                        26,
+                                        offsetof(fb::ClientUIMenuRootWidgetEntity, SubMenu),
+                                        4));
+
         // Engine sound
 
         // ucomiss xmm0, [rbx+220h]; ...; mov eax, [rbx+224h]; movss [rbx+218h], xmm3;
@@ -211,6 +222,18 @@ namespace games::nfs::rivals {
                                         37,
                                         offsetof(fb::GinsuPlayer, SlewStart),
                                         4));
+
+        // Trace
+
+        // mov rax, [r14+20h]; movss xmm2, dword ptr [rax+14h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "AREA_ENTRY_LOAD"),
+                                        3,
+                                        offsetof(fb::AreaEntry, Object),
+                                        1));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "AREA_ENTRY_LOAD"),
+                                        8,
+                                        offsetof(fb::AreaObject, Value),
+                                        1));
 
 #pragma clang diagnostic pop
     } // namespace

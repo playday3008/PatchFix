@@ -717,7 +717,8 @@ namespace games::nfs::rivals {
         }
         const void *data =
             mem::start_lifetime_as<const fb::ClientUIMenuRootWidgetEntity>(root)->Data;
-        // The menu root's data is a UIMenuRootWidgetEntityData.
+        // The menu root's data is a UIMenuRootWidgetEntityData, whose IsInGarage marks the
+        // hideout's menu rather than the pause menu.
         return data != nullptr &&
                !mem::start_lifetime_as<const fb::UIMenuRootWidgetEntityData>(data)->IsInGarage;
     }

@@ -15,12 +15,14 @@ namespace games::nfs::rivals::fb {
 #pragma clang diagnostic ignored "-Wreserved-identifier"
 #pragma clang diagnostic ignored "-Wshadow-field"
 
+    struct AreaObject;
     struct CinebotCameraModeEntityData;
     struct CinebotModeNode;
     struct CinebotModeState;
     struct CinebotTransitionData;
     struct ClientFxComponent;
     struct ClientRaceVehicleComponent;
+    struct ClientUISubMenuWidgetEntity;
     struct ComponentEntity;
     struct DxDisplaySettings;
     struct LocalServer;
@@ -32,6 +34,38 @@ namespace games::nfs::rivals::fb {
     struct ServerTimer;
     struct UIComponentData;
     struct UIWidgetEntityData;
+
+    /// AreaEntry, size unknown. From overlay.
+    /// An entry of a NavPower area tree, in r14 through the tree rebuild (sub_1410DBFF0,
+    /// AREA_ENTRY_LOAD). Its bounding box is at +0xE8 (the rebuild lea r8, [r14+0E8h]) and its tree
+    /// node at +0x100.
+    struct AreaEntry {
+        std::array<std::byte, 0x20> _pad00;
+        AreaObject *Object; ///< 0x20 (overlay): The object holding the area's data: AREA_ENTRY_LOAD
+                            ///< mov rax, [r14+20h]. After a level unloads it may no longer be
+                            ///< committed.
+    };
+    static_assert(0x20 == offsetof(AreaEntry, Object));
+
+    /// AreaObject, size unknown. From overlay.
+    /// The object an AreaEntry holds the area's data in.
+    struct AreaObject {
+        std::array<std::byte, 0x14> _pad00;
+        float Value; ///< 0x14 (overlay): A float the rebuild scales and subtracts from the entry's
+                     ///< bound, its meaning unknown: AREA_ENTRY_LOAD movss xmm2, dword ptr
+                     ///< [rax+14h]; mulss xmm2, xmm8. The last field the rebuild reads.
+    };
+    static_assert(0x14 == offsetof(AreaObject, Value));
+
+    /// AreaTree, size unknown. From overlay.
+    /// A NavPower area tree, in rdi through its rebuild (sub_1410DBFF0, AREA_ENTRY_LOAD), which
+    /// loops over the entry pointers at +0x28: mov r14, [rdi+rax*8+28h].
+    struct AreaTree {
+        std::array<std::byte, 0x24> _pad00;
+        std::int32_t Count; ///< 0x24 (overlay): Number of entry slots: the rebuild mov ecx,
+                            ///< [rdi+24h]; cmp ebx, ecx.
+    };
+    static_assert(0x24 == offsetof(AreaTree, Count));
 
     /// AudioBuffer, size unknown. From overlay.
     /// A render context's output buffer.
@@ -457,11 +491,16 @@ namespace games::nfs::rivals::fb {
     /// The game's main update object, in rsi through the main update (sub_14000C380, where
     /// MAIN_PAUSE_SCALE sits).
     struct GameMain {
-        std::array<std::byte, 0x50> _pad00;
+        std::array<std::byte, 0x22> _pad00;
+        std::uint8_t Paused; ///< 0x22 (overlay): Paused flag: while set, the main update gives the
+                             ///< simulation timer a time scale of 0, which stops every tick and the
+                             ///< UI's own updates with them. MAIN_PAUSE_SCALE cmp [rsi+22h], r14b.
+        std::array<std::byte, 0x2D> _pad23;
         LocalServer *Server; ///< 0x50 (overlay): The local server, null when the game is a client
                              ///< of another host: the main update mov rax, [rsi+50h]; cmp qword ptr
                              ///< [rsi+50h], 0.
     };
+    static_assert(0x22 == offsetof(GameMain, Paused));
     static_assert(0x50 == offsetof(GameMain, Server));
 
     /// Entity::GameObjectData : DataBusPeer, size 0x18. Reflected.
@@ -632,6 +671,19 @@ namespace games::nfs::rivals::fb {
     static_assert(0x68 == offsetof(LocalServer, Peer));
     static_assert(0x90 == offsetof(LocalServer, PlayerManager));
     static_assert(0xF0 == offsetof(LocalServer, Timer));
+
+    /// Message, size unknown. From overlay.
+    /// A message the message manager dispatches, in rdx at MESSAGE_DISPATCH (sub_140117E50, which
+    /// moves it to r14). A reflected object: its getType() is vtable slot 0.
+    struct Message {
+        std::array<std::byte, 0x08> _pad00;
+        std::uint32_t Category; ///< 0x08 (overlay): The message's category: the dispatch mov edx,
+                                ///< [r14+8]; cmp [r14+8], ecx.
+        std::uint32_t Type; ///< 0x0C (overlay): The message's type id within its category; carried
+                            ///< from the hook; no direct reference found.
+    };
+    static_assert(0x08 == offsetof(Message, Category));
+    static_assert(0x0C == offsetof(Message, Type));
 
     /// Audio::MixGroup : DataContainer, size 0x28. Reflected.
     struct MixGroup : DataContainer {
@@ -1348,11 +1400,24 @@ namespace games::nfs::rivals::fb {
     static_assert(0x190 == sizeof(ClientRaceUIWidgetEntity));
     static_assert(0x128 == offsetof(ClientRaceUIWidgetEntity, Shown));
 
-    /// RaceClient::ClientUIMenuRootWidgetEntity : ClientRaceUIWidgetEntity, size 0x2A0. Reflected.
+    /// RaceClient::ClientUIMenuRootWidgetEntity : ClientRaceUIWidgetEntity, size 0x2A0. Reflected;
+    /// fields from overlay. The in-game tabbed menu (map, settings), shown both as the free-roam
+    /// pause menu and in hideouts. The game keeps the live one in a global, set while the menu
+    /// exists and cleared at MENU_ROOT_CLEAR.
     struct ClientUIMenuRootWidgetEntity : ClientRaceUIWidgetEntity {
-        std::array<std::byte, 0x110> _pad190;
+        std::array<std::byte, 0x30>  _pad190;
+        std::uint32_t                Tab; ///< 0x1C0 (overlay): Index of the selected tab: selectTab
+                                          ///< (MENU_SELECT_TAB) mov [rbx+1C0h], ecx.
+        std::array<std::byte, 0x04>  _pad1C4;
+        ClientUISubMenuWidgetEntity *SubMenu; ///< 0x1C8 (overlay): The current submenu: selectTab
+                                              ///< (MENU_SELECT_TAB) mov rcx, [rcx+1C8h] for the old
+                                              ///< one, then mov [rbx+1C8h], rdi with the new one
+                                              ///< from rdx.
+        std::array<std::byte, 0xD0>  _pad1D0;
     };
     static_assert(0x2A0 == sizeof(ClientUIMenuRootWidgetEntity));
+    static_assert(0x1C0 == offsetof(ClientUIMenuRootWidgetEntity, Tab));
+    static_assert(0x1C8 == offsetof(ClientUIMenuRootWidgetEntity, SubMenu));
 
     /// GameShared::UIWidgetEntityData : EntityData, size 0x68. Reflected.
     struct UIWidgetEntityData : EntityData {

@@ -19,28 +19,12 @@
 #include "games/nfs/rivals/game_data.hpp"
 
 namespace games::nfs::rivals {
-    /// Main object: paused flag (byte). While set, the main update gives the simulation timer a
-    /// time scale of 0, which stops every tick and the UI's own updates with them.
-    inline constexpr std::size_t k_main_paused = 0x22;
-    /// Main object: local server (pointer), null when the game is a client of another host.
-    inline constexpr std::size_t k_main_server = 0x50;
     /// Rumble manager's clear: offset of its `ret`.
     inline constexpr std::size_t k_rumble_clear_ret = 0xC2;
     /// Entity update dispatcher: how far past the hooked instructions the prepare and update
     /// calls return.
     inline constexpr std::size_t k_prepare_call_return = 0x0D;
     inline constexpr std::size_t k_update_call_return  = 0x0B;
-
-    /// `ClientUIMenuRootWidgetEntity`, the in-game tabbed menu (map, settings) shown both as the
-    /// free-roam pause menu and in hideouts: its entity data, shown flag, tab index and current
-    /// submenu. The game keeps the live one in a global, set while the menu exists.
-    inline constexpr std::size_t k_menu_root_data    = 0x28;
-    inline constexpr std::size_t k_widget_shown      = 0x128;
-    inline constexpr std::size_t k_menu_root_tab     = 0x1C0;
-    inline constexpr std::size_t k_menu_root_submenu = 0x1C8;
-    /// `UIMenuRootWidgetEntityData::IsInGarage` (bool): the hideout's menu rather than the pause
-    /// menu.
-    inline constexpr std::size_t k_menu_data_in_garage = 0xC0;
 
     /// Ginsu render: how far past the hooked check a silenced render returns.
     inline constexpr std::size_t k_ginsu_early_return = 0x0B;

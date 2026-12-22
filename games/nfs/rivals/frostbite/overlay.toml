@@ -184,6 +184,7 @@ fields = [
 [GameMain]
 note = "The game's main update object, in rsi through the main update (sub_14000C380, where MAIN_PAUSE_SCALE sits)."
 fields = [
+  { name = "Paused", offset = 0x22, type = "u8", note = "Paused flag: while set, the main update gives the simulation timer a time scale of 0, which stops every tick and the UI's own updates with them. MAIN_PAUSE_SCALE cmp [rsi+22h], r14b." },
   { name = "Server", offset = 0x50, type = "ptr<LocalServer>", note = "The local server, null when the game is a client of another host: the main update mov rax, [rsi+50h]; cmp qword ptr [rsi+50h], 0." },
 ]
 
@@ -322,4 +323,38 @@ fields = [
 [ClientRaceUIWidgetEntity]
 fields = [
   { name = "Shown", offset = 0x128, type = "u8", note = "Whether the widget is shown: setShown (WIDGET_SET_SHOWN) cmp [rcx+128h], dl returns early when it does not change, else mov [rbx+128h], dil." },
+]
+
+[ClientUIMenuRootWidgetEntity]
+note = "The in-game tabbed menu (map, settings), shown both as the free-roam pause menu and in hideouts. The game keeps the live one in a global, set while the menu exists and cleared at MENU_ROOT_CLEAR."
+fields = [
+  { name = "Tab", offset = 0x1C0, type = "u32", note = "Index of the selected tab: selectTab (MENU_SELECT_TAB) mov [rbx+1C0h], ecx." },
+  { name = "SubMenu", offset = 0x1C8, type = "ptr<ClientUISubMenuWidgetEntity>", note = "The current submenu: selectTab (MENU_SELECT_TAB) mov rcx, [rcx+1C8h] for the old one, then mov [rbx+1C8h], rdi with the new one from rdx." },
+]
+
+# Trace
+
+[Message]
+note = "A message the message manager dispatches, in rdx at MESSAGE_DISPATCH (sub_140117E50, which moves it to r14). A reflected object: its getType() is vtable slot 0."
+fields = [
+  { name = "Category", offset = 0x08, type = "u32", note = "The message's category: the dispatch mov edx, [r14+8]; cmp [r14+8], ecx." },
+  { name = "Type", offset = 0x0C, type = "u32", note = "The message's type id within its category; carried from the hook; no direct reference found." },
+]
+
+[AreaEntry]
+note = "An entry of a NavPower area tree, in r14 through the tree rebuild (sub_1410DBFF0, AREA_ENTRY_LOAD). Its bounding box is at +0xE8 (the rebuild lea r8, [r14+0E8h]) and its tree node at +0x100."
+fields = [
+  { name = "Object", offset = 0x20, type = "ptr<AreaObject>", note = "The object holding the area's data: AREA_ENTRY_LOAD mov rax, [r14+20h]. After a level unloads it may no longer be committed." },
+]
+
+[AreaObject]
+note = "The object an AreaEntry holds the area's data in."
+fields = [
+  { name = "Value", offset = 0x14, type = "f32", note = "A float the rebuild scales and subtracts from the entry's bound, its meaning unknown: AREA_ENTRY_LOAD movss xmm2, dword ptr [rax+14h]; mulss xmm2, xmm8. The last field the rebuild reads." },
+]
+
+[AreaTree]
+note = "A NavPower area tree, in rdi through its rebuild (sub_1410DBFF0, AREA_ENTRY_LOAD), which loops over the entry pointers at +0x28: mov r14, [rdi+rax*8+28h]."
+fields = [
+  { name = "Count", offset = 0x24, type = "i32", note = "Number of entry slots: the rebuild mov ecx, [rdi+24h]; cmp ebx, ecx." },
 ]

@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -21,12 +22,14 @@
 
 #include "core/diagnostics/minidump.hpp"
 #include "core/mem/hook.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/movie_player_lock.hpp"
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
@@ -90,6 +93,11 @@ namespace games::nfs::rivals {
         WatchdogOwner g_watchdog;
 #pragma clang diagnostic pop
 
+        template<typename T>
+        auto addr(const T *object) -> std::uintptr_t {
+            return std::bit_cast<std::uintptr_t>(object);
+        }
+
         auto tracing() -> bool {
             auto &reg = registry();
             return reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get();
@@ -138,23 +146,34 @@ namespace games::nfs::rivals {
             static State                                      last;
             State                                             now {.root = menu_root()};
             if (now.root != 0) {
-                now.shown       = mem::read<std::uint8_t>(now.root + k_widget_shown);
-                const auto data = mem::read<std::uintptr_t>(now.root + k_menu_root_data);
-                now.garage = data != 0 ? mem::read<std::uint8_t>(data + k_menu_data_in_garage) : 0;
-                now.tab    = mem::read<std::uint32_t>(now.root + k_menu_root_tab);
+                const auto &root =
+                    *mem::start_lifetime_as<const fb::ClientUIMenuRootWidgetEntity>(now.root);
+                now.shown        = root.Shown;
+                const void *data = root.Data;
+                // The menu root's data is a UIMenuRootWidgetEntityData.
+                now.garage =
+                    data != nullptr
+                        ? static_cast<std::uint8_t>(
+                              mem::start_lifetime_as<const fb::UIMenuRootWidgetEntityData>(data)
+                                  ->IsInGarage)
+                        : 0;
+                now.tab = root.Tab;
             }
             if (now == last) {
                 return;
             }
             last = now;
-            logger::get()->info("[Trace] menu root {:#x} shown={} in_garage={} tab={} submenu={}",
-                                now.root,
-                                now.shown,
-                                now.garage,
-                                now.tab,
-                                now.root != 0 ? class_name(mem::read<std::uintptr_t>(
-                                                    now.root + k_menu_root_submenu))
-                                              : "-");
+            logger::get()->info(
+                "[Trace] menu root {:#x} shown={} in_garage={} tab={} submenu={}",
+                now.root,
+                now.shown,
+                now.garage,
+                now.tab,
+                now.root != 0
+                    ? class_name(addr(
+                          mem::start_lifetime_as<const fb::ClientUIMenuRootWidgetEntity>(now.root)
+                              ->SubMenu))
+                    : "-");
         }
 
         // Every Trace callback opens its CallbackScope first thing, and after a fault lets go of
@@ -174,7 +193,8 @@ namespace games::nfs::rivals {
                 }
                 const std::uintptr_t widget = regs.rcx;
                 const auto           shown  = static_cast<std::uint8_t>(regs.rdx & 0xFFU);
-                if (mem::read<std::uint8_t>(widget + k_widget_shown) == shown) {
+                if (mem::start_lifetime_as<const fb::ClientRaceUIWidgetEntity>(widget)->Shown ==
+                    shown) {
                     return;
                 }
                 logger::get()->info("[Trace] widget {} {:#x} {}",
@@ -230,10 +250,11 @@ namespace games::nfs::rivals {
                 return;
             }
             const auto main = last_main();
-            logger::get()->info("[Trace] main {:#x} server={:#x} paused={}",
-                                main,
-                                main != 0 ? mem::read<std::uintptr_t>(main + k_main_server) : 0,
-                                main != 0 ? mem::read<std::uint8_t>(main + k_main_paused) : 0xFF);
+            logger::get()->info(
+                "[Trace] main {:#x} server={:#x} paused={}",
+                main,
+                main != 0 ? addr(mem::start_lifetime_as<const fb::GameMain>(main)->Server) : 0,
+                main != 0 ? mem::start_lifetime_as<const fb::GameMain>(main)->Paused : 0xFF);
         }
 
         // Message manager immediate dispatch, message in rdx.
@@ -254,11 +275,12 @@ namespace games::nfs::rivals {
                 const auto type_name =
                     cstr(mem::read<std::uintptr_t>(mem::read<std::uintptr_t>(type)));
                 if (should_log(type, type_name, now)) {
-                    logger::get()->info("[Trace] message {} category={:#x} type={:#x} tid={}",
-                                        type_name,
-                                        mem::read<std::uint32_t>(message + 0x08),
-                                        mem::read<std::uint32_t>(message + 0x0C),
-                                        GetCurrentThreadId());
+                    logger::get()->info(
+                        "[Trace] message {} category={:#x} type={:#x} tid={}",
+                        type_name,
+                        mem::start_lifetime_as<const fb::Message>(message)->Category,
+                        mem::start_lifetime_as<const fb::Message>(message)->Type,
+                        GetCurrentThreadId());
                 }
                 log_server_now_and_then(now);
                 log_menu_root_changes();
@@ -268,10 +290,9 @@ namespace games::nfs::rivals {
         /// Bytes of a stale area entry logged, covering its bounding box (+0xE8) and tree node
         /// (+0x100).
         constexpr std::size_t k_area_entry_dump = 0x120;
-        /// Area entry: the object holding the area's data, read at +0x14 by the rebuild.
-        constexpr std::size_t k_area_entry_object = 0x20;
-        /// Area tree: number of entry slots.
-        constexpr std::size_t k_area_tree_count = 0x24;
+        /// Bytes of an area entry's object the rebuild reads, up to its Value.
+        constexpr std::size_t k_area_object_fields =
+            offsetof(fb::AreaObject, Value) + sizeof(fb::AreaObject::Value);
 
         constexpr auto hex_digit(unsigned value) -> char {
             return static_cast<char>(value < 10 ? '0' + value : 'a' + (value - 10));
@@ -301,8 +322,9 @@ namespace games::nfs::rivals {
                 const CallbackScope                scope;
                 static std::atomic<std::uintptr_t> last_entry {0};
                 const std::uintptr_t               entry = regs.r14;
-                const auto object = mem::read<std::uintptr_t>(entry + k_area_entry_object);
-                if (!tracing() || readable(object, 0x18) ||
+                const auto                         object =
+                    addr(mem::start_lifetime_as<const fb::AreaEntry>(entry)->Object);
+                if (!tracing() || readable(object, k_area_object_fields) ||
                     last_entry.exchange(entry, std::memory_order_relaxed) == entry) {
                     return;
                 }
@@ -313,7 +335,7 @@ namespace games::nfs::rivals {
                     "{:#x} not committed, vtable {:#x} (exe+{:#x})",
                     entry,
                     static_cast<std::uint32_t>(regs.rbx),
-                    mem::read<std::int32_t>(regs.rdi + k_area_tree_count),
+                    mem::start_lifetime_as<const fb::AreaTree>(regs.rdi)->Count,
                     regs.rdi,
                     GetCurrentThreadId(),
                     object,
