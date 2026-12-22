@@ -505,11 +505,29 @@ namespace games::nfs::rivals::fb {
         std::array<std::byte, 0x180> _pad90;
         float SampleRate; ///< 0x210 (overlay): The sample rate the render reports as produced: mov
                           ///< eax, [rcx+210h]; mov [rdx+0C4B8h], eax.
+        std::array<std::byte, 0x04> _pad214;
+        float SlewRemaining; ///< 0x218 (overlay): Samples left in the frequency slew:
+                             ///< GINSU_SLEW_RESTART movss dword ptr [rbx+218h], xmm3 restarts it at
+                             ///< its full length (33 ms) whenever SlewTarget changes.
+        float SlewStart;  ///< 0x21C (overlay): Frequency the slew starts from, the Frequency at its
+                          ///< restart: GINSU_SLEW_RESTART mov eax, [rbx+224h]; mov [rbx+21Ch], eax.
+        float SlewTarget; ///< 0x220 (overlay): Frequency the slew moves to, the target the game
+                          ///< sets once per frame: GINSU_SLEW_RESTART ucomiss xmm0, dword ptr
+                          ///< [rbx+220h] restarts the slew when the target at +0x58 differs, then
+                          ///< stores it here.
+        float Frequency; ///< 0x224 (overlay): Current frequency: after the restart check the render
+                         ///< sets it to SlewStart + (SlewTarget - SlewStart) * (full -
+                         ///< SlewRemaining) / full, evaluated before the block's samples are
+                         ///< counted off.
     };
     static_assert(0x52 == offsetof(GinsuPlayer, Channels));
     static_assert(0x88 == offsetof(GinsuPlayer, HasData));
     static_assert(0x8C == offsetof(GinsuPlayer, SamplesRequested));
     static_assert(0x210 == offsetof(GinsuPlayer, SampleRate));
+    static_assert(0x218 == offsetof(GinsuPlayer, SlewRemaining));
+    static_assert(0x21C == offsetof(GinsuPlayer, SlewStart));
+    static_assert(0x220 == offsetof(GinsuPlayer, SlewTarget));
+    static_assert(0x224 == offsetof(GinsuPlayer, Frequency));
 
     /// GinsuRenderContext, size unknown. From overlay.
     /// What a Ginsu player renders into, in rdx at the render's entry and r13 later

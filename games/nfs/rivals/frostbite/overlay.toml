@@ -293,6 +293,10 @@ fields = [
   { name = "HasData", offset = 0x88, type = "u8", note = "Whether it has engine data: GINSU_RENDER_ACTIVE cmp byte ptr [rcx+88h], 0; without, the render returns early with nothing rendered." },
   { name = "SamplesRequested", offset = 0x8C, type = "i32", note = "Output samples the current render call produces, the block's length: the render cmp [rbx+8Ch], ebp." },
   { name = "SampleRate", offset = 0x210, type = "f32", note = "The sample rate the render reports as produced: mov eax, [rcx+210h]; mov [rdx+0C4B8h], eax." },
+  { name = "SlewRemaining", offset = 0x218, type = "f32", note = "Samples left in the frequency slew: GINSU_SLEW_RESTART movss dword ptr [rbx+218h], xmm3 restarts it at its full length (33 ms) whenever SlewTarget changes." },
+  { name = "SlewStart", offset = 0x21C, type = "f32", note = "Frequency the slew starts from, the Frequency at its restart: GINSU_SLEW_RESTART mov eax, [rbx+224h]; mov [rbx+21Ch], eax." },
+  { name = "SlewTarget", offset = 0x220, type = "f32", note = "Frequency the slew moves to, the target the game sets once per frame: GINSU_SLEW_RESTART ucomiss xmm0, dword ptr [rbx+220h] restarts the slew when the target at +0x58 differs, then stores it here." },
+  { name = "Frequency", offset = 0x224, type = "f32", note = "Current frequency: after the restart check the render sets it to SlewStart + (SlewTarget - SlewStart) * (full - SlewRemaining) / full, evaluated before the block's samples are counted off." },
 ]
 
 [GinsuRenderContext]

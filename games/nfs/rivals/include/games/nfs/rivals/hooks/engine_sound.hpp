@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -14,11 +13,6 @@
 #include "games/nfs/rivals/game_data.hpp"
 
 namespace games::nfs::rivals {
-    /// Ginsu player: output samples the current render call produces.
-    inline constexpr std::size_t k_ginsu_samples_requested = 0x8C;
-    /// Ginsu player: samples left in the frequency slew.
-    inline constexpr std::size_t k_ginsu_slew_remaining = 0x218;
-
     /// Fixes car engine sounds above 30 FPS. Engines are played by the Ginsu granular synth,
     /// which spaces the grains of a recorded engine by its current frequency. On every audio
     /// block whose target frequency changed since the last one, the synth restarts a 33 ms slew

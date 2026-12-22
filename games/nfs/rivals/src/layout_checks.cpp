@@ -187,6 +187,31 @@ namespace games::nfs::rivals {
                                         offsetof(fb::ClientRaceUIWidgetEntity, Shown),
                                         4));
 
+        // Engine sound
+
+        // ucomiss xmm0, [rbx+220h]; ...; mov eax, [rbx+224h]; movss [rbx+218h], xmm3;
+        // movss [rbx+220h], xmm0; mov [rbx+21Ch], eax
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "GINSU_SLEW_RESTART"),
+                                        3,
+                                        offsetof(fb::GinsuPlayer, SlewTarget),
+                                        4));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "GINSU_SLEW_RESTART"),
+                                        15,
+                                        offsetof(fb::GinsuPlayer, Frequency),
+                                        4));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "GINSU_SLEW_RESTART"),
+                                        23,
+                                        offsetof(fb::GinsuPlayer, SlewRemaining),
+                                        4));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "GINSU_SLEW_RESTART"),
+                                        31,
+                                        offsetof(fb::GinsuPlayer, SlewTarget),
+                                        4));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "GINSU_SLEW_RESTART"),
+                                        37,
+                                        offsetof(fb::GinsuPlayer, SlewStart),
+                                        4));
+
 #pragma clang diagnostic pop
     } // namespace
 } // namespace games::nfs::rivals

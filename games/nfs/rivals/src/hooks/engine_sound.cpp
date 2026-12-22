@@ -1,7 +1,5 @@
 #include "games/nfs/rivals/hooks/engine_sound.hpp"
 
-#include <cstdint>
-
 #include <algorithm>
 #include <string_view>
 #include <utility>
@@ -9,9 +7,10 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
-#include "core/mem/write.hpp"
+#include "core/mem/lifetime.hpp"
 
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
@@ -31,10 +30,10 @@ namespace games::nfs::rivals {
                 if (!registry().enabled<EngineSoundHook>()) {
                     return;
                 }
-                const float total = regs.xmm3.f32[0];
-                const auto  block = mem::read<std::int32_t>(regs.rbx + k_ginsu_samples_requested);
-                mem::span_at<float>(regs.rbx + k_ginsu_slew_remaining, 1).front() =
-                    std::max(total - static_cast<float>(block), 0.0F);
+                auto       &player   = *mem::start_lifetime_as<fb::GinsuPlayer>(regs.rbx);
+                const float total    = regs.xmm3.f32[0];
+                const auto  block    = player.SamplesRequested;
+                player.SlewRemaining = std::max(total - static_cast<float>(block), 0.0F);
             }
         };
     } // namespace
