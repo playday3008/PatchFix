@@ -4,7 +4,6 @@
 #include <cstdint>
 
 #include <atomic>
-#include <bit>
 #include <string_view>
 #include <utility>
 
@@ -17,6 +16,7 @@
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/address.hpp"
 #include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/structs.hpp"
@@ -43,17 +43,12 @@ namespace games::nfs::rivals {
         mem::MidHook g_free_hook;
 #pragma clang diagnostic pop
 
-        template<typename T>
-        auto addr(const T *object) -> std::uintptr_t {
-            return std::bit_cast<std::uintptr_t>(object);
-        }
-
         auto slots(const fb::Renderer &renderer) -> const fb::RendererVtable & {
             return *mem::start_lifetime_as<const fb::RendererVtable>(renderer.vtable);
         }
 
         auto player_of(std::uintptr_t slot) -> std::uintptr_t {
-            return addr(mem::start_lifetime_as<const fb::MovieSlot>(slot)->Player);
+            return address_of(mem::start_lifetime_as<const fb::MovieSlot>(slot)->Player);
         }
 
         // UI movie slot update, after the slot's own critical section is released and before the
@@ -189,7 +184,7 @@ namespace games::nfs::rivals {
         const auto &renderer = *mem::start_lifetime_as<const fb::Renderer>(dx);
         logger::get()->warn("[Trace] device lock {:#x}: owner={:#x} depth={}",
                             dx,
-                            addr(renderer.Owner),
+                            address_of(renderer.Owner),
                             renderer.Depth);
         log_critical_section("device lock", dx + offsetof(fb::Renderer, Lock));
     }

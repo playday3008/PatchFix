@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <chrono>
 #include <optional>
 #include <string_view>
@@ -22,6 +21,7 @@
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/address.hpp"
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
@@ -486,10 +486,10 @@ namespace hooks {
         // The post-sim slot must still hold the empty stub (`ret` or `ret 0`), which the skipped
         // evaluation then returns through, and the post-frame slot the function hooked below.
         const auto &slots  = *mem::start_lifetime_as<const nr::fb::CinebotCameraVtable>(vtable);
-        const auto  stub   = std::bit_cast<std::uintptr_t>(slots.PostSimUpdate);
+        const auto  stub   = nr::address_of(slots.PostSimUpdate);
         const auto  opcode = mem::read<std::uint8_t>(stub);
         if ((opcode != 0xC3 && opcode != 0xC2) ||
-            std::bit_cast<std::uintptr_t>(slots.PostFrameUpdate) != post_frame) {
+            nr::address_of(slots.PostFrameUpdate) != post_frame) {
             logger::get()->error("NFSRivals TickCameraHook: Cinebot camera vtable 0x{:X} is not as "
                                  "expected",
                                  vtable);

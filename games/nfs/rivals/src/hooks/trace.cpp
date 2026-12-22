@@ -4,7 +4,6 @@
 #include <cstdint>
 
 #include <atomic>
-#include <bit>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -25,6 +24,7 @@
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
+#include "games/nfs/rivals/address.hpp"
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/movie_player_lock.hpp"
@@ -92,11 +92,6 @@ namespace games::nfs::rivals {
 #pragma clang diagnostic ignored "-Wglobal-constructors"
         WatchdogOwner g_watchdog;
 #pragma clang diagnostic pop
-
-        template<typename T>
-        auto addr(const T *object) -> std::uintptr_t {
-            return std::bit_cast<std::uintptr_t>(object);
-        }
 
         auto tracing() -> bool {
             auto &reg = registry();
@@ -170,7 +165,7 @@ namespace games::nfs::rivals {
                 now.garage,
                 now.tab,
                 now.root != 0
-                    ? class_name(addr(
+                    ? class_name(address_of(
                           mem::start_lifetime_as<const fb::ClientUIMenuRootWidgetEntity>(now.root)
                               ->SubMenu))
                     : "-");
@@ -253,7 +248,8 @@ namespace games::nfs::rivals {
             logger::get()->info(
                 "[Trace] main {:#x} server={:#x} paused={}",
                 main,
-                main != 0 ? addr(mem::start_lifetime_as<const fb::GameMain>(main)->Server) : 0,
+                main != 0 ? address_of(mem::start_lifetime_as<const fb::GameMain>(main)->Server)
+                          : 0,
                 main != 0 ? mem::start_lifetime_as<const fb::GameMain>(main)->Paused : 0xFF);
         }
 
@@ -323,7 +319,7 @@ namespace games::nfs::rivals {
                 static std::atomic<std::uintptr_t> last_entry {0};
                 const std::uintptr_t               entry = regs.r14;
                 const auto                         object =
-                    addr(mem::start_lifetime_as<const fb::AreaEntry>(entry)->Object);
+                    address_of(mem::start_lifetime_as<const fb::AreaEntry>(entry)->Object);
                 if (!tracing() || readable(object, k_area_object_fields) ||
                     last_entry.exchange(entry, std::memory_order_relaxed) == entry) {
                     return;
