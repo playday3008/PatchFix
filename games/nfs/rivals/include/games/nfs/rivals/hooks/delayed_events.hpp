@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -14,10 +13,8 @@
 #include "games/nfs/rivals/game_data.hpp"
 
 namespace games::nfs::rivals {
-    /// `DelayEntity`: events it has queued and not yet sent (byte).
-    inline constexpr std::size_t k_delay_entity_pending = 0x30;
-    /// Entity: flags; bit 0 selects the realm, and with it the `DelayEntity` updater.
-    inline constexpr std::size_t k_entity_flags = 0x18;
+    /// `Entity::Flags`: the realm bit, which selects the `DelayEntity` updater.
+    inline constexpr std::uint32_t k_entity_flags_realm = 1U;
 
     /// Fixes a crash when the free-roam menu is opened and closed quickly, seen during pursuits.
     /// A `DelayEntity` forwards each event it gets after a delay: it queues the event, with a

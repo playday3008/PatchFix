@@ -9,9 +9,11 @@
 
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
@@ -39,11 +41,11 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
                 const std::uintptr_t entity = regs.rbx;
-                if (!registry().enabled<DelayedEventsHook>() ||
-                    mem::read<std::uint8_t>(entity + k_delay_entity_pending) == 0) {
+                const auto          &delay = *mem::start_lifetime_as<const fb::DelayEntity>(entity);
+                if (!registry().enabled<DelayedEventsHook>() || delay.Pending == 0) {
                     return;
                 }
-                const std::uintptr_t realm = mem::read<std::uint32_t>(entity + k_entity_flags) & 1U;
+                const std::uintptr_t realm = delay.Flags & k_entity_flags_realm;
                 const auto           updater =
                     mem::read<std::uintptr_t>(g_updaters + (realm * sizeof(std::uintptr_t)));
                 if (updater != 0) {

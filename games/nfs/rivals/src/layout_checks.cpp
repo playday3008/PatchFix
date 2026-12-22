@@ -10,6 +10,7 @@
 #include "games/game_data.hpp"
 
 #include "games/nfs/rivals/game_data.hpp"
+#include "games/nfs/rivals/hooks/delayed_events.hpp"
 #include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
@@ -271,6 +272,21 @@ namespace games::nfs::rivals {
                                         7,
                                         offsetof(fb::ClientUISubMenuMapWidgetEntity, ZoomRate),
                                         4));
+
+        // Delayed events
+
+        // cmp byte ptr [rcx+30h], 0
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "DELAY_ENTITY_CANCEL"),
+                                        2,
+                                        offsetof(fb::DelayEntity, Pending),
+                                        1));
+        // mov eax, [rbx+18h]; lea rcx, [updaters]; and eax, 1
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "DELAY_ENTITY_CANCEL"),
+                                        70,
+                                        offsetof(fb::Entity, Flags),
+                                        1));
+        static_assert(patterns::encodes(
+            scan_bytes(Data::scan_entries, "DELAY_ENTITY_CANCEL"), 80, k_entity_flags_realm, 1));
 
 #pragma clang diagnostic pop
     } // namespace

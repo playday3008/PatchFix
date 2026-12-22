@@ -346,6 +346,18 @@ fields = [
   { name = "ZoomRate", offset = 0x4F4, type = "f32", note = "The map's zoom rate: the zoom update (sub_1409B4AF0, MAP_ZOOM_STEP) mulss xmm2, [rcx+4F4h] times the frame time squared, added to the zoom at +0x4E8." },
 ]
 
+# Delayed events
+
+[Entity]
+fields = [
+  { name = "Flags", offset = 0x18, type = "u32", note = "Entity flags; bit 0 is the realm, which picks the DelayEntity updater: DELAY_ENTITY_CANCEL (sub_140227F10) mov eax, [rbx+18h]; lea rcx, [updaters]; and eax, 1; mov rcx, [rcx+rax*8]." },
+]
+
+[DelayEntity]
+fields = [
+  { name = "Pending", offset = 0x30, type = "u8", note = "Events the entity has queued on its updater and not yet sent: DELAY_ENTITY_CANCEL (sub_140227F10) cmp byte ptr [rcx+30h], 0 skips the cancel when none are." },
+]
+
 # Trace
 
 [Message]

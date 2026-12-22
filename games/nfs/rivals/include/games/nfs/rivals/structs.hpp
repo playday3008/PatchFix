@@ -335,11 +335,16 @@ namespace games::nfs::rivals::fb {
     static_assert(0x20 == sizeof(Component));
     static_assert(0x08 == offsetof(Component, Collection));
 
-    /// Entity::Entity : EntityBusPeer, size 0x20. Reflected.
+    /// Entity::Entity : EntityBusPeer, size 0x20. Reflected; fields from overlay.
     struct Entity : EntityBusPeer {
-        std::array<std::byte, 0x18> _pad08;
+        std::array<std::byte, 0x10> _pad08;
+        std::uint32_t Flags; ///< 0x18 (overlay): Entity flags; bit 0 is the realm, which picks the
+                             ///< DelayEntity updater: DELAY_ENTITY_CANCEL (sub_140227F10) mov eax,
+                             ///< [rbx+18h]; lea rcx, [updaters]; and eax, 1; mov rcx, [rcx+rax*8].
+        std::array<std::byte, 0x04> _pad1C;
     };
     static_assert(0x20 == sizeof(Entity));
+    static_assert(0x18 == offsetof(Entity, Flags));
 
     /// Cinebot::CinebotCameraModeEntity : Entity, size 0x110. Reflected; fields from overlay.
     struct CinebotCameraModeEntity : Entity {
@@ -351,6 +356,17 @@ namespace games::nfs::rivals::fb {
     };
     static_assert(0x110 == sizeof(CinebotCameraModeEntity));
     static_assert(0x28 == offsetof(CinebotCameraModeEntity, Data));
+
+    /// Entity::DelayEntity : Entity, size 0x38. Reflected; fields from overlay.
+    struct DelayEntity : Entity {
+        std::array<std::byte, 0x10> _pad20;
+        std::uint8_t Pending; ///< 0x30 (overlay): Events the entity has queued on its updater and
+                              ///< not yet sent: DELAY_ENTITY_CANCEL (sub_140227F10) cmp byte ptr
+                              ///< [rcx+30h], 0 skips the cancel when none are.
+        std::array<std::byte, 0x07> _pad31;
+    };
+    static_assert(0x38 == sizeof(DelayEntity));
+    static_assert(0x30 == offsetof(DelayEntity, Pending));
 
     /// EntityUpdatePass, size unknown. From overlay.
     /// A pass of the entity update dispatcher (sub_14024DE70), in rsi at ENTITY_UPDATE_CALL and
