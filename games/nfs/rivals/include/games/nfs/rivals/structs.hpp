@@ -19,6 +19,7 @@ namespace games::nfs::rivals::fb {
     struct CinebotModeNode;
     struct CinebotModeState;
     struct CinebotTransitionData;
+    struct ClientRaceVehicleComponent;
     struct ComponentEntity;
     struct DxDisplaySettings;
 
@@ -255,6 +256,19 @@ namespace games::nfs::rivals::fb {
     static_assert(0x110 == sizeof(CinebotCameraModeEntity));
     static_assert(0x28 == offsetof(CinebotCameraModeEntity, Data));
 
+    /// FloatPropertyWriter, size 0x28. From overlay.
+    /// ProxyPropertyWriter\<float>: publishes a float to the fields its data connects. The active
+    /// aero constructor (AERO_COMPONENT_VTABLE) builds eight of them 0x28 apart from +0x188; the
+    /// assign FLOAT_PROPERTY_ASSIGN_CALL calls (sub_1407B7270) reads +0x20.
+    struct FloatPropertyWriter {
+        std::array<std::byte, 0x18> _pad00;
+        float Value; ///< 0x18 (overlay): The value it last published: the assign stores it with mov
+                     ///< [rcx+18h], eax.
+        std::array<std::byte, 0x0C> _pad1C;
+    };
+    static_assert(0x28 == sizeof(FloatPropertyWriter));
+    static_assert(0x18 == offsetof(FloatPropertyWriter, Value));
+
     /// GameCommon::GameComponent : Component, size 0x30. Reflected.
     struct GameComponent : Component {
         std::array<std::byte, 0x10> _pad20;
@@ -266,6 +280,39 @@ namespace games::nfs::rivals::fb {
         std::array<std::byte, 0x08> _pad30;
     };
     static_assert(0x38 == sizeof(ClientGameComponent));
+
+    /// RaceClient::ClientAnimationComponent : ClientGameComponent, size 0x2E8. Reflected; fields
+    /// from overlay.
+    struct ClientAnimationComponent : ClientGameComponent {
+        std::array<std::byte, 0x148> _pad38;
+        ClientRaceVehicleComponent  *VehicleComponent; ///< 0x180 (overlay): The race vehicle
+                                                       ///< component of the vehicle whose active
+                                                       ///< aero (spoilers, air brakes) this
+                                                       ///< animates.
+        std::array<FloatPropertyWriter, 8> Writers; ///< 0x188 (overlay): Publish Values, writer i
+                                                    ///< taking value i: AERO_COMPONENT_VTABLE lea
+                                                    ///< rdx, [rcx+188h]; FLOAT_PROPERTY_ASSIGN_CALL
+                                                    ///< lea rcx, [rbp+1D8h] is writer 2.
+        std::array<float, 8> Values; ///< 0x2C8 (overlay): The eight values the per-tick update
+                                     ///< eases towards speed-dependent targets and publishes
+                                     ///< through Writers: FLOAT_PROPERTY_ASSIGN_CALL movss
+                                     ///< [rbp+2E4h] stores value 7.
+    };
+    static_assert(0x2E8 == sizeof(ClientAnimationComponent));
+    static_assert(0x180 == offsetof(ClientAnimationComponent, VehicleComponent));
+    static_assert(0x188 == offsetof(ClientAnimationComponent, Writers));
+    static_assert(0x2C8 == offsetof(ClientAnimationComponent, Values));
+
+    /// Vtable of ClientAnimationComponent.
+    struct ClientAnimationComponentVtable {
+        /// The per-tick update, update(component, updateInfo); it ends in a tail call of the float
+        /// writer's assign, whose rax it returns. The VehicleInterpolation hook wraps it.
+        using UpdateFn = std::uint64_t (*)(ClientAnimationComponent *, void *);
+
+        std::array<const void *, 0x2C> _pad00;
+        UpdateFn                       Update; ///< 0x160
+    };
+    static_assert(0x160 == offsetof(ClientAnimationComponentVtable, Update));
 
     /// GameClient::ClientPartComponent : ClientGameComponent, size 0xC0. Reflected.
     struct ClientPartComponent : ClientGameComponent {
@@ -779,6 +826,34 @@ namespace games::nfs::rivals::fb {
         std::array<std::byte, 0x68> _pad00;
     };
     static_assert(0x68 == sizeof(TransformPropertyWriter));
+
+    /// RaceClient::ClientRaceLightComponent : ClientGameComponent, size 0x350. Reflected; fields
+    /// from overlay.
+    struct ClientRaceLightComponent : ClientGameComponent {
+        std::array<std::byte, 0x148> _pad38;
+        ClientRaceVehicleComponent  *VehicleComponent; ///< 0x180 (overlay): The race vehicle
+                                                       ///< component of the vehicle the lights
+                                                       ///< belong to.
+        std::array<std::byte, 0x138> _pad188;
+        TransformPropertyWriter BodyProperty; ///< 0x2C0 (overlay): Publishes the body transform the
+                                              ///< lights (headlight beams among them) follow, only
+                                              ///< on sim ticks.
+        std::array<std::byte, 0x28> _pad328;
+    };
+    static_assert(0x350 == sizeof(ClientRaceLightComponent));
+    static_assert(0x180 == offsetof(ClientRaceLightComponent, VehicleComponent));
+    static_assert(0x2C0 == offsetof(ClientRaceLightComponent, BodyProperty));
+
+    /// Vtable of ClientRaceLightComponent.
+    struct ClientRaceLightComponentVtable {
+        /// onPostPhysicsUpdateSync(updateInfo), run once per sim tick: reads the vehicle's physics
+        /// pose and publishes it through BodyProperty. The VehicleInterpolation hook wraps it.
+        using OnPostPhysicsUpdateSyncFn = void (*)(ClientRaceLightComponent *, void *);
+
+        std::array<const void *, 0x2C> _pad00;
+        OnPostPhysicsUpdateSyncFn      OnPostPhysicsUpdateSync; ///< 0x160
+    };
+    static_assert(0x160 == offsetof(ClientRaceLightComponentVtable, OnPostPhysicsUpdateSync));
 
     /// RaceClient::ClientRaceVehicleComponent : ClientPartComponent, size 0x13D0. Reflected; fields
     /// from overlay.

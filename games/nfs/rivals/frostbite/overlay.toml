@@ -107,3 +107,29 @@ fields = [
   { name = "BodyProperty", offset = 0x7D0, type = "TransformPropertyWriter", note = "Publishes RaceVehicleBodyTransform, the physics body transform, the same pose as the entity root, every sim tick." },
   { name = "TransformCache", offset = 0x1360, type = "LinearTransform", note = "m_raceVehicleTransformCache: the value TransformProperty published on the latest tick, a plain field the vehicle UI reads every frame to place its markers." },
 ]
+
+[FloatPropertyWriter]
+size = 0x28
+note = "ProxyPropertyWriter<float>: publishes a float to the fields its data connects. The active aero constructor (AERO_COMPONENT_VTABLE) builds eight of them 0x28 apart from +0x188; the assign FLOAT_PROPERTY_ASSIGN_CALL calls (sub_1407B7270) reads +0x20."
+fields = [
+  { name = "Value", offset = 0x18, type = "f32", note = "The value it last published: the assign stores it with mov [rcx+18h], eax." },
+]
+
+[ClientRaceLightComponent]
+fields = [
+  { name = "VehicleComponent", offset = 0x180, type = "ptr<ClientRaceVehicleComponent>", note = "The race vehicle component of the vehicle the lights belong to." },
+  { name = "BodyProperty", offset = 0x2C0, type = "TransformPropertyWriter", note = "Publishes the body transform the lights (headlight beams among them) follow, only on sim ticks." },
+]
+vtable = [
+  { name = "OnPostPhysicsUpdateSync", index = 0x2C, type = "fn(ptr<Self>, ptr<void>) -> void", note = "onPostPhysicsUpdateSync(updateInfo), run once per sim tick: reads the vehicle's physics pose and publishes it through BodyProperty. The VehicleInterpolation hook wraps it." },
+]
+
+[ClientAnimationComponent]
+fields = [
+  { name = "VehicleComponent", offset = 0x180, type = "ptr<ClientRaceVehicleComponent>", note = "The race vehicle component of the vehicle whose active aero (spoilers, air brakes) this animates." },
+  { name = "Writers", offset = 0x188, type = "FloatPropertyWriter[8]", note = "Publish Values, writer i taking value i: AERO_COMPONENT_VTABLE lea rdx, [rcx+188h]; FLOAT_PROPERTY_ASSIGN_CALL lea rcx, [rbp+1D8h] is writer 2." },
+  { name = "Values", offset = 0x2C8, type = "f32[8]", note = "The eight values the per-tick update eases towards speed-dependent targets and publishes through Writers: FLOAT_PROPERTY_ASSIGN_CALL movss [rbp+2E4h] stores value 7." },
+]
+vtable = [
+  { name = "Update", index = 0x2C, type = "fn(ptr<Self>, ptr<void>) -> u64", note = "The per-tick update, update(component, updateInfo); it ends in a tail call of the float writer's assign, whose rax it returns. The VehicleInterpolation hook wraps it." },
+]

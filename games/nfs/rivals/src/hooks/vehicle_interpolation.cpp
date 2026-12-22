@@ -52,23 +52,26 @@ namespace games::nfs::rivals {
         GetVelocity  g_get_velocity  = nullptr;
 
         /// `ClientRaceLightComponent::onPostPhysicsUpdateSync(light, updateInfo)`.
-        using LightUpdate = void (*)(std::uintptr_t, const void *);
+        using LightUpdate = fb::ClientRaceLightComponentVtable::OnPostPhysicsUpdateSyncFn;
 
         std::uintptr_t g_light_vtable = 0;       ///< Light component vtable, once patched.
         LightUpdate    g_light_update = nullptr; ///< The game's light update the slot held.
 
+        // The active aero component (spoilers, air brakes) is a `ClientAnimationComponent`: the
+        // getType of the vtable AERO_COMPONENT_VTABLE stores returns that type.
+
         /// Active aero component's per-tick update, `update(component, updateInfo)`.
-        using AeroUpdate = std::uintptr_t (*)(std::uintptr_t, const void *);
+        using AeroUpdate = fb::ClientAnimationComponentVtable::UpdateFn;
 
         /// `ProxyPropertyWriter<float>::operator=(writer, value)`: stores the value and copies it
         /// into every connected field.
-        using SetFloat = void (*)(std::uintptr_t, const float *);
+        using SetFloat = void (*)(fb::FloatPropertyWriter *, const float *);
 
         std::uintptr_t g_aero_vtable = 0;       ///< Active aero component vtable, once patched.
         AeroUpdate     g_aero_update = nullptr; ///< The game's aero update the slot held.
         SetFloat       g_set_float   = nullptr;
 
-        using AeroValues = std::array<float, k_aero_value_count>;
+        using AeroValues = decltype(fb::ClientAnimationComponent::Values);
 
         struct Aero {
             std::uintptr_t component {};
@@ -439,18 +442,20 @@ namespace games::nfs::rivals {
         // Publishes `body` to the vehicle's lights, dropping any that no longer belong to it.
         void write_lights(std::uintptr_t component, Vehicle &v, const LinearTransform &body) {
             std::erase_if(v.lights, [component](std::uintptr_t light) -> bool {
-                return mem::read<std::uintptr_t>(light) != g_light_vtable ||
-                       mem::read<std::uintptr_t>(light + k_light_vehicle_component) != component;
+                const auto &object =
+                    *mem::start_lifetime_as<const fb::ClientRaceLightComponent>(light);
+                return addr(object.vtable) != g_light_vtable ||
+                       addr(object.VehicleComponent) != component;
             });
             for (const std::uintptr_t light : v.lights) {
-                write_property(*mem::start_lifetime_as<fb::TransformPropertyWriter>(
-                                   light + k_light_body_property),
-                               body);
+                write_property(
+                    mem::start_lifetime_as<fb::ClientRaceLightComponent>(light)->BodyProperty,
+                    body);
             }
         }
 
         auto read_aero(std::uintptr_t aero) -> AeroValues {
-            return mem::read<AeroValues>(aero + k_aero_values);
+            return mem::start_lifetime_as<const fb::ClientAnimationComponent>(aero)->Values;
         }
 
         // Publishes each of the vehicle's active aero values `t` of the way from before its latest
@@ -459,9 +464,10 @@ namespace games::nfs::rivals {
         // published again.
         void write_aero(std::uintptr_t component, Vehicle &v, float t) {
             std::erase_if(v.aero, [component](const Aero &aero) -> bool {
-                return mem::read<std::uintptr_t>(aero.component) != g_aero_vtable ||
-                       mem::read<std::uintptr_t>(aero.component + k_aero_vehicle_component) !=
-                           component;
+                const auto &object =
+                    *mem::start_lifetime_as<const fb::ClientAnimationComponent>(aero.component);
+                return addr(object.vtable) != g_aero_vtable ||
+                       addr(object.VehicleComponent) != component;
             });
             for (Aero &aero : v.aero) {
                 const AeroValues latest = read_aero(aero.component);
@@ -470,14 +476,15 @@ namespace games::nfs::rivals {
                     aero.prev = latest;
                 }
                 const float blend = aero.tick == g_tick_count ? t : 1.0F;
-                for (std::size_t i = 0; i < k_aero_value_count; ++i) {
-                    const float value = lerp(aero.prev.at(i), latest.at(i), blend);
-                    const auto  writer =
-                        aero.component + k_aero_writers + (i * k_aero_writer_stride);
-                    if (std::bit_cast<std::uint32_t>(
-                            mem::read<float>(writer + k_float_writer_value)) !=
+                auto       &writers =
+                    mem::start_lifetime_as<fb::ClientAnimationComponent>(aero.component)->Writers;
+                // Writer `i` publishes value `i`.
+                for (std::size_t i = 0; i < latest.size(); ++i) {
+                    const float              value  = lerp(aero.prev.at(i), latest.at(i), blend);
+                    fb::FloatPropertyWriter &writer = writers.at(i);
+                    if (std::bit_cast<std::uint32_t>(writer.Value) !=
                         std::bit_cast<std::uint32_t>(value)) {
-                        g_set_float(writer, &value);
+                        g_set_float(&writer, &value);
                     }
                 }
             }
@@ -1043,8 +1050,9 @@ namespace games::nfs::rivals {
                 if (!active()) {
                     return;
                 }
-                const auto it =
-                    vehicles().find(mem::read<std::uintptr_t>(light + k_light_vehicle_component));
+                const auto it = vehicles().find(
+                    addr(mem::start_lifetime_as<const fb::ClientRaceLightComponent>(light)
+                             ->VehicleComponent));
                 if (it != vehicles().end() &&
                     std::ranges::find(it->second.lights, light) == it->second.lights.end()) {
                     it->second.lights.push_back(light);
@@ -1056,17 +1064,21 @@ namespace games::nfs::rivals {
         // the light under its vehicle so that every frame FrameStart publishes the drawn pose over
         // the simulated one this just published. The game's update runs outside the guard, so a
         // fault in it stays the game's own.
-        void light_post_physics(std::uintptr_t light, const void *const update_info) {
+        void
+            light_post_physics(fb::ClientRaceLightComponent *const light, void *const update_info) {
             g_light_update(light, update_info);
-            std::ignore = diagnostics::guarded_call<NoteLight>(light);
+            std::ignore = diagnostics::guarded_call<NoteLight>(addr(light));
         }
 
         // Wraps the light component's post-physics update with the function above, after checking
         // the slot still holds the update this was written against (`push rbp; push rbx; push
         // rdi`).
         void patch_light_component(std::uintptr_t vtable_ref) {
-            const auto     vtable   = mem::insn::read_rel(vtable_ref + 3);
-            const auto     original = mem::read<std::uintptr_t>(vtable + k_light_slot_post_physics);
+            const auto        vtable = mem::insn::read_rel(vtable_ref + 3);
+            const LightUpdate update =
+                mem::start_lifetime_as<const fb::ClientRaceLightComponentVtable>(vtable)
+                    ->OnPostPhysicsUpdateSync;
+            const auto     original   = std::bit_cast<std::uintptr_t>(update);
             constexpr auto k_prologue = std::to_array<std::uint8_t>({0x40, 0x55, 0x53, 0x57});
             if (!std::ranges::equal(mem::span_at<const std::uint8_t>(original, k_prologue.size()),
                                     k_prologue)) {
@@ -1075,10 +1087,12 @@ namespace games::nfs::rivals {
                                     vtable);
                 return;
             }
-            g_light_update = reinterpret_cast<LightUpdate>(original);
-            g_light_vtable = vtable;
-            if (!mem::write(vtable + k_light_slot_post_physics,
-                            reinterpret_cast<std::uintptr_t>(&light_post_physics))) {
+            g_light_update            = update;
+            g_light_vtable            = vtable;
+            const LightUpdate wrapper = &light_post_physics;
+            if (!mem::write(vtable + offsetof(fb::ClientRaceLightComponentVtable,
+                                              OnPostPhysicsUpdateSync),
+                            wrapper)) {
                 g_light_vtable = 0;
                 logger::get()->warn("NFSRivals VehicleInterpolationHook: could not patch the light "
                                     "component vtable, headlights left at the tick rate");
@@ -1105,8 +1119,10 @@ namespace games::nfs::rivals {
                 if (!active()) {
                     return;
                 }
-                const auto vehicle = mem::read<std::uintptr_t>(aero + k_aero_vehicle_component);
-                const auto it      = vehicles().find(vehicle);
+                const auto vehicle =
+                    addr(mem::start_lifetime_as<const fb::ClientAnimationComponent>(aero)
+                             ->VehicleComponent);
+                const auto it = vehicles().find(vehicle);
                 if (tracing()) {
                     static std::array<bool, 2> logged {};
                     const bool                 tracked = it != vehicles().end();
@@ -1135,12 +1151,13 @@ namespace games::nfs::rivals {
         // values between those and the ones this tick reached. The game's update runs outside the
         // guard, so a fault in it stays the game's own; if reading the starting values faulted
         // there is nothing to note.
-        auto aero_update(std::uintptr_t aero, const void *const update_info) -> std::uintptr_t {
+        auto aero_update(fb::ClientAnimationComponent *const aero, void *const update_info)
+            -> std::uint64_t {
             AeroValues first {};
-            const bool read   = diagnostics::guarded_call<ReadAeroBefore>(aero, &first);
+            const bool read   = diagnostics::guarded_call<ReadAeroBefore>(addr(aero), &first);
             const auto result = g_aero_update(aero, update_info);
             if (read) {
-                std::ignore = diagnostics::guarded_call<NoteAero>(aero, &first);
+                std::ignore = diagnostics::guarded_call<NoteAero>(addr(aero), &first);
             }
             return result;
         }
@@ -1149,8 +1166,10 @@ namespace games::nfs::rivals {
         // checking the slot still holds the update this was written against (`mov rax, rsp;
         // mov [rax+8], rbx`).
         void patch_aero_component(std::uintptr_t vtable_ref) {
-            const auto     vtable   = mem::insn::read_rel(vtable_ref + 3);
-            const auto     original = mem::read<std::uintptr_t>(vtable + k_aero_slot_update);
+            const auto       vtable = mem::insn::read_rel(vtable_ref + 3);
+            const AeroUpdate update =
+                mem::start_lifetime_as<const fb::ClientAnimationComponentVtable>(vtable)->Update;
+            const auto     original = std::bit_cast<std::uintptr_t>(update);
             constexpr auto k_prologue =
                 std::to_array<std::uint8_t>({0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08});
             if (!std::ranges::equal(mem::span_at<const std::uint8_t>(original, k_prologue.size()),
@@ -1160,10 +1179,11 @@ namespace games::nfs::rivals {
                                     vtable);
                 return;
             }
-            g_aero_update = reinterpret_cast<AeroUpdate>(original);
-            g_aero_vtable = vtable;
-            if (!mem::write(vtable + k_aero_slot_update,
-                            reinterpret_cast<std::uintptr_t>(&aero_update))) {
+            g_aero_update            = update;
+            g_aero_vtable            = vtable;
+            const AeroUpdate wrapper = &aero_update;
+            if (!mem::write(vtable + offsetof(fb::ClientAnimationComponentVtable, Update),
+                            wrapper)) {
                 g_aero_vtable = 0;
                 logger::get()->warn(
                     "NFSRivals VehicleInterpolationHook: could not patch the active "

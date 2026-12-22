@@ -88,6 +88,23 @@ namespace games::nfs::rivals {
                                         12,
                                         offsetof(fb::ClientRaceVehicleComponent, Handler),
                                         4));
+        // lea rdx, [rcx+188h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "AERO_COMPONENT_VTABLE"),
+                                        13,
+                                        offsetof(fb::ClientAnimationComponent, Writers),
+                                        4));
+        // lea rcx, [rbp+1D8h]: writer 2.
+        static_assert(patterns::encodes(
+            scan_bytes(Data::scan_entries, "FLOAT_PROPERTY_ASSIGN_CALL"),
+            3,
+            offsetof(fb::ClientAnimationComponent, Writers) + (2 * sizeof(fb::FloatPropertyWriter)),
+            4));
+        // movss [rbp+2E4h], xmm0: value 7.
+        static_assert(
+            patterns::encodes(scan_bytes(Data::scan_entries, "FLOAT_PROPERTY_ASSIGN_CALL"),
+                              11,
+                              offsetof(fb::ClientAnimationComponent, Values) + (7 * sizeof(float)),
+                              4));
 
 #pragma clang diagnostic pop
     } // namespace

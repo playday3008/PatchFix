@@ -18,13 +18,6 @@
 #include "games/nfs/rivals/transform_interp.hpp"
 
 namespace games::nfs::rivals {
-    /// `ClientRaceLightComponent`: its `ClientRaceVehicleComponent`, and the writer of the body
-    /// transform its lights (headlight beams among them) follow, published only on sim ticks.
-    inline constexpr std::size_t k_light_vehicle_component = 0x180;
-    inline constexpr std::size_t k_light_body_property     = 0x2C0;
-    /// `ClientRaceLightComponent` vtable slot of `onPostPhysicsUpdateSync(updateInfo)`, run once
-    /// per sim tick, which reads the vehicle's physics pose and publishes it.
-    inline constexpr std::size_t k_light_slot_post_physics = 0x160;
     /// `ClientFxComponent`: its `ClientRaceVehicleComponent`, its effect groups (16-byte entries,
     /// each led by the group, from `+0x38` to `+0x40`), and the copy of the vehicle's root it
     /// places their emitters from, taken each tick.
@@ -45,19 +38,6 @@ namespace games::nfs::rivals {
     inline constexpr std::size_t k_fx_wheel_handle_count  = 4;
     inline constexpr std::size_t k_fx_wheel_volume_handle = 0x40;
     inline constexpr std::size_t k_fx_wheel_volume        = 0x48;
-    /// Active aero component (spoilers and air brakes): its `ClientRaceVehicleComponent`, the
-    /// eight values its per-tick update eases towards speed-dependent targets, and the eight
-    /// float property writers (0x28 apart) it publishes them through, writer `i` taking value `i`.
-    inline constexpr std::size_t k_aero_vehicle_component = 0x180;
-    inline constexpr std::size_t k_aero_values            = 0x2C8;
-    inline constexpr std::size_t k_aero_writers           = 0x188;
-    inline constexpr std::size_t k_aero_writer_stride     = 0x28;
-    inline constexpr std::size_t k_aero_value_count       = 8;
-    /// Active aero component vtable slot of its per-tick update, `update(component, updateInfo)`.
-    inline constexpr std::size_t k_aero_slot_update = 0x160;
-    /// `ProxyPropertyWriter<float>`: the value it last published.
-    inline constexpr std::size_t k_float_writer_value = 0x18;
-
     /// Draws race vehicles, and the cameras that follow them, between simulation ticks. The game
     /// simulates at 30 Hz and, each tick, sets every vehicle's root transform and publishes its
     /// transform properties with the latest simulated pose, so with the frame rate unlocked the
