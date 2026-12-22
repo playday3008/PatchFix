@@ -93,6 +93,11 @@ namespace games::nfs::rivals {
                                         12,
                                         offsetof(fb::ClientRaceVehicleComponent, Handler),
                                         4));
+        // test byte ptr [rbx+28h], 10h
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "RVC_AFTER_ROOT_RESET"),
+                                        32,
+                                        offsetof(fb::GameComponent, Flags),
+                                        1));
         // lea rdx, [rcx+188h]
         static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "AERO_COMPONENT_VTABLE"),
                                         13,
@@ -326,6 +331,27 @@ namespace games::nfs::rivals {
                                         52,
                                         offsetof(fb::DxThreadOwnershipCsVtable, Unlock),
                                         1));
+
+        // Wind animation
+
+        // addss xmm2, [rsi+8Ch]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "WIND_RIGID_STEP"),
+                                        77,
+                                        offsetof(fb::RigidMeshInstance, WindPhase),
+                                        4));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "WIND_RIGID_STEP_2"),
+                                        77,
+                                        offsetof(fb::RigidMeshInstance, WindPhase),
+                                        4));
+        // addss xmm5, [rsi+134h]; addss xmm2, [rsi+134h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "WIND_STATIC_STEP"),
+                                        34,
+                                        offsetof(fb::StaticMeshInstance, WindPhase),
+                                        4));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "WIND_STATIC_STEP_2"),
+                                        34,
+                                        offsetof(fb::StaticMeshInstance, WindPhase),
+                                        4));
 
 #pragma clang diagnostic pop
     } // namespace

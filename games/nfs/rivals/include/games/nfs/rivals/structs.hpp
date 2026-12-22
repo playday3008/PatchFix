@@ -493,11 +493,19 @@ namespace games::nfs::rivals::fb {
     static_assert(0x40 == offsetof(FxWheelState, VolumeHandle));
     static_assert(0x48 == offsetof(FxWheelState, Volume));
 
-    /// GameCommon::GameComponent : Component, size 0x30. Reflected.
+    /// GameCommon::GameComponent : Component, size 0x30. Reflected; fields from overlay.
     struct GameComponent : Component {
-        std::array<std::byte, 0x10> _pad20;
+        std::array<std::byte, 0x08> _pad20;
+        std::uint8_t Flags; ///< 0x28 (overlay): Component flags, tested a byte at a time; what the
+                            ///< bits mean is not known. RVC_AFTER_ROOT_RESET (sub_1408202E0) test
+                            ///< byte ptr [rbx+28h], 10h skips the rest of the race vehicle
+                            ///< component's post-reset work when bit 4 (0x10) is set; other race
+                            ///< vehicle component methods (sub_14081B1E0, sub_14081F900) test bit 2
+                            ///< (4).
+        std::array<std::byte, 0x07> _pad29;
     };
     static_assert(0x30 == sizeof(GameComponent));
+    static_assert(0x28 == offsetof(GameComponent, Flags));
 
     /// GameClient::ClientGameComponent : GameComponent, size 0x38. Reflected.
     struct ClientGameComponent : GameComponent {
@@ -929,6 +937,18 @@ namespace games::nfs::rivals::fb {
     };
     static_assert(0x78 == offsetof(Renderer, DisplaySettings));
 
+    /// RigidMeshInstance, size unknown. From overlay.
+    /// A rigid mesh instance as the rigid mesh renderer (sub_1406AEBC0) builds it, in rsi: the list
+    /// entry's pointer less 8 (mov rsi, [rdx]; add rsi, -8). The name is ours: neither reflection
+    /// nor RTTI names it.
+    struct RigidMeshInstance {
+        std::array<std::byte, 0x8C> _pad00;
+        float WindPhase; ///< 0x8C (overlay): Wind animation phase; each build adds a step derived
+                         ///< from the wind's strength: WIND_RIGID_STEP and WIND_RIGID_STEP_2 addss
+                         ///< xmm2, [rsi+8Ch], then store it back.
+    };
+    static_assert(0x8C == offsetof(RigidMeshInstance, WindPhase));
+
     /// ServerTimer, size unknown. From overlay.
     /// The local server's simulation timer.
     struct ServerTimer {
@@ -983,6 +1003,18 @@ namespace games::nfs::rivals::fb {
         std::array<std::byte, 0x118> _pad68;
     };
     static_assert(0x180 == sizeof(ClientControllableEntity));
+
+    /// StaticMeshInstance, size unknown. From overlay.
+    /// A static mesh instance as the static mesh renderer (sub_140299BA0) builds it, in rsi: the
+    /// list entry's pointer less 0x20 (mov rsi, [r15]; add rsi, -20h). The name is ours: neither
+    /// reflection nor RTTI names it.
+    struct StaticMeshInstance {
+        std::array<std::byte, 0x134> _pad00;
+        float WindPhase; ///< 0x134 (overlay): Wind animation phase; each build adds a step derived
+                         ///< from the wind's strength: WIND_STATIC_STEP addss xmm5, [rsi+134h] and
+                         ///< WIND_STATIC_STEP_2 addss xmm2, [rsi+134h], then store it back.
+    };
+    static_assert(0x134 == offsetof(StaticMeshInstance, WindPhase));
 
     /// Stopwatch, size 0x20. From overlay.
     /// Counts QueryPerformanceCounter time from its last read; advanced by STOPWATCH_ADVANCE
