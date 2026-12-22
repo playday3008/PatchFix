@@ -291,3 +291,89 @@ def test_vtable_x86() -> None:
     assert "_pad" not in out.split("struct HolderVtable")[0]
     assert "std::array<const void *, 0x03> _pad00;" in out
     assert "static_assert(0x0C == offsetof(HolderVtable, Go));" in out
+
+
+_MEMBER_INIT_NOLINT = "    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)\n    struct "
+
+
+def _external_transform() -> Struct:
+    return struct(
+        "LinearTransform",
+        namespace="Core",
+        kind="value",
+        size=0x40,
+        alignment=16,
+        external="ext::LinearTransform",
+    )
+
+
+def _camera() -> Struct:
+    return struct(
+        "Camera",
+        mem(
+            "Transform",
+            0,
+            0x40,
+            "ext::LinearTransform",
+            alignment=16,
+            by_value=("LinearTransform",),
+        ),
+        size=0x40,
+        alignment=16,
+    )
+
+
+def _emit_all(*structs: Struct) -> str:
+    return emit(Selection(structs, ()), NAMESPACE, BANNER, pointer_size=8)
+
+
+def test_struct_with_external_member_carries_member_init_nolint() -> None:
+    out = _emit_all(_external_transform(), _camera())
+    assert _MEMBER_INIT_NOLINT + "Camera {" in out
+    assert out.count("NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)") == 1
+
+
+def test_derived_struct_carries_member_init_nolint() -> None:
+    target = struct("TargetCamera", base="Camera", size=0x40, alignment=16)
+    out = _emit_all(_external_transform(), _camera(), target)
+    assert _MEMBER_INIT_NOLINT + "TargetCamera : Camera {" in out
+
+
+def test_external_array_carries_member_init_nolint() -> None:
+    rig = struct(
+        "Rig",
+        mem(
+            "Transforms",
+            0,
+            0x80,
+            "std::array<ext::LinearTransform, 2>",
+            alignment=16,
+            by_value=("LinearTransform",),
+        ),
+        size=0x80,
+        alignment=16,
+    )
+    out = _emit_all(_external_transform(), rig)
+    assert _MEMBER_INIT_NOLINT + "Rig {" in out
+
+
+def test_holder_of_struct_with_external_carries_member_init_nolint() -> None:
+    holder = struct(
+        "Holder",
+        mem("Cam", 0, 0x40, "Camera", alignment=16, by_value=("Camera",)),
+        size=0x40,
+        alignment=16,
+    )
+    out = _emit_all(_external_transform(), _camera(), holder)
+    assert _MEMBER_INIT_NOLINT + "Holder {" in out
+
+
+def test_pointer_to_external_or_no_external_has_no_member_init_nolint() -> None:
+    pointer = struct(
+        "Pointer",
+        mem("Transform", 0, 8, "ext::LinearTransform *", refs=("LinearTransform",)),
+        size=8,
+    )
+    plain = struct("Plain", mem("x", 0, 4, "float"), size=4, alignment=4)
+    out = _emit_all(_external_transform(), pointer, plain)
+    assert "member-init" not in out

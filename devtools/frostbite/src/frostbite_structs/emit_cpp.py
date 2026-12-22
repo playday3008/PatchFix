@@ -126,6 +126,10 @@ _DIAGNOSTICS_PUSH = (
 )
 _DIAGNOSTICS_POP = "#pragma clang diagnostic pop"
 _ENUM_NOLINT = "// NOLINTNEXTLINE(performance-enum-size)"
+# An external type may carry default member initializers, which makes the implicit constructor of
+# every struct holding it by value non-trivial. The structs overlay game memory and are never
+# constructed, so the check does not apply.
+_INIT_NOLINT = "// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)"
 
 
 class EmitError(Exception):
@@ -248,6 +252,7 @@ class _Emitter:
         self.pointer_size = pointer_size
         self.by_name = {s.name: s for s in selection.ordered if s.external is None}
         self.late = self.late_forward()
+        self.holds_external = self.external_holders()
         names = sorted({*self.by_name, *selection.forward})
         self.idents = {n: cpp_ident(n) for n in names}
         vtables = [(f"{s.name} vtable", self.idents[s.name] + "Vtable") for s in self.with_slots()]
@@ -261,6 +266,22 @@ class _Emitter:
 
     def with_slots(self) -> list[Struct]:
         return [s for s in self.selection.ordered if s.slots and s.external is None]
+
+    def external_holders(self) -> set[str]:
+        """Structs that contain an external type by value, directly or through members and bases."""
+        held = {s.name for s in self.selection.ordered if s.external is not None}
+        holders: set[str] = set()
+        changed = True
+        while changed:
+            changed = False
+            for s in self.by_name.values():
+                if s.name in holders:
+                    continue
+                if (s.base in held) or any(n in held for m in s.members for n in m.by_value):
+                    holders.add(s.name)
+                    held.add(s.name)
+                    changed = True
+        return holders
 
     def late_forward(self) -> set[str]:
         """Selected structs pointed to before their definition, which need a declaration."""
@@ -362,7 +383,9 @@ class _Emitter:
 
         align = f"alignas({s.alignment}) " if s.kind == "value" and _is_alignas(s.alignment) else ""
         base = f" : {self.idents[s.base]}" if s.base is not None else ""
-        out = [_INDENT + line for line in [*self.doc(s), f"struct {align}{ident}{base} {{"]]
+        nolint = [_INIT_NOLINT] if s.name in self.holds_external else []
+        head = [*self.doc(s), *nolint, f"struct {align}{ident}{base} {{"]
+        out = [_INDENT + line for line in head]
         out += _decl_lines(decls) if decls else []
         out.append(f"{_INDENT}}};")
         if s.size is not None:

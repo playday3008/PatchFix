@@ -54,6 +54,7 @@ namespace games::test::fb {
 
     /// Entity::ComponentEntity : Entity, size 0x80. Reflected; fields from overlay.
     /// padding covers Name at 0x70
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
     struct ComponentEntity : Entity {
         Vec4                        Position;  ///< 0x10
         ext::LinearTransform        Transform; ///< 0x20
