@@ -235,6 +235,43 @@ namespace games::nfs::rivals {
                                         offsetof(fb::AreaObject, Value),
                                         1));
 
+        // Map cursor
+
+        // subss xmm7, [rsi+108h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MAP_CURSOR_DECAY"),
+                                        4,
+                                        offsetof(fb::UISubMenuMapWidgetEntityData, FrictionalForce),
+                                        4));
+        // The cursor update addresses the widget from its second base, in rbx.
+        constexpr std::size_t k_map_cursor_velocity =
+            offsetof(fb::ClientUISubMenuMapWidgetEntity, CursorVelocity) -
+            offsetof(fb::ClientUISubMenuWidgetEntity, SecondaryVtable);
+        constexpr std::size_t k_map_cursor_position =
+            offsetof(fb::ClientUISubMenuMapWidgetEntity, CursorPosition) -
+            offsetof(fb::ClientUISubMenuWidgetEntity, SecondaryVtable);
+        // mulps xmm0, [rbx+200h]; movaps [rbx+200h], xmm0
+        static_assert(patterns::encodes(
+            scan_bytes(Data::scan_entries, "MAP_CURSOR_DECAY"), 18, k_map_cursor_velocity, 4));
+        static_assert(patterns::encodes(
+            scan_bytes(Data::scan_entries, "MAP_CURSOR_DECAY"), 25, k_map_cursor_velocity, 4));
+        // addps xmm2, [rbx+200h]; movaps [rbx+200h], xmm2
+        static_assert(patterns::encodes(
+            scan_bytes(Data::scan_entries, "MAP_CURSOR_IMPULSE"), 13, k_map_cursor_velocity, 4));
+        static_assert(patterns::encodes(
+            scan_bytes(Data::scan_entries, "MAP_CURSOR_IMPULSE"), 20, k_map_cursor_velocity, 4));
+        // mulps xmm1, [rbx+200h]; ...; addps xmm1, [rbx+1D0h]; movaps [rbx+1D0h], xmm1
+        static_assert(patterns::encodes(
+            scan_bytes(Data::scan_entries, "MAP_CURSOR_MOVE"), 3, k_map_cursor_velocity, 4));
+        static_assert(patterns::encodes(
+            scan_bytes(Data::scan_entries, "MAP_CURSOR_MOVE"), 13, k_map_cursor_position, 4));
+        static_assert(patterns::encodes(
+            scan_bytes(Data::scan_entries, "MAP_CURSOR_MOVE"), 20, k_map_cursor_position, 4));
+        // mulss xmm2, [rcx+4F4h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MAP_ZOOM_STEP"),
+                                        7,
+                                        offsetof(fb::ClientUISubMenuMapWidgetEntity, ZoomRate),
+                                        4));
+
 #pragma clang diagnostic pop
     } // namespace
 } // namespace games::nfs::rivals

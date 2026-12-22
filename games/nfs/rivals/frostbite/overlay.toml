@@ -332,6 +332,20 @@ fields = [
   { name = "SubMenu", offset = 0x1C8, type = "ptr<ClientUISubMenuWidgetEntity>", note = "The current submenu: selectTab (MENU_SELECT_TAB) mov rcx, [rcx+1C8h] for the old one, then mov [rbx+1C8h], rdi with the new one from rdx." },
 ]
 
+# Map cursor
+
+[ClientUISubMenuWidgetEntity]
+fields = [
+  { name = "SecondaryVtable", offset = 0x190, type = "ptr<void>", note = "Vtable of a second base: the world map widget's constructor (sub_1409A1F10) stores off_1415A8968 here, whose slot 2 is the map cursor update (sub_1409AA8E0). That update gets this+0x190 in rcx and keeps it in rbx, so MAP_CURSOR_DECAY, MAP_CURSOR_IMPULSE and MAP_CURSOR_MOVE address the widget's fields from here; it passes lea rcx, [rbx-190h] to the zoom update." },
+]
+
+[ClientUISubMenuMapWidgetEntity]
+fields = [
+  { name = "CursorPosition", offset = 0x360, type = "Vec4", note = "The map cursor's position: MAP_CURSOR_MOVE addps xmm1, [rbx+1D0h]; movaps [rbx+1D0h], xmm1 adds the velocity times the frame time squared, rbx being SecondaryVtable's address." },
+  { name = "CursorVelocity", offset = 0x390, type = "Vec4", note = "The map cursor's velocity, per frame: MAP_CURSOR_DECAY mulps xmm0, [rbx+200h] scales it by 1 - FrictionalForce, MAP_CURSOR_IMPULSE addps xmm2, [rbx+200h] adds the stick input, rbx being SecondaryVtable's address." },
+  { name = "ZoomRate", offset = 0x4F4, type = "f32", note = "The map's zoom rate: the zoom update (sub_1409B4AF0, MAP_ZOOM_STEP) mulss xmm2, [rcx+4F4h] times the frame time squared, added to the zoom at +0x4E8." },
+]
+
 # Trace
 
 [Message]

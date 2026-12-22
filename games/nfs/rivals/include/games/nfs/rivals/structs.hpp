@@ -1379,6 +1379,92 @@ namespace games::nfs::rivals::fb {
     static_assert(0x00 == offsetof(UIElementSize, X));
     static_assert(0x04 == offsetof(UIElementSize, Y));
 
+    /// UI::UIInputAction, size 0x04. Reflected.
+    // NOLINTNEXTLINE(performance-enum-size)
+    enum class UIInputAction : std::int32_t {
+        UIInputAction_NavigateUp                  = 0,
+        UIInputAction_NavigateDown                = 1,
+        UIInputAction_NavigateLeft                = 2,
+        UIInputAction_NavigateRight               = 3,
+        UIInputAction_TabLeft                     = 4,
+        UIInputAction_TabRight                    = 5,
+        UIInputAction_Activate                    = 6,
+        UIInputAction_Deactivate                  = 7,
+        UIInputAction_Menu                        = 8,
+        UIInputAction_Cancel                      = 9,
+        UIInputAction_OK                          = 10,
+        UIInputAction_Back                        = 11,
+        UIInputAction_Tab                         = 12,
+        UIInputAction_Edit                        = 13,
+        UIInputAction_View                        = 14,
+        UIInputAction_LThumb                      = 15,
+        UIInputAction_RThumb                      = 16,
+        UIInputAction_MapZoom                     = 17,
+        UIInputAction_MapSize                     = 18,
+        UIInputAction_SayAllChat                  = 19,
+        UIInputAction_TeamChat                    = 20,
+        UIInputAction_SquadChat                   = 21,
+        UIInputAction_CommoRose                   = 22,
+        UIInputAction_ToggleChat                  = 23,
+        UIInputAction_ToggleMinimapType           = 24,
+        UIInputAction_DigitalUp                   = 25,
+        UIInputAction_DigitalDown                 = 26,
+        UIInputAction_DigitalLeft                 = 27,
+        UIInputAction_DigitalRight                = 28,
+        UIInputAction_NavigateRUp                 = 29,
+        UIInputAction_NavigateRDown               = 30,
+        UIInputAction_NavigateRLeft               = 31,
+        UIInputAction_NavigateRRight              = 32,
+        UIInputAction_MenuTriggerLeft             = 33,
+        UIInputAction_MenuTriggerRight            = 34,
+        UIInputAction_TacticalMenu                = 35,
+        UIInputAction_ConversationSelect          = 36,
+        UIInputAction_ConversationSkip            = 37,
+        UIInputAction_ConversationChangeSelection = 38,
+        UIInputAction_BattledashToggle            = 39,
+        UIInputAction_VoipPushToTalk              = 40,
+        UIInputAction_MultipleSelect              = 41,
+        UIInputAction_SpectatorViewPrev           = 42,
+        UIInputAction_SpectatorViewNext           = 43,
+        UIInputAction_SpectatorTargetPrev         = 44,
+        UIInputAction_SpectatorTargetNext         = 45,
+        UIInputAction_SpectatorViewTableTop       = 46,
+        UIInputAction_SpectatorViewFirstPerson    = 47,
+        UIInputAction_SpectatorViewThirdPerson    = 48,
+        UIInputAction_SpectatorViewFreeCam        = 49,
+        UIInputAction_SpectatorViewPlayer1        = 50,
+        UIInputAction_SpectatorViewPlayer2        = 51,
+        UIInputAction_SpectatorViewPlayer3        = 52,
+        UIInputAction_SpectatorViewPlayer4        = 53,
+        UIInputAction_SpectatorViewPlayer5        = 54,
+        UIInputAction_SpectatorViewPlayer6        = 55,
+        UIInputAction_SpectatorViewPlayer7        = 56,
+        UIInputAction_SpectatorViewPlayer8        = 57,
+        UIInputAction_SpectatorViewPlayer9        = 58,
+        UIInputAction_SpectatorViewPlayer10       = 59,
+        UIInputAction_SpectatorViewPlayer11       = 60,
+        UIInputAction_SpectatorViewPlayer12       = 61,
+        UIInputAction_SpectatorViewPlayer13       = 62,
+        UIInputAction_SpectatorViewPlayer14       = 63,
+        UIInputAction_SpectatorViewPlayer15       = 64,
+        UIInputAction_SpectatorViewPlayer16       = 65,
+        UIInputAction_SpectatorViewOptions        = 66,
+        UIInputAction_SpectatorHudVisibility      = 67,
+        UIInputAction_SpectatorTargetPrevInSquad  = 68,
+        UIInputAction_SpectatorTargetNextInSquad  = 69,
+        UIInputAction_SpectatorTargetPrevOnTeam   = 70,
+        UIInputAction_SpectatorTargetNextOnTeam   = 71,
+        UIInputAction_SpectatorSquadLeft          = 72,
+        UIInputAction_SpectatorSquadRight         = 73,
+        UIInputAction_SpectatorSquadUp            = 74,
+        UIInputAction_SpectatorSquadDown          = 75,
+        UIInputAction_SpectatorSquadActivate      = 76,
+        UIInputAction_Start                       = 77,
+        UIInputAction_Size                        = 78,
+        UIInputAction_None                        = 79,
+    };
+    static_assert(0x04 == sizeof(UIInputAction));
+
     /// GameClient::UIWidgetEntity : Entity, size 0x128. Reflected; fields from overlay.
     struct UIWidgetEntity : Entity {
         std::array<std::byte, 0x08> _pad20;
@@ -1418,6 +1504,28 @@ namespace games::nfs::rivals::fb {
     static_assert(0x2A0 == sizeof(ClientUIMenuRootWidgetEntity));
     static_assert(0x1C0 == offsetof(ClientUIMenuRootWidgetEntity, Tab));
     static_assert(0x1C8 == offsetof(ClientUIMenuRootWidgetEntity, SubMenu));
+
+    /// RaceClient::ClientUISubMenuWidgetEntity : ClientRaceUIWidgetEntity, size 0x2E0. Reflected;
+    /// fields from overlay.
+    struct ClientUISubMenuWidgetEntity : ClientRaceUIWidgetEntity {
+        void *SecondaryVtable; ///< 0x190 (overlay): Vtable of a second base: the world map widget's
+                               ///< constructor (sub_1409A1F10) stores off_1415A8968 here, whose
+                               ///< slot 2 is the map cursor update (sub_1409AA8E0). That update
+                               ///< gets this+0x190 in rcx and keeps it in rbx, so MAP_CURSOR_DECAY,
+                               ///< MAP_CURSOR_IMPULSE and MAP_CURSOR_MOVE address the widget's
+                               ///< fields from here; it passes lea rcx, [rbx-190h] to the zoom
+                               ///< update.
+        std::array<std::byte, 0x148> _pad198;
+    };
+    static_assert(0x2E0 == sizeof(ClientUISubMenuWidgetEntity));
+    static_assert(0x190 == offsetof(ClientUISubMenuWidgetEntity, SecondaryVtable));
+
+    /// RaceClient::ClientUISubMenuDynamicWidgetEntity : ClientUISubMenuWidgetEntity, size 0x2F0.
+    /// Reflected.
+    struct ClientUISubMenuDynamicWidgetEntity : ClientUISubMenuWidgetEntity {
+        std::array<std::byte, 0x10> _pad2E0;
+    };
+    static_assert(0x2F0 == sizeof(ClientUISubMenuDynamicWidgetEntity));
 
     /// GameShared::UIWidgetEntityData : EntityData, size 0x68. Reflected.
     struct UIWidgetEntityData : EntityData {
@@ -1553,6 +1661,69 @@ namespace games::nfs::rivals::fb {
     static_assert(0xC0 == offsetof(UIMenuRootWidgetEntityData, IsInGarage));
     static_assert(0xC1 == offsetof(UIMenuRootWidgetEntityData, GarageLoaded));
 
+    /// RaceClient::UISubMenuWidgetEntityData : RaceUIWidgetEntityData, size 0xE0. Reflected.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct UISubMenuWidgetEntityData : RaceUIWidgetEntityData {
+        UIInputAction               SelectNextAction;         ///< 0xB0
+        UIInputAction               SelectPreviousAction;     ///< 0xB4
+        const char                 *HeadingStringId;          ///< 0xB8
+        const char                 *InfoBubbleLine1Text;      ///< 0xC0
+        const char                 *InfoBubbleLine2Text;      ///< 0xC8
+        bool                        UseInstantReturnToParent; ///< 0xD0
+        bool                        InfoBubbleVisible;        ///< 0xD1
+        bool                        InfoBubbleButtonsVisible; ///< 0xD2
+        bool                        Available;                ///< 0xD3
+        std::array<std::byte, 0x0C> _padD4;
+    };
+    static_assert(0xE0 == sizeof(UISubMenuWidgetEntityData));
+    static_assert(0xB0 == offsetof(UISubMenuWidgetEntityData, SelectNextAction));
+    static_assert(0xB4 == offsetof(UISubMenuWidgetEntityData, SelectPreviousAction));
+    static_assert(0xB8 == offsetof(UISubMenuWidgetEntityData, HeadingStringId));
+    static_assert(0xC0 == offsetof(UISubMenuWidgetEntityData, InfoBubbleLine1Text));
+    static_assert(0xC8 == offsetof(UISubMenuWidgetEntityData, InfoBubbleLine2Text));
+    static_assert(0xD0 == offsetof(UISubMenuWidgetEntityData, UseInstantReturnToParent));
+    static_assert(0xD1 == offsetof(UISubMenuWidgetEntityData, InfoBubbleVisible));
+    static_assert(0xD2 == offsetof(UISubMenuWidgetEntityData, InfoBubbleButtonsVisible));
+    static_assert(0xD3 == offsetof(UISubMenuWidgetEntityData, Available));
+
+    /// RaceClient::UISubMenuDynamicWidgetEntityData : UISubMenuWidgetEntityData, size 0xE0.
+    /// Reflected.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct UISubMenuDynamicWidgetEntityData : UISubMenuWidgetEntityData {};
+    static_assert(0xE0 == sizeof(UISubMenuDynamicWidgetEntityData));
+
+    /// RaceClient::UISubMenuMapWidgetEntityData : UISubMenuDynamicWidgetEntityData, size 0x110.
+    /// Reflected.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct UISubMenuMapWidgetEntityData : UISubMenuDynamicWidgetEntityData {
+        float                       PointerSpeed;           ///< 0xE0
+        float                       SnapSpeed;              ///< 0xE4
+        float                       ZoomSpeed;              ///< 0xE8
+        float                       ZoomMaxMagnification;   ///< 0xEC
+        float                       ZoomMinMagnification;   ///< 0xF0
+        float                       StartZoomMagnification; ///< 0xF4
+        float                       AlignPanSpeed;          ///< 0xF8
+        float                       MapScreenVisibleWidth;  ///< 0xFC
+        float                       MapScreenVisibleHeight; ///< 0x100
+        float                       MinDistanceToSnap;      ///< 0x104
+        float                       FrictionalForce;        ///< 0x108
+        bool                        InTutorial;             ///< 0x10C
+        std::array<std::byte, 0x03> _pad10D;
+    };
+    static_assert(0x110 == sizeof(UISubMenuMapWidgetEntityData));
+    static_assert(0xE0 == offsetof(UISubMenuMapWidgetEntityData, PointerSpeed));
+    static_assert(0xE4 == offsetof(UISubMenuMapWidgetEntityData, SnapSpeed));
+    static_assert(0xE8 == offsetof(UISubMenuMapWidgetEntityData, ZoomSpeed));
+    static_assert(0xEC == offsetof(UISubMenuMapWidgetEntityData, ZoomMaxMagnification));
+    static_assert(0xF0 == offsetof(UISubMenuMapWidgetEntityData, ZoomMinMagnification));
+    static_assert(0xF4 == offsetof(UISubMenuMapWidgetEntityData, StartZoomMagnification));
+    static_assert(0xF8 == offsetof(UISubMenuMapWidgetEntityData, AlignPanSpeed));
+    static_assert(0xFC == offsetof(UISubMenuMapWidgetEntityData, MapScreenVisibleWidth));
+    static_assert(0x100 == offsetof(UISubMenuMapWidgetEntityData, MapScreenVisibleHeight));
+    static_assert(0x104 == offsetof(UISubMenuMapWidgetEntityData, MinDistanceToSnap));
+    static_assert(0x108 == offsetof(UISubMenuMapWidgetEntityData, FrictionalForce));
+    static_assert(0x10C == offsetof(UISubMenuMapWidgetEntityData, InTutorial));
+
     static_assert(0x10 == sizeof(games::nfs::rivals::Vector4));
     static_assert(0x10 == alignof(games::nfs::rivals::Vector4));
 
@@ -1579,6 +1750,34 @@ namespace games::nfs::rivals::fb {
     static_assert(0x3E8 == offsetof(ClientRaceVehicleEntity, Body));
     static_assert(0x618 == offsetof(ClientRaceVehicleEntity, Component));
     static_assert(0x2350 == offsetof(ClientRaceVehicleEntity, Acceleration));
+
+    /// RaceClient::ClientUISubMenuMapWidgetEntity : ClientUISubMenuDynamicWidgetEntity, size 0x590.
+    /// Reflected; fields from overlay.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct ClientUISubMenuMapWidgetEntity : ClientUISubMenuDynamicWidgetEntity {
+        std::array<std::byte, 0x70> _pad2F0;
+        games::nfs::rivals::Vector4 CursorPosition; ///< 0x360 (overlay): The map cursor's position:
+                                                    ///< MAP_CURSOR_MOVE addps xmm1, [rbx+1D0h];
+                                                    ///< movaps [rbx+1D0h], xmm1 adds the velocity
+                                                    ///< times the frame time squared, rbx being
+                                                    ///< SecondaryVtable's address.
+        std::array<std::byte, 0x20> _pad370;
+        games::nfs::rivals::Vector4 CursorVelocity; ///< 0x390 (overlay): The map cursor's velocity,
+                                                    ///< per frame: MAP_CURSOR_DECAY mulps xmm0,
+                                                    ///< [rbx+200h] scales it by 1 -
+                                                    ///< FrictionalForce, MAP_CURSOR_IMPULSE addps
+                                                    ///< xmm2, [rbx+200h] adds the stick input, rbx
+                                                    ///< being SecondaryVtable's address.
+        std::array<std::byte, 0x154> _pad3A0;
+        float ZoomRate; ///< 0x4F4 (overlay): The map's zoom rate: the zoom update (sub_1409B4AF0,
+                        ///< MAP_ZOOM_STEP) mulss xmm2, [rcx+4F4h] times the frame time squared,
+                        ///< added to the zoom at +0x4E8.
+        std::array<std::byte, 0x98> _pad4F8;
+    };
+    static_assert(0x590 == sizeof(ClientUISubMenuMapWidgetEntity));
+    static_assert(0x360 == offsetof(ClientUISubMenuMapWidgetEntity, CursorPosition));
+    static_assert(0x390 == offsetof(ClientUISubMenuMapWidgetEntity, CursorVelocity));
+    static_assert(0x4F4 == offsetof(ClientUISubMenuMapWidgetEntity, ZoomRate));
 
     /// WheelNFS, size unknown. From overlay.
     /// A race car wheel. Its vtable holds getFrameInterpolationState (sub_1405790F0,

@@ -1,5 +1,6 @@
 #include "games/nfs/rivals/hooks/map_cursor.hpp"
 
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -9,9 +10,10 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
-#include "core/mem/write.hpp"
+#include "core/mem/lifetime.hpp"
 
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
@@ -33,8 +35,10 @@ namespace games::nfs::rivals {
             return regs.xmm10.f32[0] / k_map_frame_time;
         }
 
+        // Share of the cursor velocity lost per frame.
         auto friction(const mem::Registers &regs) -> float {
-            return mem::read<float>(regs.rsi + k_map_data_friction);
+            return mem::start_lifetime_as<const fb::UISubMenuMapWidgetEntityData>(regs.rsi)
+                ->FrictionalForce;
         }
 
         // Before the cursor velocity is scaled by xmm7 = 1 - FrictionalForce.

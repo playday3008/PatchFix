@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 
 #include <algorithm>
@@ -19,9 +18,6 @@
 namespace games::nfs::rivals {
     /// Frame time the map's cursor and zoom were tuned for.
     inline constexpr float k_map_frame_time = 1.0F / 30.0F;
-    /// `UISubMenuMapWidgetEntityData::FrictionalForce`: share of the cursor velocity lost per
-    /// frame.
-    inline constexpr std::size_t k_map_data_friction = 0x108;
 
     /// Share of a velocity left after `frames` frames (possibly fractional) that each keep
     /// `1 - friction` of it. A friction outside [0, 1] keeps all or nothing, since a negative base
