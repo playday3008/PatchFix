@@ -101,24 +101,37 @@ def _find_clang_format_style(output: Path) -> Path:
     raise _CliError(msg)
 
 
+_FORMAT_PASSES = 4
+
+
 def _clang_format(text: str, output: Path, binary: Path | None) -> str:
+    """Format until a pass changes nothing.
+
+    One pass is not always a fixed point: clang-format can realign trailing comments differently
+    once the first pass has moved them, and the repo's format check runs it again.
+    """
     exe = shutil.which(str(binary) if binary is not None else "clang-format")
     if exe is None:
         msg = f"clang-format not found ({binary or 'PATH'}); install it or pass --no-format"
         raise _CliError(msg)
     style = _find_clang_format_style(output)
-    result = subprocess.run(  # noqa: S603 - fixed argument list, no shell
-        [exe, f"--style=file:{style}", f"--assume-filename={output}"],
-        input=text,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    if result.returncode != 0:
-        msg = f"clang-format failed ({result.returncode}): {result.stderr.strip()}"
-        raise _CliError(msg)
-    return result.stdout
+    for _ in range(_FORMAT_PASSES):
+        result = subprocess.run(  # noqa: S603 - fixed argument list, no shell
+            [exe, f"--style=file:{style}", f"--assume-filename={output}"],
+            input=text,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        if result.returncode != 0:
+            msg = f"clang-format failed ({result.returncode}): {result.stderr.strip()}"
+            raise _CliError(msg)
+        if result.stdout == text:
+            return text
+        text = result.stdout
+    msg = f"clang-format output did not settle after {_FORMAT_PASSES} passes"
+    raise _CliError(msg)
 
 
 def _generate(cfg: GameConfig, image: Image) -> str:

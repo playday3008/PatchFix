@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -275,6 +276,41 @@ def test_missing_clang_format_binary(tmp_path: Path, capsys: pytest.CaptureFixtu
     )
     assert code == 2
     assert "--no-format" in capsys.readouterr().err
+
+
+def fake_clang_format(tmp_path: Path, body: str) -> Path:
+    """An executable standing in for clang-format: `body` maps stdin text `s` to the output."""
+    (tmp_path / ".clang-format").write_text("", encoding="utf-8")
+    exe = tmp_path / "fake-clang-format"
+    exe.write_text(
+        f"#!{sys.executable} -I\nimport sys\ns = sys.stdin.read()\n{body}\nsys.stdout.write(s)\n",
+        encoding="utf-8",
+    )
+    exe.chmod(0o755)
+    return exe
+
+
+def test_formats_until_stable(tmp_path: Path) -> None:
+    # Like clang-format on some trailing-comment alignments: a second pass changes the output.
+    body = (
+        "s = s.replace('// 1\\n', '// 2\\n') if '// 1\\n' in s "
+        "else s if '// 2\\n' in s else s + '// 1\\n'"
+    )
+    exe = fake_clang_format(tmp_path, body)
+    dump = Dump(tmp_path)
+    cfg = write_config(tmp_path, dump)
+    assert main([str(cfg), "--dump", str(dump.path), "--clang-format", str(exe)]) == 0
+    text = (tmp_path / "out" / "structs.hpp").read_text(encoding="utf-8")
+    assert text.endswith("// 2\n")
+    assert main([str(cfg), "--dump", str(dump.path), "--clang-format", str(exe), "--check"]) == 0
+
+
+def test_format_that_never_settles(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    exe = fake_clang_format(tmp_path, "s += 'x'")
+    dump = Dump(tmp_path)
+    cfg = write_config(tmp_path, dump)
+    assert main([str(cfg), "--dump", str(dump.path), "--clang-format", str(exe)]) == 2
+    assert "did not settle" in capsys.readouterr().err
 
 
 def test_non_utf8_config_is_a_config_error(tmp_path: Path) -> None:
