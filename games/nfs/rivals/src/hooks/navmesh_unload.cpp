@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include <bit>
 #include <string_view>
 #include <utility>
 
@@ -10,9 +11,10 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
-#include "core/mem/write.hpp"
+#include "core/mem/lifetime.hpp"
 
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
@@ -28,6 +30,11 @@ namespace games::nfs::rivals {
         mem::MidHook g_hook;
 #pragma clang diagnostic pop
 
+        template<typename T>
+        auto addr(const T *object) -> std::uintptr_t {
+            return std::bit_cast<std::uintptr_t>(object);
+        }
+
         auto tracing() -> bool {
             auto &reg = registry();
             return reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get();
@@ -42,18 +49,17 @@ namespace games::nfs::rivals {
                 if (!registry().enabled<NavMeshUnloadHook>()) {
                     return;
                 }
-                const std::uintptr_t handle = regs.rbx + k_navmesh_entry_handle;
+                auto                &entry  = *mem::start_lifetime_as<fb::NavMeshEntry>(regs.rbx);
+                const std::uintptr_t handle = addr(&entry.Handle);
                 if (tracing()) {
                     // The handle points at NavPower's record of the resource, whose flags hold
                     // its state in bits 24-27 and its reference count below.
-                    const auto record = mem::read<std::uintptr_t>(handle);
-                    const auto flags =
-                        record != 0 ? mem::read<std::uint32_t>(record + k_navpower_record_flags)
-                                    : 0;
+                    const fb::NavPowerRecord *const record = entry.Handle;
+                    const auto                      flags  = record != nullptr ? record->Flags : 0;
                     logger::get()->info(
                         "[Trace] navmesh unload entry={:#x} record={:#x} state={} refs={} tid={}",
                         regs.rbx,
-                        record,
+                        addr(record),
                         (flags >> 24U) & 0xFU,
                         flags & 0xFFFFFFU,
                         GetCurrentThreadId());

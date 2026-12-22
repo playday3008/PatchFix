@@ -27,6 +27,7 @@ namespace games::nfs::rivals::fb {
     struct DxDisplaySettings;
     struct LocalServer;
     struct MixGroupEntry;
+    struct NavPowerRecord;
     struct Peer;
     struct PeerManager;
     struct PhysicsSettings;
@@ -797,6 +798,31 @@ namespace games::nfs::rivals::fb {
                              ///< MOVIE_POLL_PLAYER mov rcx, [rdi+8]; test rcx, rcx.
     };
     static_assert(0x08 == offsetof(MovieSlot, Player));
+
+    /// NavMeshEntry, size unknown. From overlay.
+    /// An entry of the navmesh manager's list, in rbx through its unregister (sub_140AA14A0,
+    /// NAVMESH_UNREGISTER_QUEUE), which finds it by the navmesh's 16-byte id at +0x10.
+    struct NavMeshEntry {
+        std::array<std::byte, 0x20> _pad00;
+        NavPowerRecord *Handle; ///< 0x20 (overlay): NavPower handle of the resource added for the
+                                ///< navmesh, a pointer to NavPower's record of it. The unregister
+                                ///< queues its address (lea rcx, [rbx+20h]); bfx::RemoveResource
+                                ///< (NAVPOWER_REMOVE_RESOURCE) takes such an address and reads the
+                                ///< record from it (sub_1410AD880: mov rdi, [rdi]).
+    };
+    static_assert(0x20 == offsetof(NavMeshEntry, Handle));
+
+    /// NavPowerRecord, size unknown. From overlay.
+    /// NavPower's record of a resource, behind a NavPower handle.
+    struct NavPowerRecord {
+        std::array<std::byte, 0x08> _pad00;
+        std::uint32_t Flags; ///< 0x08 (overlay): State in bits 24-27, reference count in bits 0-23:
+                             ///< RemoveResource's worker (sub_1410AD880) mov eax, [rdi+8]; shl eax,
+                             ///< 4; sar eax, 1Ch reads the state and rewrites it with and dword ptr
+                             ///< [rdi+8], 0F4FFFFFFh; or dword ptr [rdi+8], 4000000h. The reference
+                             ///< count is carried from the hook; no direct reference found.
+    };
+    static_assert(0x08 == offsetof(NavPowerRecord, Flags));
 
     /// PeerManager, size unknown. From overlay.
     /// The client context's peer manager.

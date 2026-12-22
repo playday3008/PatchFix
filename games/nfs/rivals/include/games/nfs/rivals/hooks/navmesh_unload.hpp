@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -14,11 +13,6 @@
 #include "games/nfs/rivals/game_data.hpp"
 
 namespace games::nfs::rivals {
-    /// Navmesh manager entry: the NavPower handle of the resource added for that navmesh.
-    inline constexpr std::size_t k_navmesh_entry_handle = 0x20;
-    /// NavPower resource record: state (bits 24-27) and reference count (bits 0-23).
-    inline constexpr std::size_t k_navpower_record_flags = 0x08;
-
     /// Fixes a crash in the AI's navigation after world streaming. Each streamed world section
     /// adds its navmesh to NavPower when it loads. When it unloads, the game only queues the
     /// removal: the navmesh manager hands one queued removal per update to a worker thread,
