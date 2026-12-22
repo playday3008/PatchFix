@@ -95,6 +95,7 @@ namespace games::nfs::rivals {
             if (settings == nullptr) {
                 return normal;
             }
+            // The resolution the player chose in the options menu.
             const std::uint32_t width  = settings->FullscreenWidth;
             const std::uint32_t height = settings->FullscreenHeight;
             if (width == 0 || height == 0) {
@@ -300,6 +301,9 @@ namespace games::nfs::rivals {
                     g_fullscreen.record(set != 0);
                 }
                 const bool on = enabled();
+                // Each frame the renderer enters exclusive mode while Fullscreen is set and the
+                // window is active, and leaves it otherwise. The options menu, Alt+Enter and the
+                // profile load write it; it is saved to the profile.
                 g_fullscreen.apply(settings->Fullscreen, on ? std::optional(false) : std::nullopt);
                 std::int8_t game = -1;
                 if (const auto seen = g_fullscreen.game()) {

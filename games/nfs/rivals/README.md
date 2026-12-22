@@ -106,3 +106,5 @@ The hooks read the game's objects through `include/games/nfs/rivals/structs.hpp`
 uv run frostbite-structs games/nfs/rivals/frostbite/config.toml --dump <NFS14 dump>
 uv run frostbite-structs games/nfs/rivals/frostbite/config.toml --dump <NFS14 dump> --check
 ```
+
+A signature in `game_data.hpp` that embeds an overlay field's offset gets a `patterns::encodes` assert in `src/layout_checks.cpp`, so moving the field fails the build instead of leaving the signature stale.

@@ -123,13 +123,18 @@ namespace hooks {
                     unlock ? std::optional(nr::frame_cap_value(cfg->background_cap.get()))
                            : std::nullopt);
                 const bool catch_up = cfg != nullptr && catches_up();
+                // Takes effect only with ForceSinglePlayerFixedTick, which the client sets when a
+                // single-player level starts: it then caps a frame's time step at one tick.
                 g_tracked.single_player_fixed_tick.apply(settings.EnableSinglePlayerFixedTick,
                                                          catch_up ? std::optional(false)
                                                                   : std::nullopt);
+                // ClampTicks: most ticks run in one frame; ticks due beyond it are dropped, so a
+                // frame slower than that slows the game. 1 in the shipped data.
                 g_tracked.clamp_ticks.apply(
                     settings.ClampTicks,
                     catch_up ? std::optional(nr::catch_up_ticks(g_sim_rate.load())) : std::nullopt);
             } else if (type_info == g_targets.renderdevice) {
+                // VSyncEnable is read on every Present.
                 g_tracked.vsync.apply(
                     mem::start_lifetime_as<fb::DxDisplaySettings>(object)->VSyncEnable,
                     cfg != nullptr ? nr::vsync_value(cfg->vsync.get()) : std::nullopt);
