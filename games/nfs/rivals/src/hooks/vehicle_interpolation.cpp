@@ -23,12 +23,14 @@
 #include "core/diagnostics/seh_guard.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/tick_camera.hpp"
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 #include "games/nfs/rivals/transform_interp.hpp"
 
 namespace games::nfs::rivals {
@@ -40,10 +42,10 @@ namespace games::nfs::rivals {
 
         /// `ProxyPropertyWriter<LinearTransform>::operator=(writer, value)`: stores the value and
         /// copies it into every connected field. The value is read with aligned loads.
-        using SetProperty = void (*)(std::uintptr_t, const LinearTransform *);
+        using SetProperty = void (*)(fb::TransformPropertyWriter *, const LinearTransform *);
 
         /// Getter for a physics body's linear velocity (a zero vector while the body is inactive).
-        using GetVelocity = const Vector4 *(*)(std::uintptr_t);
+        using GetVelocity = const Vector4 *(*)(void *);
 
         SetTransform g_set_transform = nullptr;
         SetProperty  g_set_property  = nullptr;
@@ -330,11 +332,25 @@ namespace games::nfs::rivals {
             summarize_frames(now, dt, ticks);
         }
 
+        // The address of a game object, as the hook keys and compares them.
+        auto addr(const void *object) -> std::uintptr_t {
+            return std::bit_cast<std::uintptr_t>(object);
+        }
+
+        auto rvc(std::uintptr_t component) -> fb::ClientRaceVehicleComponent & {
+            return *mem::start_lifetime_as<fb::ClientRaceVehicleComponent>(component);
+        }
+
+        auto vehicle_entity(std::uintptr_t entity) -> const fb::ClientRaceVehicleEntity & {
+            return *mem::start_lifetime_as<const fb::ClientRaceVehicleEntity>(entity);
+        }
+
         auto root_slot(std::uintptr_t entity) -> std::uintptr_t {
-            const auto coll = mem::read<std::uintptr_t>(entity + k_entity_collection);
-            const auto slot = std::uintptr_t {mem::read<std::uint8_t>(coll + 9)} +
-                              (4 * std::uintptr_t {mem::read<std::uint8_t>(coll + 10)}) + 1;
-            return coll + (16 * slot);
+            const fb::ComponentCollection *const coll =
+                mem::start_lifetime_as<const fb::ComponentEntity>(entity)->Collection;
+            const auto slot =
+                std::uintptr_t {coll->EntryCount} + (4 * std::uintptr_t {coll->TransformCount}) + 1;
+            return addr(coll) + (16 * slot);
         }
 
         auto read_root(std::uintptr_t entity) -> LinearTransform {
@@ -347,16 +363,18 @@ namespace games::nfs::rivals {
         }
 
         auto read_cache(std::uintptr_t component) -> LinearTransform {
-            return mem::read<LinearTransform>(component + k_rvc_transform_cache);
+            return rvc(component).TransformCache;
         }
 
         // Records the velocity and acceleration a tick left on the vehicle, for the HUD sway.
         void record_motion(Vehicle &v) {
-            const auto body = mem::read<std::uintptr_t>(v.entity + k_vehicle_entity_body);
-            if (g_get_velocity != nullptr && body != 0) {
+            const auto &entity = vehicle_entity(v.entity);
+            void *const body   = entity.Body;
+            if (g_get_velocity != nullptr && body != nullptr) {
                 v.velocity.on_tick(*g_get_velocity(body));
             }
-            v.acceleration.on_tick(mem::read<Vector4>(v.entity + k_vehicle_entity_acceleration));
+            const Vector4 acceleration = entity.Acceleration;
+            v.acceleration.on_tick(acceleration);
         }
 
         // Records the state the latest sim tick left on the vehicle, noting whether it jumped.
@@ -370,19 +388,20 @@ namespace games::nfs::rivals {
 
         // The cache is a plain field the vehicle UI reads every frame to place its markers.
         void write_cache(std::uintptr_t component, const LinearTransform &t) {
-            mem::span_at<LinearTransform>(component + k_rvc_transform_cache, 1).front() = t;
+            rvc(component).TransformCache = t;
         }
 
-        void write_property(std::uintptr_t writer, const LinearTransform &t) {
+        void write_property(fb::TransformPropertyWriter &writer, const LinearTransform &t) {
             const LinearTransform copy = t;
-            g_set_property(writer, &copy);
+            g_set_property(&writer, &copy);
         }
 
         // Whether `component` and `entity` still point at each other, i.e. the vehicle is alive.
         auto linked(std::uintptr_t component, std::uintptr_t entity) -> bool {
-            const auto coll = mem::read<std::uintptr_t>(component + k_component_collection);
-            return coll != 0 && mem::read<std::uintptr_t>(coll) == entity &&
-                   mem::read<std::uintptr_t>(entity + k_vehicle_entity_component) == component;
+            const fb::ComponentCollection *const coll =
+                mem::start_lifetime_as<const fb::Component>(component)->Collection;
+            return coll != nullptr && addr(coll->Owner) == entity &&
+                   addr(vehicle_entity(entity).Component) == component;
         }
 
         auto active() -> bool {
@@ -424,7 +443,9 @@ namespace games::nfs::rivals {
                        mem::read<std::uintptr_t>(light + k_light_vehicle_component) != component;
             });
             for (const std::uintptr_t light : v.lights) {
-                write_property(light + k_light_body_property, body);
+                write_property(*mem::start_lifetime_as<fb::TransformPropertyWriter>(
+                                   light + k_light_body_property),
+                               body);
             }
         }
 
@@ -611,8 +632,8 @@ namespace games::nfs::rivals {
             for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
                 if (v.overwritten) {
                     write_root(v.entity, v.pose.sim());
-                    write_property(component + k_rvc_body_property, v.pose.sim());
-                    write_property(component + k_rvc_transform_property, v.cache_pose.sim());
+                    write_property(rvc(component).BodyProperty, v.pose.sim());
+                    write_property(rvc(component).TransformProperty, v.cache_pose.sim());
                     write_cache(component, v.cache_pose.sim());
                     v.overwritten = false;
                 }
@@ -641,11 +662,12 @@ namespace games::nfs::rivals {
                 if (vehicles().contains(component)) {
                     return;
                 }
-                const auto coll = mem::read<std::uintptr_t>(component + k_component_collection);
-                if (coll == 0) {
+                const fb::ComponentCollection *const coll =
+                    mem::start_lifetime_as<const fb::Component>(component)->Collection;
+                if (coll == nullptr) {
                     return;
                 }
-                const auto entity = mem::read<std::uintptr_t>(coll);
+                const auto entity = addr(coll->Owner);
                 if (entity != 0 && linked(component, entity)) {
                     vehicles().emplace(component,
                                        Vehicle {
@@ -778,7 +800,7 @@ namespace games::nfs::rivals {
                     const LinearTransform body = v.pose.frame(factor);
                     write_root(v.entity, body);
                     v.shown = body;
-                    write_property(component + k_rvc_body_property, body);
+                    write_property(rvc(component).BodyProperty, body);
                     write_lights(component, v, body);
                     if (g_aero_vtable != 0) {
                         write_aero(component, v, v.snapped ? 1.0F : factor);
@@ -790,7 +812,7 @@ namespace games::nfs::rivals {
                         queue_wheel_effects(component, v, ticked, body);
                     }
                     const LinearTransform transform = v.cache_pose.frame(factor);
-                    write_property(component + k_rvc_transform_property, transform);
+                    write_property(rvc(component).TransformProperty, transform);
                     write_cache(component, transform);
                     v.overwritten = true;
                 });

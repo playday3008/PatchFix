@@ -19,6 +19,7 @@ namespace games::nfs::rivals::fb {
     struct CinebotModeNode;
     struct CinebotModeState;
     struct CinebotTransitionData;
+    struct ComponentEntity;
     struct DxDisplaySettings;
 
     /// CameraUpdateInfo, size 0x20. From overlay.
@@ -97,6 +98,22 @@ namespace games::nfs::rivals::fb {
     static_assert(0x68 == offsetof(CinebotModeState, Transition));
     static_assert(0x80 == offsetof(CinebotModeState, TargetHandle));
     static_assert(0x88 == offsetof(CinebotModeState, Target));
+
+    /// ComponentCollection, size unknown. From overlay.
+    /// An entity's components and transforms. ENTITY_SET_TRANSFORM finds the root transform slot
+    /// from the two counts: coll + 16 * (EntryCount + 4 * TransformCount + 1).
+    struct ComponentCollection {
+        ComponentEntity *Owner; ///< 0x00 (overlay): The entity the collection belongs to.
+        std::array<std::byte, 0x01> _pad08;
+        std::uint8_t EntryCount;     ///< 0x09 (overlay): Number of 16-byte entries before the root
+                                     ///< slot: ENTITY_SET_TRANSFORM movzx r10d, byte ptr [r11+9].
+        std::uint8_t TransformCount; ///< 0x0A (overlay): Number of 64-byte transforms before the
+                                     ///< root slot: ENTITY_SET_TRANSFORM movzx r9d, byte ptr
+                                     ///< [r11+0Ah].
+    };
+    static_assert(0x00 == offsetof(ComponentCollection, Owner));
+    static_assert(0x09 == offsetof(ComponentCollection, EntryCount));
+    static_assert(0x0A == offsetof(ComponentCollection, TransformCount));
 
     /// Core::DataContainer, size 0x10. Reflected.
     struct DataContainer {
@@ -210,6 +227,17 @@ namespace games::nfs::rivals::fb {
     static_assert(0x08 == sizeof(EntityBusPeer));
     static_assert(0x00 == offsetof(EntityBusPeer, vtable));
 
+    /// Entity::Component : EntityBusPeer, size 0x20. Reflected; fields from overlay.
+    struct Component : EntityBusPeer {
+        ComponentCollection *Collection; ///< 0x08 (overlay): The collection of the entity the
+                                         ///< component belongs to, whose Owner is that entity: the
+                                         ///< VehicleInterpolation hook finds a race vehicle's
+                                         ///< entity through it.
+        std::array<std::byte, 0x10> _pad10;
+    };
+    static_assert(0x20 == sizeof(Component));
+    static_assert(0x08 == offsetof(Component, Collection));
+
     /// Entity::Entity : EntityBusPeer, size 0x20. Reflected.
     struct Entity : EntityBusPeer {
         std::array<std::byte, 0x18> _pad08;
@@ -226,6 +254,24 @@ namespace games::nfs::rivals::fb {
     };
     static_assert(0x110 == sizeof(CinebotCameraModeEntity));
     static_assert(0x28 == offsetof(CinebotCameraModeEntity, Data));
+
+    /// GameCommon::GameComponent : Component, size 0x30. Reflected.
+    struct GameComponent : Component {
+        std::array<std::byte, 0x10> _pad20;
+    };
+    static_assert(0x30 == sizeof(GameComponent));
+
+    /// GameClient::ClientGameComponent : GameComponent, size 0x38. Reflected.
+    struct ClientGameComponent : GameComponent {
+        std::array<std::byte, 0x08> _pad30;
+    };
+    static_assert(0x38 == sizeof(ClientGameComponent));
+
+    /// GameClient::ClientPartComponent : ClientGameComponent, size 0xC0. Reflected.
+    struct ClientPartComponent : ClientGameComponent {
+        std::array<std::byte, 0x88> _pad38;
+    };
+    static_assert(0xC0 == sizeof(ClientPartComponent));
 
     /// Core::GameDataContainer : DataContainer, size 0x10. Reflected.
     struct GameDataContainer : DataContainer {};
@@ -292,6 +338,44 @@ namespace games::nfs::rivals::fb {
                                             ///< RenderDevice.
     };
     static_assert(0x78 == offsetof(Renderer, DisplaySettings));
+
+    /// Entity::SpatialEntity : Entity, size 0x28. Reflected.
+    struct SpatialEntity : Entity {
+        std::array<std::byte, 0x08> _pad20;
+    };
+    static_assert(0x28 == sizeof(SpatialEntity));
+
+    /// Entity::ComponentEntity : SpatialEntity, size 0x40. Reflected; fields from overlay.
+    struct ComponentEntity : SpatialEntity {
+        std::array<std::byte, 0x10> _pad28;
+        ComponentCollection *Collection; ///< 0x38 (overlay): The entity's component collection,
+                                         ///< whose root slot holds the entity's world transform:
+                                         ///< ENTITY_SET_TRANSFORM mov r11, [rcx+38h].
+    };
+    static_assert(0x40 == sizeof(ComponentEntity));
+    static_assert(0x38 == offsetof(ComponentEntity, Collection));
+
+    /// GameCommon::GameComponentEntity : ComponentEntity, size 0x58. Reflected.
+    struct GameComponentEntity : ComponentEntity {
+        std::array<std::byte, 0x18> _pad40;
+    };
+    static_assert(0x58 == sizeof(GameComponentEntity));
+
+    /// GameClient::ClientGameComponentEntity : GameComponentEntity, size 0x58. Reflected.
+    struct ClientGameComponentEntity : GameComponentEntity {};
+    static_assert(0x58 == sizeof(ClientGameComponentEntity));
+
+    /// GameClient::ClientPhysicsEntity : ClientGameComponentEntity, size 0x68. Reflected.
+    struct ClientPhysicsEntity : ClientGameComponentEntity {
+        std::array<std::byte, 0x10> _pad58;
+    };
+    static_assert(0x68 == sizeof(ClientPhysicsEntity));
+
+    /// GameClient::ClientControllableEntity : ClientPhysicsEntity, size 0x180. Reflected.
+    struct ClientControllableEntity : ClientPhysicsEntity {
+        std::array<std::byte, 0x118> _pad68;
+    };
+    static_assert(0x180 == sizeof(ClientControllableEntity));
 
     /// Core::SystemSettings : DataContainer, size 0x20. Reflected.
     struct SystemSettings : DataContainer {
@@ -686,6 +770,52 @@ namespace games::nfs::rivals::fb {
     static_assert(0x78 == offsetof(CinebotCameraVtable, PostSimUpdate));
     static_assert(0x80 == offsetof(CinebotCameraVtable, PostFrameUpdate));
 
+    /// TransformPropertyWriter, size 0x68. From overlay.
+    /// ProxyPropertyWriter\<LinearTransform>: publishes a transform to the fields its data
+    /// connects. TRANSFORM_PROPERTY_ASSIGN stores the value at +0x20..+0x60 with aligned stores and
+    /// reads +0x60 and +8, so 0x68 is the least size the code shows; the race vehicle component's
+    /// two writers are 0x70 apart.
+    struct TransformPropertyWriter {
+        std::array<std::byte, 0x68> _pad00;
+    };
+    static_assert(0x68 == sizeof(TransformPropertyWriter));
+
+    /// RaceClient::ClientRaceVehicleComponent : ClientPartComponent, size 0x13D0. Reflected; fields
+    /// from overlay.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct ClientRaceVehicleComponent : ClientPartComponent {
+        std::array<std::byte, 0x5C0> _padC0;
+        void *Handler; ///< 0x680 (overlay): A 0x120-byte object the component creates
+                       ///< (sub_1408208B0, constructed by sub_140819CD0, also stored at +0x688);
+                       ///< RVC_AFTER_ROOT_RESET calls its slot 7 (mov rcx, [rcx+680h]; call qword
+                       ///< ptr [rax+38h]) before resetting the root. Type unnamed: its vtable
+                       ///< carries no type info.
+        std::array<std::byte, 0xD8> _pad688;
+        TransformPropertyWriter     TransformProperty; ///< 0x760 (overlay): Publishes
+                                                       ///< RaceVehicleTransform, the simulated
+                                                       ///< transform, world-space marked, every sim
+                                                       ///< tick to the nodes the component's data
+                                                       ///< connects.
+        std::array<std::byte, 0x08> _pad7C8;
+        TransformPropertyWriter     BodyProperty; ///< 0x7D0 (overlay): Publishes
+                                                  ///< RaceVehicleBodyTransform, the physics body
+                                                  ///< transform, the same pose as the entity root,
+                                                  ///< every sim tick.
+        std::array<std::byte, 0xB28>        _pad838;
+        games::nfs::rivals::LinearTransform TransformCache; ///< 0x1360 (overlay):
+                                                            ///< m_raceVehicleTransformCache: the
+                                                            ///< value TransformProperty published
+                                                            ///< on the latest tick, a plain field
+                                                            ///< the vehicle UI reads every frame to
+                                                            ///< place its markers.
+        std::array<std::byte, 0x30>         _pad13A0;
+    };
+    static_assert(0x13D0 == sizeof(ClientRaceVehicleComponent));
+    static_assert(0x680 == offsetof(ClientRaceVehicleComponent, Handler));
+    static_assert(0x760 == offsetof(ClientRaceVehicleComponent, TransformProperty));
+    static_assert(0x7D0 == offsetof(ClientRaceVehicleComponent, BodyProperty));
+    static_assert(0x1360 == offsetof(ClientRaceVehicleComponent, TransformCache));
+
     /// Core::Vec2, size 0x08. Reflected.
     struct alignas(4) Vec2 {
         float x; ///< 0x00
@@ -743,6 +873,33 @@ namespace games::nfs::rivals::fb {
     static_assert(0x62 == offsetof(CinebotCameraModeEntityData, InheritControllers));
     static_assert(0x63 == offsetof(CinebotCameraModeEntityData, InheritDefaultTransition));
     static_assert(0x64 == offsetof(CinebotCameraModeEntityData, ContinuallyTestEvenAfterFailure));
+
+    static_assert(0x10 == sizeof(games::nfs::rivals::Vector4));
+    static_assert(0x10 == alignof(games::nfs::rivals::Vector4));
+
+    /// RaceClient::ClientRaceVehicleEntity : ClientControllableEntity, size 0x2390. Reflected;
+    /// fields from overlay.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct ClientRaceVehicleEntity : ClientControllableEntity {
+        std::array<std::byte, 0x268> _pad180;
+        void *Body; ///< 0x3E8 (overlay): The vehicle's physics body, whose linear velocity (a zero
+                    ///< vector while the body is inactive) the HUD sway reads through the getter
+                    ///< called before HUD_SWAY_VELOCITY.
+        std::array<std::byte, 0x228>  _pad3F0;
+        ClientRaceVehicleComponent   *Component; ///< 0x618 (overlay): The vehicle's race vehicle
+                                                 ///< component, which points back at the entity
+                                                 ///< through its Collection.
+        std::array<std::byte, 0x1D30> _pad620;
+        games::nfs::rivals::Vector4 Acceleration; ///< 0x2350 (overlay): The vehicle's acceleration,
+                                                  ///< which the HUD sway reads every frame:
+                                                  ///< HUD_SWAY_ACCELERATION movaps xmm3,
+                                                  ///< [rdi+2350h].
+        std::array<std::byte, 0x30> _pad2360;
+    };
+    static_assert(0x2390 == sizeof(ClientRaceVehicleEntity));
+    static_assert(0x3E8 == offsetof(ClientRaceVehicleEntity, Body));
+    static_assert(0x618 == offsetof(ClientRaceVehicleEntity, Component));
+    static_assert(0x2350 == offsetof(ClientRaceVehicleEntity, Acceleration));
 
 #pragma clang diagnostic pop
 } // namespace games::nfs::rivals::fb

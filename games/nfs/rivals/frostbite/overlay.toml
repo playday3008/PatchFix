@@ -67,3 +67,43 @@ fields = [
 fields = [
   { name = "Data", offset = 0x28, type = "ptr<CinebotCameraModeEntityData>", note = "The entity's data, whose IsInsertShot marks modes that cut away from the car to a shot of their own." },
 ]
+
+# Vehicle
+
+[Component]
+fields = [
+  { name = "Collection", offset = 0x08, type = "ptr<ComponentCollection>", note = "The collection of the entity the component belongs to, whose Owner is that entity: the VehicleInterpolation hook finds a race vehicle's entity through it." },
+]
+
+[ComponentEntity]
+fields = [
+  { name = "Collection", offset = 0x38, type = "ptr<ComponentCollection>", note = "The entity's component collection, whose root slot holds the entity's world transform: ENTITY_SET_TRANSFORM mov r11, [rcx+38h]." },
+]
+
+[ComponentCollection]
+note = "An entity's components and transforms. ENTITY_SET_TRANSFORM finds the root transform slot from the two counts: coll + 16 * (EntryCount + 4 * TransformCount + 1)."
+fields = [
+  { name = "Owner", offset = 0x00, type = "ptr<ComponentEntity>", note = "The entity the collection belongs to." },
+  { name = "EntryCount", offset = 0x09, type = "u8", note = "Number of 16-byte entries before the root slot: ENTITY_SET_TRANSFORM movzx r10d, byte ptr [r11+9]." },
+  { name = "TransformCount", offset = 0x0A, type = "u8", note = "Number of 64-byte transforms before the root slot: ENTITY_SET_TRANSFORM movzx r9d, byte ptr [r11+0Ah]." },
+]
+
+[TransformPropertyWriter]
+size = 0x68
+note = "ProxyPropertyWriter<LinearTransform>: publishes a transform to the fields its data connects. TRANSFORM_PROPERTY_ASSIGN stores the value at +0x20..+0x60 with aligned stores and reads +0x60 and +8, so 0x68 is the least size the code shows; the race vehicle component's two writers are 0x70 apart."
+fields = []
+
+[ClientRaceVehicleEntity]
+fields = [
+  { name = "Body", offset = 0x3E8, type = "ptr<void>", note = "The vehicle's physics body, whose linear velocity (a zero vector while the body is inactive) the HUD sway reads through the getter called before HUD_SWAY_VELOCITY." },
+  { name = "Component", offset = 0x618, type = "ptr<ClientRaceVehicleComponent>", note = "The vehicle's race vehicle component, which points back at the entity through its Collection." },
+  { name = "Acceleration", offset = 0x2350, type = "Vec4", note = "The vehicle's acceleration, which the HUD sway reads every frame: HUD_SWAY_ACCELERATION movaps xmm3, [rdi+2350h]." },
+]
+
+[ClientRaceVehicleComponent]
+fields = [
+  { name = "Handler", offset = 0x680, type = "ptr<void>", note = "A 0x120-byte object the component creates (sub_1408208B0, constructed by sub_140819CD0, also stored at +0x688); RVC_AFTER_ROOT_RESET calls its slot 7 (mov rcx, [rcx+680h]; call qword ptr [rax+38h]) before resetting the root. Type unnamed: its vtable carries no type info." },
+  { name = "TransformProperty", offset = 0x760, type = "TransformPropertyWriter", note = "Publishes RaceVehicleTransform, the simulated transform, world-space marked, every sim tick to the nodes the component's data connects." },
+  { name = "BodyProperty", offset = 0x7D0, type = "TransformPropertyWriter", note = "Publishes RaceVehicleBodyTransform, the physics body transform, the same pose as the entity root, every sim tick." },
+  { name = "TransformCache", offset = 0x1360, type = "LinearTransform", note = "m_raceVehicleTransformCache: the value TransformProperty published on the latest tick, a plain field the vehicle UI reads every frame to place its markers." },
+]

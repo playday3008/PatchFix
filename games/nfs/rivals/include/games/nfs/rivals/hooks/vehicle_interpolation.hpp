@@ -18,26 +18,6 @@
 #include "games/nfs/rivals/transform_interp.hpp"
 
 namespace games::nfs::rivals {
-    /// `ClientRaceVehicleComponent` -> its `ClientRaceVehicleEntity`, through the component
-    /// collection: `entity = **(component + 8)`.
-    inline constexpr std::size_t k_component_collection = 0x08;
-    /// `ClientRaceVehicleEntity` -> its race vehicle component, used to check the link above.
-    inline constexpr std::size_t k_vehicle_entity_component = 0x618;
-    /// Entity -> component collection, whose root slot holds the entity's world transform.
-    inline constexpr std::size_t k_entity_collection = 0x38;
-    /// `ClientRaceVehicleComponent` property writers the game publishes every sim tick to the
-    /// nodes its data connects: `RaceVehicleTransform` (the simulated transform, world-space
-    /// marked) and `RaceVehicleBodyTransform` (the physics body transform, the same pose as the
-    /// entity root).
-    inline constexpr std::size_t k_rvc_transform_property = 0x760;
-    inline constexpr std::size_t k_rvc_body_property      = 0x7D0;
-    /// `ClientRaceVehicleComponent::m_raceVehicleTransformCache`, the value published through
-    /// `k_rvc_transform_property` on the latest tick; the vehicle UI places its markers from it.
-    inline constexpr std::size_t k_rvc_transform_cache = 0x1360;
-    /// `ClientRaceVehicleEntity`: its physics body (whose linear velocity the HUD sway reads) and
-    /// its acceleration.
-    inline constexpr std::size_t k_vehicle_entity_body         = 0x3E8;
-    inline constexpr std::size_t k_vehicle_entity_acceleration = 0x2350;
     /// `ClientRaceLightComponent`: its `ClientRaceVehicleComponent`, and the writer of the body
     /// transform its lights (headlight beams among them) follow, published only on sim ticks.
     inline constexpr std::size_t k_light_vehicle_component = 0x180;

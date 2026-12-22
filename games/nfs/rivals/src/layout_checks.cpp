@@ -71,6 +71,24 @@ namespace games::nfs::rivals {
                                             offsetof(fb::CinebotModeState, TargetHandle),
                                         1));
 
+        // Vehicle
+
+        // mov r11, [rcx+38h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "ENTITY_SET_TRANSFORM"),
+                                        13,
+                                        offsetof(fb::ComponentEntity, Collection),
+                                        1));
+        // movaps xmm3, [rdi+2350h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "HUD_SWAY_ACCELERATION"),
+                                        3,
+                                        offsetof(fb::ClientRaceVehicleEntity, Acceleration),
+                                        4));
+        // mov rcx, [rcx+680h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "RVC_AFTER_ROOT_RESET"),
+                                        12,
+                                        offsetof(fb::ClientRaceVehicleComponent, Handler),
+                                        4));
+
 #pragma clang diagnostic pop
     } // namespace
 } // namespace games::nfs::rivals
