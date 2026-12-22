@@ -159,6 +159,34 @@ namespace games::nfs::rivals {
                                         offsetof(fb::EmitterManager, TimeScale),
                                         4));
 
+        // movzx ecx, word ptr [rdx+20h]; imul ecx, [r11+16F8h]; add rcx, [r11+16F0h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MIX_GROUP_PAUSE"),
+                                        11,
+                                        offsetof(fb::MixGroup, GroupIndex),
+                                        1));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MIX_GROUP_PAUSE"),
+                                        20,
+                                        offsetof(fb::AudioMixer, GroupStride),
+                                        4));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MIX_GROUP_PAUSE"),
+                                        27,
+                                        offsetof(fb::AudioMixer, GroupStates),
+                                        4));
+        // movzx eax, byte ptr [rcx+52h]; ...; cmp byte ptr [rcx+88h], 0
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "GINSU_RENDER_ACTIVE"),
+                                        3,
+                                        offsetof(fb::GinsuPlayer, Channels),
+                                        1));
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "GINSU_RENDER_ACTIVE"),
+                                        18,
+                                        offsetof(fb::GinsuPlayer, HasData),
+                                        4));
+        // cmp [rcx+128h], dl
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "WIDGET_SET_SHOWN"),
+                                        18,
+                                        offsetof(fb::ClientRaceUIWidgetEntity, Shown),
+                                        4));
+
 #pragma clang diagnostic pop
     } // namespace
 } // namespace games::nfs::rivals

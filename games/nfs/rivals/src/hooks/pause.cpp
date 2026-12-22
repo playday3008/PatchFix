@@ -171,6 +171,19 @@ namespace games::nfs::rivals {
             return {};
         }
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+        // The mixer's fields mix_groups() reads, GroupStates through GroupCount.
+        constexpr std::size_t k_mixer_group_fields = offsetof(fb::AudioMixer, GroupCount) +
+                                                     sizeof(fb::AudioMixer::GroupCount) -
+                                                     offsetof(fb::AudioMixer, GroupStates);
+        // A group's fields mix_groups() reads, Name through ParentGroupIndex.
+        constexpr std::size_t k_mix_group_first  = offsetof(fb::MixGroup, Name);
+        constexpr std::size_t k_mix_group_fields = offsetof(fb::MixGroup, ParentGroupIndex) +
+                                                   sizeof(fb::MixGroup::ParentGroupIndex) -
+                                                   k_mix_group_first;
+#pragma clang diagnostic pop
+
         struct MixGroup {
             std::uintptr_t group {};
             std::uint16_t  index {};
@@ -181,27 +194,30 @@ namespace games::nfs::rivals {
         // The mixer's groups after the root, as far as they can be read.
         auto mix_groups(std::uintptr_t mixer) -> std::vector<MixGroup> {
             std::vector<MixGroup> groups;
-            if (!readable(mixer + k_mixer_groups, 0x14)) {
+            if (!readable(mixer + offsetof(fb::AudioMixer, GroupStates), k_mixer_group_fields)) {
                 return groups;
             }
-            const auto              table  = mem::read<std::uintptr_t>(mixer + k_mixer_groups);
-            const auto              stride = mem::read<std::uint32_t>(mixer + k_mixer_group_stride);
-            const auto              count  = mem::read<std::uint32_t>(mixer + k_mixer_group_count);
+            const auto             &fields = *mem::start_lifetime_as<const fb::AudioMixer>(mixer);
+            const auto              table  = addr(fields.GroupStates);
+            const auto              stride = fields.GroupStride;
+            const auto              count  = fields.GroupCount;
             constexpr std::uint32_t k_max_groups = 512;
+            // Entries are GroupStride bytes apart, not sizeof(MixGroupEntry).
             for (std::uint32_t i = 1; i <= count && i < k_max_groups; ++i) {
                 const auto entry = table + (std::uintptr_t {i} * stride);
                 if (!readable(entry, sizeof(std::uintptr_t))) {
                     break;
                 }
-                const auto group = mem::read<std::uintptr_t>(entry);
-                if (!readable(group + k_mix_group_name, 0x14)) {
+                const fb::MixGroup *group =
+                    mem::start_lifetime_as<const fb::MixGroupEntry>(entry)->Group;
+                if (!readable(addr(group) + k_mix_group_first, k_mix_group_fields)) {
                     continue;
                 }
                 groups.push_back({
-                    .group  = group,
-                    .index  = mem::read<std::uint16_t>(group + k_mix_group_index),
-                    .parent = mem::read<std::uint16_t>(group + k_mix_group_parent),
-                    .name   = readable_text(mem::read<std::uintptr_t>(group + k_mix_group_name)),
+                    .group  = addr(group),
+                    .index  = group->GroupIndex,
+                    .parent = group->ParentGroupIndex,
+                    .name   = readable_text(addr(group->Name)),
                 });
             }
             return groups;
@@ -563,27 +579,26 @@ namespace games::nfs::rivals {
                 if (!frozen()) {
                     return;
                 }
-                const std::uintptr_t player  = regs.rbx;
-                const std::uintptr_t context = regs.r13;
-                if (mem::read<std::uint8_t>(player + k_ginsu_has_data) == 0) {
+                const auto &player  = *mem::start_lifetime_as<const fb::GinsuPlayer>(regs.rbx);
+                auto       &context = *mem::start_lifetime_as<fb::GinsuRenderContext>(regs.r13);
+                if (player.HasData == 0) {
                     return;
                 }
-                const auto samples  = mem::read<std::int32_t>(player + k_ginsu_samples_requested);
-                const auto channels = mem::read<std::uint8_t>(player + k_ginsu_channels);
-                const auto buffer   = mem::read<std::uintptr_t>(context + k_render_output);
-                const auto data     = mem::read<std::uintptr_t>(buffer + k_audio_buffer_data);
-                const auto stride   = mem::read<std::uint16_t>(buffer + k_audio_buffer_stride);
+                const auto             samples  = player.SamplesRequested;
+                const auto             channels = player.Channels;
+                const fb::AudioBuffer *buffer   = context.Output;
+                const auto             data     = addr(buffer->Data);
+                const auto             stride   = buffer->Stride;
                 for (std::uint8_t channel = 0; channel < channels && samples > 0; ++channel) {
                     std::ranges::fill(mem::span_at<float>(data + (std::uintptr_t {channel} *
                                                                   stride * sizeof(float)),
                                                           static_cast<std::size_t>(samples)),
                                       0.0F);
                 }
-                mem::span_at<std::int32_t>(context + k_render_samples, 1).front() = samples;
-                mem::span_at<float>(context + k_render_sample_rate, 1).front() =
-                    mem::read<float>(player + k_ginsu_sample_rate);
-                regs.rax = 1;
-                regs.rip = g_ginsu_return;
+                context.Samples    = samples;
+                context.SampleRate = player.SampleRate;
+                regs.rax           = 1;
+                regs.rip           = g_ginsu_return;
             }
         };
 
@@ -696,11 +711,15 @@ namespace games::nfs::rivals {
 
     auto pause_menu_open() -> bool {
         const auto root = menu_root();
-        if (root == 0 || mem::read<std::uint8_t>(root + k_widget_shown) == 0) {
+        if (root == 0 ||
+            mem::start_lifetime_as<const fb::ClientUIMenuRootWidgetEntity>(root)->Shown == 0) {
             return false;
         }
-        const auto data = mem::read<std::uintptr_t>(root + k_menu_root_data);
-        return data != 0 && mem::read<std::uint8_t>(data + k_menu_data_in_garage) == 0;
+        const void *data =
+            mem::start_lifetime_as<const fb::ClientUIMenuRootWidgetEntity>(root)->Data;
+        // The menu root's data is a UIMenuRootWidgetEntityData.
+        return data != nullptr &&
+               !mem::start_lifetime_as<const fb::UIMenuRootWidgetEntityData>(data)->IsInGarage;
     }
 } // namespace games::nfs::rivals
 

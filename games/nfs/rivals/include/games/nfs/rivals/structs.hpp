@@ -24,11 +24,45 @@ namespace games::nfs::rivals::fb {
     struct ComponentEntity;
     struct DxDisplaySettings;
     struct LocalServer;
+    struct MixGroupEntry;
     struct Peer;
     struct PeerManager;
     struct PhysicsSettings;
     struct PlayerManager;
     struct ServerTimer;
+    struct UIComponentData;
+    struct UIWidgetEntityData;
+
+    /// AudioBuffer, size unknown. From overlay.
+    /// A render context's output buffer.
+    struct AudioBuffer {
+        std::array<std::byte, 0x08> _pad00;
+        float *Data; ///< 0x08 (overlay): The samples, channel after channel, Stride floats apart;
+                     ///< carried from the hook; no direct reference found.
+        std::array<std::byte, 0x02> _pad10;
+        std::uint16_t Stride; ///< 0x12 (overlay): Channel stride in floats: the Ginsu render movzx
+                              ///< eax, word ptr [r12+12h].
+    };
+    static_assert(0x08 == offsetof(AudioBuffer, Data));
+    static_assert(0x12 == offsetof(AudioBuffer, Stride));
+
+    /// AudioMixer, size unknown. From overlay.
+    /// The audio mixer, held in the global AUDIO_MIXER_REF reads; setMixGroupPause (sub_141080C70,
+    /// MIX_GROUP_PAUSE) takes it in rcx.
+    struct AudioMixer {
+        std::array<std::byte, 0x16F0> _pad00;
+        MixGroupEntry *GroupStates; ///< 0x16F0 (overlay): The mix group table: a MixGroupEntry per
+                                    ///< group, GroupStride bytes apart, the root first, then
+                                    ///< GroupCount more. MIX_GROUP_PAUSE imul ecx, [r11+16F8h]; add
+                                    ///< rcx, [r11+16F0h] finds a group's state from its GroupIndex.
+        std::uint32_t  GroupStride; ///< 0x16F8 (overlay): Bytes between two entries of GroupStates.
+        std::array<std::byte, 0x04> _pad16FC;
+        std::uint32_t GroupCount; ///< 0x1700 (overlay): Number of groups after the root:
+                                  ///< setMixGroupPause visits entries 1 up to [r11+1700h].
+    };
+    static_assert(0x16F0 == offsetof(AudioMixer, GroupStates));
+    static_assert(0x16F8 == offsetof(AudioMixer, GroupStride));
+    static_assert(0x1700 == offsetof(AudioMixer, GroupCount));
 
     /// CameraUpdateInfo, size 0x20. From overlay.
     /// What the camera views pass to postSimUpdate and postFrameUpdate (CINEBOT_POST_FRAME reads it
@@ -452,6 +486,48 @@ namespace games::nfs::rivals::fb {
     };
     static_assert(0x04 == sizeof(GamePlatform));
 
+    /// GinsuPlayer, size unknown. From overlay.
+    /// Player of the Ginsu granular synth, which plays car engines; in rcx, then rbx, through its
+    /// render on the audio thread (sub_1410313A0, GINSU_RENDER_ACTIVE). Its data is a
+    /// GinsuPlayerNodeData.
+    struct GinsuPlayer {
+        std::array<std::byte, 0x52> _pad00;
+        std::uint8_t Channels; ///< 0x52 (overlay): Channels it renders: GINSU_RENDER_ACTIVE movzx
+                               ///< eax, byte ptr [rcx+52h], copied to the render context.
+        std::array<std::byte, 0x35> _pad53;
+        std::uint8_t HasData; ///< 0x88 (overlay): Whether it has engine data: GINSU_RENDER_ACTIVE
+                              ///< cmp byte ptr [rcx+88h], 0; without, the render returns early with
+                              ///< nothing rendered.
+        std::array<std::byte, 0x03> _pad89;
+        std::int32_t SamplesRequested; ///< 0x8C (overlay): Output samples the current render call
+                                       ///< produces, the block's length: the render cmp [rbx+8Ch],
+                                       ///< ebp.
+        std::array<std::byte, 0x180> _pad90;
+        float SampleRate; ///< 0x210 (overlay): The sample rate the render reports as produced: mov
+                          ///< eax, [rcx+210h]; mov [rdx+0C4B8h], eax.
+    };
+    static_assert(0x52 == offsetof(GinsuPlayer, Channels));
+    static_assert(0x88 == offsetof(GinsuPlayer, HasData));
+    static_assert(0x8C == offsetof(GinsuPlayer, SamplesRequested));
+    static_assert(0x210 == offsetof(GinsuPlayer, SampleRate));
+
+    /// GinsuRenderContext, size unknown. From overlay.
+    /// What a Ginsu player renders into, in rdx at the render's entry and r13 later
+    /// (GINSU_RENDER_ACTIVE mov r13, rdx).
+    struct GinsuRenderContext {
+        std::array<std::byte, 0xC490> _pad00;
+        AudioBuffer *Output; ///< 0xC490 (overlay): The output buffer: the render mov rax,
+                             ///< [r13+0C490h].
+        std::array<std::byte, 0x1C> _padC498;
+        std::int32_t Samples; ///< 0xC4B4 (overlay): Samples the render produced: mov [rdx+0C4B4h],
+                              ///< esi.
+        float        SampleRate; ///< 0xC4B8 (overlay): Sample rate of what the render produced, the
+                                 ///< player's SampleRate: mov [rdx+0C4B8h], eax.
+    };
+    static_assert(0xC490 == offsetof(GinsuRenderContext, Output));
+    static_assert(0xC4B4 == offsetof(GinsuRenderContext, Samples));
+    static_assert(0xC4B8 == offsetof(GinsuRenderContext, SampleRate));
+
     /// HavokPhysicsManager, size unknown. From overlay.
     /// A physics world's manager, in rsi through its update (sub_1405308B0), where
     /// PHYSICS_ENABLE_CHECK sits.
@@ -538,6 +614,30 @@ namespace games::nfs::rivals::fb {
     static_assert(0x68 == offsetof(LocalServer, Peer));
     static_assert(0x90 == offsetof(LocalServer, PlayerManager));
     static_assert(0xF0 == offsetof(LocalServer, Timer));
+
+    /// Audio::MixGroup : DataContainer, size 0x28. Reflected.
+    struct MixGroup : DataContainer {
+        const char                 *Name;             ///< 0x10
+        const void                 *Parameters;       ///< 0x18
+        std::uint16_t               GroupIndex;       ///< 0x20
+        std::uint16_t               ParentGroupIndex; ///< 0x22
+        std::array<std::byte, 0x04> _pad24;
+    };
+    static_assert(0x28 == sizeof(MixGroup));
+    static_assert(0x10 == offsetof(MixGroup, Name));
+    static_assert(0x18 == offsetof(MixGroup, Parameters));
+    static_assert(0x20 == offsetof(MixGroup, GroupIndex));
+    static_assert(0x22 == offsetof(MixGroup, ParentGroupIndex));
+
+    /// MixGroupEntry, size unknown. From overlay.
+    /// The mixer's state of one mix group, an entry of AudioMixer.GroupStates. Its pause count is
+    /// the dword at +0x0C (setMixGroupPause inc or dec dword ptr [rcx+0Ch]); a group is paused
+    /// while the counts along its chain of parents add up above 0.
+    struct MixGroupEntry {
+        MixGroup *Group; ///< 0x00 (overlay): The group: setMixGroupPause mov rax, [r8]; movzx eax,
+                         ///< word ptr [rax+22h], its ParentGroupIndex.
+    };
+    static_assert(0x00 == offsetof(MixGroupEntry, Group));
 
     /// PeerManager, size unknown. From overlay.
     /// The client context's peer manager.
@@ -1186,6 +1286,76 @@ namespace games::nfs::rivals::fb {
     static_assert(0x7D0 == offsetof(ClientRaceVehicleComponent, BodyProperty));
     static_assert(0x1360 == offsetof(ClientRaceVehicleComponent, TransformCache));
 
+    /// GameShared::UICompareDataSource, size 0x20. Reflected.
+    struct alignas(8) UICompareDataSource {
+        UIComponentData            *DataCategory; ///< 0x00
+        std::int32_t                DataKey;      ///< 0x08
+        std::array<std::byte, 0x04> _pad0C;
+        const char                 *SchematicsProperty; ///< 0x10
+        const char                 *CompareValue;       ///< 0x18
+    };
+    static_assert(0x20 == sizeof(UICompareDataSource));
+    static_assert(0x00 == offsetof(UICompareDataSource, DataCategory));
+    static_assert(0x08 == offsetof(UICompareDataSource, DataKey));
+    static_assert(0x10 == offsetof(UICompareDataSource, SchematicsProperty));
+    static_assert(0x18 == offsetof(UICompareDataSource, CompareValue));
+
+    /// GameShared::UIElementSize, size 0x08. Reflected.
+    struct alignas(4) UIElementSize {
+        float X; ///< 0x00
+        float Y; ///< 0x04
+    };
+    static_assert(0x08 == sizeof(UIElementSize));
+    static_assert(0x00 == offsetof(UIElementSize, X));
+    static_assert(0x04 == offsetof(UIElementSize, Y));
+
+    /// GameClient::UIWidgetEntity : Entity, size 0x128. Reflected; fields from overlay.
+    struct UIWidgetEntity : Entity {
+        std::array<std::byte, 0x08> _pad20;
+        UIWidgetEntityData         *Data; ///< 0x28 (overlay): The widget's entity data: setShown
+                                          ///< (WIDGET_SET_SHOWN) mov r8, [rbx+28h].
+        std::array<std::byte, 0xF8> _pad30;
+    };
+    static_assert(0x128 == sizeof(UIWidgetEntity));
+    static_assert(0x28 == offsetof(UIWidgetEntity, Data));
+
+    /// RaceClient::ClientRaceUIWidgetEntity : UIWidgetEntity, size 0x190. Reflected; fields from
+    /// overlay.
+    struct ClientRaceUIWidgetEntity : UIWidgetEntity {
+        std::uint8_t Shown; ///< 0x128 (overlay): Whether the widget is shown: setShown
+                            ///< (WIDGET_SET_SHOWN) cmp [rcx+128h], dl returns early when it does
+                            ///< not change, else mov [rbx+128h], dil.
+        std::array<std::byte, 0x67> _pad129;
+    };
+    static_assert(0x190 == sizeof(ClientRaceUIWidgetEntity));
+    static_assert(0x128 == offsetof(ClientRaceUIWidgetEntity, Shown));
+
+    /// RaceClient::ClientUIMenuRootWidgetEntity : ClientRaceUIWidgetEntity, size 0x2A0. Reflected.
+    struct ClientUIMenuRootWidgetEntity : ClientRaceUIWidgetEntity {
+        std::array<std::byte, 0x110> _pad190;
+    };
+    static_assert(0x2A0 == sizeof(ClientUIMenuRootWidgetEntity));
+
+    /// GameShared::UIWidgetEntityData : EntityData, size 0x68. Reflected.
+    struct UIWidgetEntityData : EntityData {
+        UIElementSize               Size;                 ///< 0x18
+        const void                 *Layers;               ///< 0x20
+        const void                 *TextureMappings;      ///< 0x28
+        const void                 *Components;           ///< 0x30
+        UICompareDataSource         VisibilityDataSource; ///< 0x38
+        const void                 *InputEvents;          ///< 0x58
+        bool                        Visible;              ///< 0x60
+        std::array<std::byte, 0x07> _pad61;
+    };
+    static_assert(0x68 == sizeof(UIWidgetEntityData));
+    static_assert(0x18 == offsetof(UIWidgetEntityData, Size));
+    static_assert(0x20 == offsetof(UIWidgetEntityData, Layers));
+    static_assert(0x28 == offsetof(UIWidgetEntityData, TextureMappings));
+    static_assert(0x30 == offsetof(UIWidgetEntityData, Components));
+    static_assert(0x38 == offsetof(UIWidgetEntityData, VisibilityDataSource));
+    static_assert(0x58 == offsetof(UIWidgetEntityData, InputEvents));
+    static_assert(0x60 == offsetof(UIWidgetEntityData, Visible));
+
     /// UpdateInfo, size 0x20. From overlay.
     /// What the entity update dispatcher passes to an updater's prepare and update (r15 at
     /// ENTITY_PREPARE_CALL, r13 at ENTITY_UPDATE_CALL), and what ClientAiDirectorEntity's update
@@ -1260,6 +1430,45 @@ namespace games::nfs::rivals::fb {
     static_assert(0x62 == offsetof(CinebotCameraModeEntityData, InheritControllers));
     static_assert(0x63 == offsetof(CinebotCameraModeEntityData, InheritDefaultTransition));
     static_assert(0x64 == offsetof(CinebotCameraModeEntityData, ContinuallyTestEvenAfterFailure));
+
+    static_assert(0x10 == sizeof(games::nfs::rivals::Vector4));
+    static_assert(0x10 == alignof(games::nfs::rivals::Vector4));
+
+    /// RaceClient::RaceUIWidgetEntityData : UIWidgetEntityData, size 0xB0. Reflected.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct RaceUIWidgetEntityData : UIWidgetEntityData {
+        float                       WidgetAlpha; ///< 0x68
+        std::array<std::byte, 0x04> _pad6C;
+        games::nfs::rivals::Vector4 WidgetTint;           ///< 0x70
+        games::nfs::rivals::Vector4 WidgetPositionOffset; ///< 0x80
+        games::nfs::rivals::Vector4 WidgetRotationOffset; ///< 0x90
+        games::nfs::rivals::Vector4 WidgetScale;          ///< 0xA0
+    };
+    static_assert(0xB0 == sizeof(RaceUIWidgetEntityData));
+    static_assert(0x68 == offsetof(RaceUIWidgetEntityData, WidgetAlpha));
+    static_assert(0x70 == offsetof(RaceUIWidgetEntityData, WidgetTint));
+    static_assert(0x80 == offsetof(RaceUIWidgetEntityData, WidgetPositionOffset));
+    static_assert(0x90 == offsetof(RaceUIWidgetEntityData, WidgetRotationOffset));
+    static_assert(0xA0 == offsetof(RaceUIWidgetEntityData, WidgetScale));
+
+    /// RaceClient::UIMenuRootWidgetEntityData : RaceUIWidgetEntityData, size 0xD0. Reflected.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct UIMenuRootWidgetEntityData : RaceUIWidgetEntityData {
+        std::uint32_t               InitialIndex;            ///< 0xB0
+        std::uint32_t               MapIndex;                ///< 0xB4
+        std::int32_t                SelectedVehicleHash;     ///< 0xB8
+        std::int32_t                OtherFactionVehicleHash; ///< 0xBC
+        bool                        IsInGarage;              ///< 0xC0
+        bool                        GarageLoaded;            ///< 0xC1
+        std::array<std::byte, 0x0E> _padC2;
+    };
+    static_assert(0xD0 == sizeof(UIMenuRootWidgetEntityData));
+    static_assert(0xB0 == offsetof(UIMenuRootWidgetEntityData, InitialIndex));
+    static_assert(0xB4 == offsetof(UIMenuRootWidgetEntityData, MapIndex));
+    static_assert(0xB8 == offsetof(UIMenuRootWidgetEntityData, SelectedVehicleHash));
+    static_assert(0xBC == offsetof(UIMenuRootWidgetEntityData, OtherFactionVehicleHash));
+    static_assert(0xC0 == offsetof(UIMenuRootWidgetEntityData, IsInGarage));
+    static_assert(0xC1 == offsetof(UIMenuRootWidgetEntityData, GarageLoaded));
 
     static_assert(0x10 == sizeof(games::nfs::rivals::Vector4));
     static_assert(0x10 == alignof(games::nfs::rivals::Vector4));

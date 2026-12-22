@@ -271,3 +271,51 @@ note = "The particle emitter manager; its constructor stores it in the global at
 fields = [
   { name = "TimeScale", offset = 0x3A18, type = "f32", note = "Every emitter update multiplies its frame time by it, 1 unless changed; a frame time of 0 or less skips the update altogether. EMITTER_MANAGER_REF (the constructor) mov qword ptr [rdi+3A18h], 3F800000h stores 1.0f." },
 ]
+
+[AudioMixer]
+note = "The audio mixer, held in the global AUDIO_MIXER_REF reads; setMixGroupPause (sub_141080C70, MIX_GROUP_PAUSE) takes it in rcx."
+fields = [
+  { name = "GroupStates", offset = 0x16F0, type = "ptr<MixGroupEntry>", note = "The mix group table: a MixGroupEntry per group, GroupStride bytes apart, the root first, then GroupCount more. MIX_GROUP_PAUSE imul ecx, [r11+16F8h]; add rcx, [r11+16F0h] finds a group's state from its GroupIndex." },
+  { name = "GroupStride", offset = 0x16F8, type = "u32", note = "Bytes between two entries of GroupStates." },
+  { name = "GroupCount", offset = 0x1700, type = "u32", note = "Number of groups after the root: setMixGroupPause visits entries 1 up to [r11+1700h]." },
+]
+
+[MixGroupEntry]
+note = "The mixer's state of one mix group, an entry of AudioMixer.GroupStates. Its pause count is the dword at +0x0C (setMixGroupPause inc or dec dword ptr [rcx+0Ch]); a group is paused while the counts along its chain of parents add up above 0."
+fields = [
+  { name = "Group", offset = 0x0, type = "ptr<MixGroup>", note = "The group: setMixGroupPause mov rax, [r8]; movzx eax, word ptr [rax+22h], its ParentGroupIndex." },
+]
+
+[GinsuPlayer]
+note = "Player of the Ginsu granular synth, which plays car engines; in rcx, then rbx, through its render on the audio thread (sub_1410313A0, GINSU_RENDER_ACTIVE). Its data is a GinsuPlayerNodeData."
+fields = [
+  { name = "Channels", offset = 0x52, type = "u8", note = "Channels it renders: GINSU_RENDER_ACTIVE movzx eax, byte ptr [rcx+52h], copied to the render context." },
+  { name = "HasData", offset = 0x88, type = "u8", note = "Whether it has engine data: GINSU_RENDER_ACTIVE cmp byte ptr [rcx+88h], 0; without, the render returns early with nothing rendered." },
+  { name = "SamplesRequested", offset = 0x8C, type = "i32", note = "Output samples the current render call produces, the block's length: the render cmp [rbx+8Ch], ebp." },
+  { name = "SampleRate", offset = 0x210, type = "f32", note = "The sample rate the render reports as produced: mov eax, [rcx+210h]; mov [rdx+0C4B8h], eax." },
+]
+
+[GinsuRenderContext]
+note = "What a Ginsu player renders into, in rdx at the render's entry and r13 later (GINSU_RENDER_ACTIVE mov r13, rdx)."
+fields = [
+  { name = "Output", offset = 0xC490, type = "ptr<AudioBuffer>", note = "The output buffer: the render mov rax, [r13+0C490h]." },
+  { name = "Samples", offset = 0xC4B4, type = "i32", note = "Samples the render produced: mov [rdx+0C4B4h], esi." },
+  { name = "SampleRate", offset = 0xC4B8, type = "f32", note = "Sample rate of what the render produced, the player's SampleRate: mov [rdx+0C4B8h], eax." },
+]
+
+[AudioBuffer]
+note = "A render context's output buffer."
+fields = [
+  { name = "Data", offset = 0x08, type = "ptr<f32>", note = "The samples, channel after channel, Stride floats apart; carried from the hook; no direct reference found." },
+  { name = "Stride", offset = 0x12, type = "u16", note = "Channel stride in floats: the Ginsu render movzx eax, word ptr [r12+12h]." },
+]
+
+[UIWidgetEntity]
+fields = [
+  { name = "Data", offset = 0x28, type = "ptr<UIWidgetEntityData>", note = "The widget's entity data: setShown (WIDGET_SET_SHOWN) mov r8, [rbx+28h]." },
+]
+
+[ClientRaceUIWidgetEntity]
+fields = [
+  { name = "Shown", offset = 0x128, type = "u8", note = "Whether the widget is shown: setShown (WIDGET_SET_SHOWN) cmp [rcx+128h], dl returns early when it does not change, else mov [rbx+128h], dil." },
+]

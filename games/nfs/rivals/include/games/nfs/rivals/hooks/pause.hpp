@@ -30,14 +30,6 @@ namespace games::nfs::rivals {
     /// calls return.
     inline constexpr std::size_t k_prepare_call_return = 0x0D;
     inline constexpr std::size_t k_update_call_return  = 0x0B;
-    /// Audio mixer: its mix group table (entries `stride` apart, as a 32-bit value; the root
-    /// first, then `count` more), and a group's index, parent index and, as far as known, name.
-    inline constexpr std::size_t k_mixer_groups       = 0x16F0;
-    inline constexpr std::size_t k_mixer_group_stride = 0x16F8;
-    inline constexpr std::size_t k_mixer_group_count  = 0x1700;
-    inline constexpr std::size_t k_mix_group_name     = 0x10;
-    inline constexpr std::size_t k_mix_group_index    = 0x20;
-    inline constexpr std::size_t k_mix_group_parent   = 0x22;
 
     /// `ClientUIMenuRootWidgetEntity`, the in-game tabbed menu (map, settings) shown both as the
     /// free-roam pause menu and in hideouts: its entity data, shown flag, tab index and current
@@ -50,18 +42,8 @@ namespace games::nfs::rivals {
     /// menu.
     inline constexpr std::size_t k_menu_data_in_garage = 0xC0;
 
-    /// Ginsu player: channels (byte), whether it has engine data (byte) and the samples asked for
-    /// this block (`int`); render context: the output buffer (data at `+0x08`, channel stride in
-    /// floats as a `uint16` at `+0x12`), and the samples and the sample rate the render produced.
-    inline constexpr std::size_t k_ginsu_channels      = 0x52;
-    inline constexpr std::size_t k_ginsu_has_data      = 0x88;
-    inline constexpr std::size_t k_ginsu_sample_rate   = 0x210;
-    inline constexpr std::size_t k_render_output       = 0xC490;
-    inline constexpr std::size_t k_render_samples      = 0xC4B4;
-    inline constexpr std::size_t k_render_sample_rate  = 0xC4B8;
-    inline constexpr std::size_t k_audio_buffer_data   = 0x08;
-    inline constexpr std::size_t k_audio_buffer_stride = 0x12;
-    inline constexpr std::size_t k_ginsu_early_return  = 0x0B;
+    /// Ginsu render: how far past the hooked check a silenced render returns.
+    inline constexpr std::size_t k_ginsu_early_return = 0x0B;
 
     /// Client entity updaters skipped while the world is frozen: distant cars' simplified
     /// movement, AI driving and map markers, tire sounds and marks, effect timelines and the time
