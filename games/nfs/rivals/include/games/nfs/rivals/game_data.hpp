@@ -222,8 +222,8 @@ namespace games {
             /// Entry of the movie player's destructor body (`close()`, then deleting its critical
             /// section), player in `rcx`.
             std::optional<std::uintptr_t> movie_player_free;
-            /// Entry of the `renderDispatch` render job, which reads the `DxThreadOwnershipCs`
-            /// global.
+            /// Entry of the `renderDispatch` render job, which reads the global holding the
+            /// renderer and takes its device lock (`DxThreadOwnershipCs`).
             std::optional<std::uintptr_t> render_dispatch;
             /// In the NavPower area tree rebuild, `mov rax, [r14+20h]` loading the object of the
             /// area entry in `r14` (tree in `rdi`, slot index in `ebx`) just before reading it.

@@ -23,13 +23,13 @@
 
 namespace games::nfs::rivals {
     namespace {
-        std::uintptr_t g_dx_global = 0; ///< Global holding the live `DxThreadOwnershipCs`.
+        std::uintptr_t g_dx_global = 0; ///< Global holding the live renderer.
 
         /// Player the main thread's UI movie poll is using, or 0 outside the poll.
         std::atomic<std::uintptr_t> g_polled_player {0};
 
-        /// Lock object the poll on this thread holds, or null.
-        thread_local fb::DxThreadOwnershipCs *t_held = nullptr;
+        /// Renderer whose device lock the poll on this thread holds, or null.
+        thread_local fb::Renderer *t_held = nullptr;
 
         /// Set once PollExit has faulted: it never runs again, so PollPlayer must not lock.
         std::atomic<bool> g_exit_dead {false};
@@ -48,8 +48,8 @@ namespace games::nfs::rivals {
             return std::bit_cast<std::uintptr_t>(object);
         }
 
-        auto slots(const fb::DxThreadOwnershipCs &lock) -> const fb::DxThreadOwnershipCsVtable & {
-            return *mem::start_lifetime_as<const fb::DxThreadOwnershipCsVtable>(lock.vtable);
+        auto slots(const fb::Renderer &renderer) -> const fb::RendererVtable & {
+            return *mem::start_lifetime_as<const fb::RendererVtable>(renderer.vtable);
         }
 
         auto player_of(std::uintptr_t slot) -> std::uintptr_t {
@@ -76,9 +76,9 @@ namespace games::nfs::rivals {
                 if (dx == 0) {
                     return;
                 }
-                auto *const lock = mem::start_lifetime_as<fb::DxThreadOwnershipCs>(dx);
-                slots(*lock).Lock(lock);
-                t_held = lock;
+                auto *const renderer = mem::start_lifetime_as<fb::Renderer>(dx);
+                slots(*renderer).Lock(renderer);
+                t_held = renderer;
             }
         };
 
@@ -91,8 +91,8 @@ namespace games::nfs::rivals {
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
                 g_polled_player.store(0, std::memory_order_relaxed);
-                if (auto *const lock = std::exchange(t_held, nullptr); lock != nullptr) {
-                    slots(*lock).Unlock(lock);
+                if (auto *const renderer = std::exchange(t_held, nullptr); renderer != nullptr) {
+                    slots(*renderer).Unlock(renderer);
                 }
             }
         };
@@ -183,24 +183,22 @@ namespace games::nfs::rivals {
         const auto dx = g_dx_global != 0 && readable(g_dx_global, sizeof(std::uintptr_t))
                             ? mem::read<std::uintptr_t>(g_dx_global)
                             : 0;
-        if (dx == 0 || !readable(dx,
-                                 offsetof(fb::DxThreadOwnershipCs, Lock) +
-                                     sizeof(fb::DxThreadOwnershipCs::Lock))) {
+        if (dx == 0 || !readable(dx, offsetof(fb::Renderer, Lock) + sizeof(fb::Renderer::Lock))) {
             return;
         }
-        const auto &lock = *mem::start_lifetime_as<const fb::DxThreadOwnershipCs>(dx);
+        const auto &renderer = *mem::start_lifetime_as<const fb::Renderer>(dx);
         logger::get()->warn("[Trace] device lock {:#x}: owner={:#x} depth={}",
                             dx,
-                            addr(lock.Owner),
-                            lock.Depth);
-        log_critical_section("device lock", dx + offsetof(fb::DxThreadOwnershipCs, Lock));
+                            addr(renderer.Owner),
+                            renderer.Depth);
+        log_critical_section("device lock", dx + offsetof(fb::Renderer, Lock));
     }
 } // namespace games::nfs::rivals
 
 namespace hooks {
     auto HookTraits<games::nfs::rivals::MoviePlayerLockHook>::install(const Addrs &addrs) -> bool {
         namespace nr = games::nfs::rivals;
-        // renderDispatch: push rbx; sub rsp, 20h; mov rcx, [DxThreadOwnershipCs] (+6, disp at +9)
+        // renderDispatch: push rbx; sub rsp, 20h; mov rcx, [renderer] (+6, disp at +9)
         nr::g_dx_global = mem::insn::read_rel(addrs.render_dispatch.value() + 9);
 
         // Release first, so the lock can never be taken without its release in place.

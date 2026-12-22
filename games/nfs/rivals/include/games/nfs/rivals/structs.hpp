@@ -337,45 +337,6 @@ namespace games::nfs::rivals::fb {
     static_assert(0x20 == offsetof(CinebotTransitionData, Blend));
     static_assert(0x24 == offsetof(CinebotTransitionData, Clean));
 
-    /// DxThreadOwnershipCs, size unknown. From overlay.
-    /// The renderer's device lock, held in the global RENDER_DISPATCH reads: a 0x4F0-byte object
-    /// whose constructor (sub_1405E1A50) gives the critical section at Lock the name
-    /// DxThreadOwnershipCs. Every UI movie stop runs under it.
-    struct DxThreadOwnershipCs {
-        void *vtable; ///< 0x00 (overlay): Its vtable (off_1414E5400, stored by the constructor),
-                      ///< whose Lock and Unlock slots RENDER_DISPATCH calls.
-        std::array<std::byte, 0x78> _pad08;
-        void *Owner; ///< 0x80 (overlay): The engine thread object holding the lock: the lock slot
-                     ///< (sub_1405E4A40) mov [rbx+80h], rax with what sub_140133340 returns.
-        std::int32_t Depth; ///< 0x88 (overlay): Recursion depth: the lock slot inc dword ptr
-                            ///< [rbx+88h], the unlock slot (sub_1405F49F0) dec dword ptr [rcx+88h].
-        std::array<std::byte, 0x04>  _pad8C;
-        std::array<std::uint8_t, 40> Lock; ///< 0x90 (overlay): The recursive critical section, an
-                                           ///< RTL_CRITICAL_SECTION, behind the lock and unlock
-                                           ///< slots: add rcx, 90h, then EnterCriticalSection or
-                                           ///< LeaveCriticalSection.
-    };
-    static_assert(0x00 == offsetof(DxThreadOwnershipCs, vtable));
-    static_assert(0x80 == offsetof(DxThreadOwnershipCs, Owner));
-    static_assert(0x88 == offsetof(DxThreadOwnershipCs, Depth));
-    static_assert(0x90 == offsetof(DxThreadOwnershipCs, Lock));
-
-    /// Vtable of DxThreadOwnershipCs.
-    struct DxThreadOwnershipCsVtable {
-        /// lock() (sub_1405E4A40): enters Lock, then sets Owner and counts Depth up.
-        /// RENDER_DISPATCH call qword ptr [rax+30h].
-        using LockFn = void (*)(DxThreadOwnershipCs *);
-        /// unlock() (sub_1405F49F0): counts Depth down and leaves Lock. RENDER_DISPATCH jmp qword
-        /// ptr [rax+38h].
-        using UnlockFn = void (*)(DxThreadOwnershipCs *);
-
-        std::array<const void *, 0x06> _pad00;
-        LockFn                         Lock;   ///< 0x30
-        UnlockFn                       Unlock; ///< 0x38
-    };
-    static_assert(0x30 == offsetof(DxThreadOwnershipCsVtable, Lock));
-    static_assert(0x38 == offsetof(DxThreadOwnershipCsVtable, Unlock));
-
     /// EmitterManager, size unknown. From overlay.
     /// The particle emitter manager; its constructor stores it in the global at
     /// EMITTER_MANAGER_REF.
@@ -971,15 +932,54 @@ namespace games::nfs::rivals::fb {
     static_assert(0x3A98 == offsetof(PlayerManager, PlayersEnd));
 
     /// Renderer, size unknown. From overlay.
-    /// The DX renderer; the object in rbx at RENDERER_PRESENT and in rcx at
-    /// RENDERER_SET_FULLSCREEN.
+    /// The DX renderer, a 0x4F0-byte object without RTTI. Its constructor (sub_1405E1A50) stores
+    /// vtable off_1414E5400 and stores the object in the global RENDERER_SET_FULLSCREEN's callers
+    /// load (mov cs:qword_141D37490, rbx); its creator (sub_140293F50: allocates 0x4F0 bytes,
+    /// constructs them, then mov cs:qword_141D37498, r15) stores it in the global RENDER_DISPATCH
+    /// reads. RENDERER_PRESENT sits in its vtable slot 5 (sub_1405EC9D0), renderer in rbx;
+    /// RENDERER_SET_FULLSCREEN takes it in rcx. Every UI movie stop runs under its device lock.
     struct Renderer {
-        std::array<std::byte, 0x78> _pad00;
+        void *vtable; ///< 0x00 (overlay): Its vtable (off_1414E5400, stored by the constructor),
+                      ///< whose slot 5 is the present RENDERER_PRESENT sits in and whose Lock and
+                      ///< Unlock slots RENDER_DISPATCH calls.
+        std::array<std::byte, 0x70> _pad08;
         DxDisplaySettings *DisplaySettings; ///< 0x78 (overlay): RENDERER_SET_FULLSCREEN: mov rax,
                                             ///< [rcx+78h]; the DxDisplaySettings registered as
-                                            ///< RenderDevice.
+                                            ///< RenderDevice. The constructor stores it: mov
+                                            ///< [rbx+78h], rdi.
+        void *Owner; ///< 0x80 (overlay): The engine thread object holding the device lock: the lock
+                     ///< slot (sub_1405E4A40) mov [rbx+80h], rax with what sub_140133340 returns.
+        std::int32_t Depth; ///< 0x88 (overlay): Recursion depth of the device lock: the lock slot
+                            ///< inc dword ptr [rbx+88h], the unlock slot (sub_1405F49F0) dec dword
+                            ///< ptr [rcx+88h].
+        std::array<std::byte, 0x04>  _pad8C;
+        std::array<std::uint8_t, 40> Lock; ///< 0x90 (overlay): The device lock, a recursive
+                                           ///< RTL_CRITICAL_SECTION the constructor names
+                                           ///< DxThreadOwnershipCs, behind the lock and unlock
+                                           ///< slots: add rcx, 90h, then EnterCriticalSection or
+                                           ///< LeaveCriticalSection.
     };
+    static_assert(0x00 == offsetof(Renderer, vtable));
     static_assert(0x78 == offsetof(Renderer, DisplaySettings));
+    static_assert(0x80 == offsetof(Renderer, Owner));
+    static_assert(0x88 == offsetof(Renderer, Depth));
+    static_assert(0x90 == offsetof(Renderer, Lock));
+
+    /// Vtable of Renderer.
+    struct RendererVtable {
+        /// lock() (sub_1405E4A40): enters Lock, then sets Owner and counts Depth up.
+        /// RENDER_DISPATCH call qword ptr [rax+30h].
+        using LockFn = void (*)(Renderer *);
+        /// unlock() (sub_1405F49F0): counts Depth down and leaves Lock. RENDER_DISPATCH jmp qword
+        /// ptr [rax+38h].
+        using UnlockFn = void (*)(Renderer *);
+
+        std::array<const void *, 0x06> _pad00;
+        LockFn                         Lock;   ///< 0x30
+        UnlockFn                       Unlock; ///< 0x38
+    };
+    static_assert(0x30 == offsetof(RendererVtable, Lock));
+    static_assert(0x38 == offsetof(RendererVtable, Unlock));
 
     /// RigidMeshInstance, size unknown. From overlay.
     /// A rigid mesh instance as the rigid mesh renderer (sub_1406AEBC0) builds it, in rsi: the list

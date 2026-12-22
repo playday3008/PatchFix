@@ -1,9 +1,17 @@
 # Display
 
 [Renderer]
-note = "The DX renderer; the object in rbx at RENDERER_PRESENT and in rcx at RENDERER_SET_FULLSCREEN."
+note = "The DX renderer, a 0x4F0-byte object without RTTI. Its constructor (sub_1405E1A50) stores vtable off_1414E5400 and stores the object in the global RENDERER_SET_FULLSCREEN's callers load (mov cs:qword_141D37490, rbx); its creator (sub_140293F50: allocates 0x4F0 bytes, constructs them, then mov cs:qword_141D37498, r15) stores it in the global RENDER_DISPATCH reads. RENDERER_PRESENT sits in its vtable slot 5 (sub_1405EC9D0), renderer in rbx; RENDERER_SET_FULLSCREEN takes it in rcx. Every UI movie stop runs under its device lock."
 fields = [
-  { name = "DisplaySettings", offset = 0x78, type = "ptr<DxDisplaySettings>", note = "RENDERER_SET_FULLSCREEN: mov rax, [rcx+78h]; the DxDisplaySettings registered as RenderDevice." },
+  { name = "vtable", offset = 0x00, type = "ptr<void>", note = "Its vtable (off_1414E5400, stored by the constructor), whose slot 5 is the present RENDERER_PRESENT sits in and whose Lock and Unlock slots RENDER_DISPATCH calls." },
+  { name = "DisplaySettings", offset = 0x78, type = "ptr<DxDisplaySettings>", note = "RENDERER_SET_FULLSCREEN: mov rax, [rcx+78h]; the DxDisplaySettings registered as RenderDevice. The constructor stores it: mov [rbx+78h], rdi." },
+  { name = "Owner", offset = 0x80, type = "ptr<void>", note = "The engine thread object holding the device lock: the lock slot (sub_1405E4A40) mov [rbx+80h], rax with what sub_140133340 returns." },
+  { name = "Depth", offset = 0x88, type = "i32", note = "Recursion depth of the device lock: the lock slot inc dword ptr [rbx+88h], the unlock slot (sub_1405F49F0) dec dword ptr [rcx+88h]." },
+  { name = "Lock", offset = 0x90, type = "u8[0x28]", note = "The device lock, a recursive RTL_CRITICAL_SECTION the constructor names DxThreadOwnershipCs, behind the lock and unlock slots: add rcx, 90h, then EnterCriticalSection or LeaveCriticalSection." },
+]
+vtable = [
+  { name = "Lock", index = 6, type = "fn(ptr<Self>) -> void", note = "lock() (sub_1405E4A40): enters Lock, then sets Owner and counts Depth up. RENDER_DISPATCH call qword ptr [rax+30h]." },
+  { name = "Unlock", index = 7, type = "fn(ptr<Self>) -> void", note = "unlock() (sub_1405F49F0): counts Depth down and leaves Lock. RENDER_DISPATCH jmp qword ptr [rax+38h]." },
 ]
 
 # Camera
@@ -390,19 +398,6 @@ fields = [
 note = "A UI movie player; MOVIE_PLAYER_FREE (sub_1404C7F90) is its destructor body."
 fields = [
   { name = "Lock", offset = 0x10, type = "u8[0x28]", note = "Its critical section, an RTL_CRITICAL_SECTION, taken by every player method: MOVIE_PLAYER_FREE lea rcx, [rbx+10h]; jmp DeleteCriticalSection." },
-]
-
-[DxThreadOwnershipCs]
-note = "The renderer's device lock, held in the global RENDER_DISPATCH reads: a 0x4F0-byte object whose constructor (sub_1405E1A50) gives the critical section at Lock the name DxThreadOwnershipCs. Every UI movie stop runs under it."
-fields = [
-  { name = "vtable", offset = 0x00, type = "ptr<void>", note = "Its vtable (off_1414E5400, stored by the constructor), whose Lock and Unlock slots RENDER_DISPATCH calls." },
-  { name = "Owner", offset = 0x80, type = "ptr<void>", note = "The engine thread object holding the lock: the lock slot (sub_1405E4A40) mov [rbx+80h], rax with what sub_140133340 returns." },
-  { name = "Depth", offset = 0x88, type = "i32", note = "Recursion depth: the lock slot inc dword ptr [rbx+88h], the unlock slot (sub_1405F49F0) dec dword ptr [rcx+88h]." },
-  { name = "Lock", offset = 0x90, type = "u8[0x28]", note = "The recursive critical section, an RTL_CRITICAL_SECTION, behind the lock and unlock slots: add rcx, 90h, then EnterCriticalSection or LeaveCriticalSection." },
-]
-vtable = [
-  { name = "Lock", index = 6, type = "fn(ptr<Self>) -> void", note = "lock() (sub_1405E4A40): enters Lock, then sets Owner and counts Depth up. RENDER_DISPATCH call qword ptr [rax+30h]." },
-  { name = "Unlock", index = 7, type = "fn(ptr<Self>) -> void", note = "unlock() (sub_1405F49F0): counts Depth down and leaves Lock. RENDER_DISPATCH jmp qword ptr [rax+38h]." },
 ]
 
 # NavMesh unload

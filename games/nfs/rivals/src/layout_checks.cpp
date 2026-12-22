@@ -307,7 +307,7 @@ namespace games::nfs::rivals {
 
         // The critical sections the hook logs whole.
         static_assert(sizeof(RTL_CRITICAL_SECTION) == sizeof(fb::MoviePlayer::Lock));
-        static_assert(sizeof(RTL_CRITICAL_SECTION) == sizeof(fb::DxThreadOwnershipCs::Lock));
+        static_assert(sizeof(RTL_CRITICAL_SECTION) == sizeof(fb::Renderer::Lock));
         // mov rcx, [rdi+8]; ...; mov rcx, [rdi+8]
         static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "MOVIE_POLL_PLAYER"),
                                         3,
@@ -325,11 +325,11 @@ namespace games::nfs::rivals {
         // call qword ptr [rax+30h]; ...; jmp qword ptr [rax+38h]
         static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "RENDER_DISPATCH"),
                                         25,
-                                        offsetof(fb::DxThreadOwnershipCsVtable, Lock),
+                                        offsetof(fb::RendererVtable, Lock),
                                         1));
         static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "RENDER_DISPATCH"),
                                         52,
-                                        offsetof(fb::DxThreadOwnershipCsVtable, Unlock),
+                                        offsetof(fb::RendererVtable, Unlock),
                                         1));
 
         // Wind animation
