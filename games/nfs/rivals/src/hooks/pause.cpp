@@ -26,7 +26,6 @@
 #include "games/nfs/rivals/address.hpp"
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
-#include "games/nfs/rivals/hooks/engine_sound.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/structs.hpp"
 
