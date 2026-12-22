@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <optional>
 #include <string_view>
@@ -18,18 +19,19 @@
 #include "core/diagnostics/seh_guard.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
+#include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 #include "games/nfs/rivals/transform_interp.hpp"
 
 namespace games::nfs::rivals {
     namespace {
-        /// `CinebotCamera::postFrameUpdate(camera, info)`.
-        using PostFrame = void (*)(std::uintptr_t, const void *);
+        using PostFrame = fb::CinebotCameraVtable::PostFrameUpdateFn;
 
         // Cameras are few; the map is dropped if it ever grows past this, since a dropped entry
         // only costs the camera one tick of showing its shot unblended.
@@ -39,7 +41,7 @@ namespace games::nfs::rivals {
         // each client tick, and their post-frame update once per frame.
         PostFrame g_post_frame = nullptr;
         /// The Cinebot lookup from a mode handle to its mode entity, or null.
-        using FindMode             = std::uintptr_t (*)(std::uintptr_t);
+        using FindMode             = const fb::CinebotCameraModeEntity *(*)(const void *);
         FindMode       g_find_mode = nullptr;
         std::uintptr_t g_return    = 0;      ///< A `ret` a skipped evaluation returns through.
         std::uint64_t  g_tick      = 0;      ///< Camera evaluations so far.
@@ -60,18 +62,18 @@ namespace games::nfs::rivals {
 
         /// What the plugin knows about one Cinebot camera.
         struct CameraState {
-            CameraHistory             history;
-            std::optional<CameraShot> shown;          ///< Shot shown on the latest frame.
-            bool                      was_active {};  ///< Active flag at the previous tick.
-            std::uintptr_t            mode {};        ///< Newest mode state at the previous tick,
-            std::uintptr_t            mode_target {}; ///< the mode it moves to,
-            bool                      mode_cut {};    ///< and whether it had jumped by then.
+            CameraHistory               history;
+            std::optional<CameraShot>   shown;          ///< Shot shown on the latest frame.
+            bool                        was_active {};  ///< Active flag at the previous tick.
+            const fb::CinebotModeState *mode {};        ///< Newest mode state at the previous tick,
+            std::uint64_t               mode_target {}; ///< the mode it moves to,
+            bool                        mode_cut {};    ///< and whether it had jumped by then.
         };
 
-        auto cameras() -> std::unordered_map<std::uintptr_t, CameraState> & {
+        auto cameras() -> std::unordered_map<const fb::CinebotCamera *, CameraState> & {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
-            static std::unordered_map<std::uintptr_t, CameraState> map;
+            static std::unordered_map<const fb::CinebotCamera *, CameraState> map;
 #pragma clang diagnostic pop
             return map;
         }
@@ -87,65 +89,64 @@ namespace games::nfs::rivals {
             return reg.enabled<TraceHook>() && reg.config<TraceHook>().trace.get();
         }
 
-        // The camera's newest mode state, or 0.
-        auto newest_mode(std::uintptr_t camera) -> std::uintptr_t {
-            const auto list = camera + k_cinebot_modes;
-            const auto tail = mem::read<std::uintptr_t>(list + k_cinebot_modes_tail);
-            return tail == 0 || tail == list
-                       ? 0
-                       : mem::read<std::uintptr_t>(tail + k_cinebot_mode_node_state);
+        // The camera's newest mode state, or null.
+        auto newest_mode(const fb::CinebotCamera &camera) -> const fb::CinebotModeState * {
+            const fb::CinebotModeNode *const tail = camera.Modes.Tail;
+            return tail == nullptr || tail == &camera.Modes ? nullptr : tail->State;
         }
 
         // Whether the mode the camera's newest mode state leads to is an insert shot.
-        auto insert_shot(std::uintptr_t camera) -> bool {
-            const auto state = newest_mode(camera);
-            if (g_find_mode == nullptr || state == 0) {
+        auto insert_shot(const fb::CinebotCamera &camera) -> bool {
+            const fb::CinebotModeState *const state = newest_mode(camera);
+            if (g_find_mode == nullptr || state == nullptr) {
                 return false;
             }
-            const auto mode = g_find_mode(state + k_cinebot_mode_target_handle);
-            const auto data =
-                mode != 0 ? mem::read<std::uintptr_t>(mode + k_cinebot_mode_entity_data) : 0;
-            return data != 0 && mem::read<std::uint8_t>(data + k_cinebot_mode_insert_shot) != 0;
+            const fb::CinebotCameraModeEntity *const mode =
+                g_find_mode(static_cast<const void *>(&state->TargetHandle));
+            const fb::CinebotCameraModeEntityData *const data = mode != nullptr ? mode->Data
+                                                                                : nullptr;
+            // IsInsertShot is set on modes that cut away from the car to a shot of their own.
+            return data != nullptr && data->IsInsertShot;
         }
 
         /// The newest Cinebot mode state of a camera after a tick's evaluation, for the trace.
         struct Blend {
-            std::uintptr_t state {};
-            std::uintptr_t target {};
-            std::uint32_t  states {};
-            float          progress {};
-            float          elapsed {};
-            std::uint32_t  status {};
-            bool           jumped {};
-            bool           blending {};
-            float          delay {-1.0F};
-            float          time {-1.0F};
-            std::uint32_t  type {};
-            bool           insert {};
-            bool           anchored {};
+            const fb::CinebotModeState *state {};
+            std::uint64_t               target {};
+            std::uint32_t               states {};
+            float                       progress {};
+            float                       elapsed {};
+            std::uint32_t               status {};
+            bool                        jumped {};
+            bool                        blending {};
+            float                       delay {-1.0F};
+            float                       time {-1.0F};
+            std::uint32_t               type {};
+            bool                        insert {};
+            bool                        anchored {};
         };
 
-        auto read_blend(std::uintptr_t camera) -> Blend {
-            Blend      b {};
-            const auto list = camera + k_cinebot_modes;
-            const auto tail = mem::read<std::uintptr_t>(list + k_cinebot_modes_tail);
-            b.states        = mem::read<std::uint32_t>(camera + k_cinebot_modes_size);
-            b.blending      = mem::read<std::uint8_t>(camera + k_cinebot_blending) != 0;
-            b.insert        = insert_shot(camera);
-            if (tail == 0 || tail == list) {
+        auto read_blend(const fb::CinebotCamera &camera) -> Blend {
+            Blend                            b {};
+            const fb::CinebotModeNode *const tail = camera.Modes.Tail;
+            b.states                              = camera.ModesSize;
+            b.blending                            = camera.Blending != 0;
+            b.insert                              = insert_shot(camera);
+            if (tail == nullptr || tail == &camera.Modes) {
                 return b;
             }
-            b.state               = mem::read<std::uintptr_t>(tail + k_cinebot_mode_node_state);
-            b.target              = mem::read<std::uintptr_t>(b.state + k_cinebot_mode_target);
-            b.progress            = mem::read<float>(b.state + k_cinebot_mode_progress);
-            b.elapsed             = mem::read<float>(b.state + k_cinebot_mode_elapsed);
-            b.status              = mem::read<std::uint32_t>(b.state + k_cinebot_mode_status);
-            b.jumped              = mem::read<std::uint8_t>(b.state + k_cinebot_mode_jumped) != 0;
-            const auto transition = mem::read<std::uintptr_t>(b.state + k_cinebot_mode_transition);
-            if (transition != 0) {
-                b.delay = mem::read<float>(transition + k_cinebot_transition_delay);
-                b.time  = mem::read<float>(transition + k_cinebot_transition_time);
-                b.type  = mem::read<std::uint32_t>(transition + k_cinebot_transition_blend);
+            b.state                                           = tail->State;
+            b.target                                          = b.state->Target;
+            b.progress                                        = b.state->Progress;
+            b.elapsed                                         = b.state->Elapsed;
+            b.status                                          = b.state->Status;
+            b.jumped                                          = b.state->Jumped != 0;
+            const fb::CinebotTransitionData *const transition = b.state->Transition;
+            if (transition != nullptr) {
+                b.delay = transition->TimeToDelay;
+                b.time  = transition->Time;
+                // Traced as the number the enum holds.
+                b.type = static_cast<std::uint32_t>(std::to_underlying(transition->Blend));
             }
             return b;
         }
@@ -153,16 +154,16 @@ namespace games::nfs::rivals {
         /// What happened to a camera: evaluated on a tick (`T`), shown between ticks on a frame
         /// (`F`), or left to evaluate itself on a frame for want of a shot from this tick (`R`).
         struct CameraEvent {
-            double               ms {};
-            std::uintptr_t       camera {};
-            std::uint64_t        tick {};
-            char                 kind {};
-            CutHint              hint {};
-            bool                 snapped {};
-            float                factor {};
-            std::array<float, 3> pos {};
-            std::array<float, 3> fwd {};
-            Blend                blend {}; ///< On ticks only.
+            double                   ms {};
+            const fb::CinebotCamera *camera {};
+            std::uint64_t            tick {};
+            char                     kind {};
+            CutHint                  hint {};
+            bool                     snapped {};
+            float                    factor {};
+            std::array<float, 3>     pos {};
+            std::array<float, 3>     fwd {};
+            Blend                    blend {}; ///< On ticks only.
         };
 
         constexpr std::size_t                    k_camera_events = 2000;
@@ -174,21 +175,21 @@ namespace games::nfs::rivals {
         const auto g_event_epoch = std::chrono::steady_clock::now();
 #pragma clang diagnostic pop
 
-        void record_event(char           kind,
-                          std::uintptr_t camera,
-                          CutHint        hint,
-                          bool           snapped,
-                          float          factor,
-                          bool           anchored = false) {
+        void record_event(char                     kind,
+                          const fb::CinebotCamera &camera,
+                          CutHint                  hint,
+                          bool                     snapped,
+                          float                    factor,
+                          bool                     anchored = false) {
             if (!tracing()) {
                 return;
             }
-            const auto t              = mem::read<LinearTransform>(camera + k_camera_transform);
+            const LinearTransform t   = camera.Transform;
             g_events.at(g_event_next) = CameraEvent {
                 .ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
                                                                 g_event_epoch)
                           .count(),
-                .camera  = camera,
+                .camera  = &camera,
                 .tick    = g_tick,
                 .kind    = kind,
                 .hint    = hint,
@@ -203,9 +204,9 @@ namespace games::nfs::rivals {
             g_event_count                            = std::min(g_event_count + 1, k_camera_events);
         }
 
-        void write_shot(std::uintptr_t camera, const CameraShot &shot) {
-            mem::span_at<LinearTransform>(camera + k_camera_transform, 1).front() = shot.transform;
-            mem::span_at<float>(camera + k_camera_fov, 1).front()                 = shot.fov;
+        void write_shot(fb::CinebotCamera &camera, const CameraShot &shot) {
+            camera.Transform = shot.transform;
+            camera.Fov       = shot.fov;
         }
 
         // What the game says about the shot the camera just evaluated: a certain cut when the
@@ -213,20 +214,19 @@ namespace games::nfs::rivals {
         // transition without blending (a view switch, which changes the mode of the same camera,
         // but also mode changes that leave the camera where it was). Updates what `state`
         // remembers.
-        auto evaluated_cut(std::uintptr_t camera, CameraState &state) -> CutHint {
-            const bool is_active = mem::read<std::uint8_t>(camera + k_cinebot_active) != 0;
+        auto evaluated_cut(const fb::CinebotCamera &camera, CameraState &state) -> CutHint {
+            const bool is_active = camera.Active != 0;
             const bool activated = is_active && !state.was_active;
             state.was_active     = is_active;
             const CutHint base   = activated ? CutHint::certain : CutHint::none;
 
-            const auto list = camera + k_cinebot_modes;
-            const auto tail = mem::read<std::uintptr_t>(list + k_cinebot_modes_tail);
-            if (tail == 0 || tail == list) {
+            const fb::CinebotModeNode *const tail = camera.Modes.Tail;
+            if (tail == nullptr || tail == &camera.Modes) {
                 return base;
             }
-            const auto mode   = mem::read<std::uintptr_t>(tail + k_cinebot_mode_node_state);
-            const auto target = mem::read<std::uintptr_t>(mode + k_cinebot_mode_target);
-            const bool jumped = mem::read<std::uint8_t>(mode + k_cinebot_mode_jumped) != 0;
+            const fb::CinebotModeState *const mode   = tail->State;
+            const std::uint64_t               target = mode->Target;
+            const bool                        jumped = mode->Jumped != 0;
             const bool seen   = mode == state.mode && target == state.mode_target && state.mode_cut;
             state.mode        = mode;
             state.mode_target = target;
@@ -259,7 +259,7 @@ namespace games::nfs::rivals {
             [[maybe_unused]] static constexpr std::string_view name = "TickCamera";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                cameras().erase(regs.rcx);
+                cameras().erase(mem::start_lifetime_as<const fb::CinebotCamera>(regs.rcx));
             }
         };
 
@@ -298,44 +298,36 @@ namespace games::nfs::rivals {
                 release_after_fault();
             }
 
-            [[maybe_unused]] static void operator()(std::uintptr_t camera, const void *const info) {
+            [[maybe_unused]] static void operator()(fb::CinebotCamera *const          camera,
+                                                    const fb::CameraUpdateInfo *const info) {
                 const CallbackScope scope;
                 if (!active() || world_frozen() || !g_step) {
                     return;
                 }
-                alignas(16) std::array<std::byte, k_camera_info_size> stepped {};
-                std::ranges::copy(
-                    mem::span_at<const std::byte>(reinterpret_cast<std::uintptr_t>(info),
-                                                  k_camera_info_size),
-                    stepped.begin());
-                mem::span_at<float>(reinterpret_cast<std::uintptr_t>(stepped.data()) +
-                                        k_camera_info_dt,
-                                    1)
-                    .front() = g_cadence.span();
-                g_evaluating = true;
-                g_post_frame(camera, stepped.data());
+                alignas(16) fb::CameraUpdateInfo stepped = *info;
+                stepped.Dt                               = g_cadence.span();
+                g_evaluating                             = true;
+                g_post_frame(camera, &stepped);
                 g_evaluating = false;
                 if (cameras().size() > k_max_tracked_cameras) {
                     cameras().clear();
                 }
-                auto         &state = cameras()[camera];
-                const CutHint hint  = evaluated_cut(camera, state);
-                state.history.on_tick(g_tick,
-                                      g_sim_tick,
-                                      mem::read<LinearTransform>(camera + k_camera_transform),
-                                      mem::read<float>(camera + k_camera_fov),
-                                      hint);
+                auto                 &state     = cameras()[camera];
+                const CutHint         hint      = evaluated_cut(*camera, state);
+                const LinearTransform transform = camera->Transform;
+                const float           fov       = camera->Fov;
+                state.history.on_tick(g_tick, g_sim_tick, transform, fov, hint);
                 bool anchored = false;
-                if (state.history.snapped() && !insert_shot(camera)) {
+                if (state.history.snapped() && !insert_shot(*camera)) {
                     if (const auto step = player_vehicle_step()) {
                         anchored = state.history.anchor(step->latest, step->before);
                     }
                 }
-                record_event('T', camera, hint, state.history.snapped(), 0.0F, anchored);
+                record_event('T', *camera, hint, state.history.snapped(), 0.0F, anchored);
                 if (state.history.snapped()) {
                     state.shown.reset();
                 } else if (state.shown) {
-                    write_shot(camera, *state.shown);
+                    write_shot(*camera, *state.shown);
                 }
             }
         };
@@ -350,7 +342,7 @@ namespace games::nfs::rivals {
         // A fault in the body leaves the empty update the slot held. No dead flag is needed: the
         // body never runs again, and on_fault has cleared g_evaluating; the camera history it fed
         // goes stale, and stale history yields no shot.
-        void post_sim(std::uintptr_t camera, const void *const info) {
+        void post_sim(fb::CinebotCamera *const camera, fb::CameraUpdateInfo *const info) {
             std::ignore = diagnostics::guarded_call<PostSimBody>(camera, info);
         }
 
@@ -390,19 +382,21 @@ namespace games::nfs::rivals {
                 if (!active()) {
                     return;
                 }
-                const auto it = cameras().find(regs.rcx);
+                auto      &camera = *mem::start_lifetime_as<fb::CinebotCamera>(regs.rcx);
+                const auto it     = cameras().find(&camera);
                 if (it == cameras().end()) {
                     return;
                 }
-                auto      &state  = it->second;
-                const auto factor = mem::read<float>(regs.rdx + k_camera_info_factor);
-                state.shown       = shown_shot(state.history, factor, held);
+                auto       &state = it->second;
+                const float factor =
+                    mem::start_lifetime_as<const fb::CameraUpdateInfo>(regs.rdx)->Factor;
+                state.shown = shown_shot(state.history, factor, held);
                 if (!state.shown) {
-                    record_event('R', regs.rcx, CutHint::none, false, factor);
+                    record_event('R', camera, CutHint::none, false, factor);
                     return;
                 }
-                write_shot(regs.rcx, *state.shown);
-                record_event('F', regs.rcx, CutHint::none, false, factor);
+                write_shot(camera, *state.shown);
+                record_event('F', camera, CutHint::none, false, factor);
                 regs.rip = g_return;
             }
 
@@ -410,14 +404,15 @@ namespace games::nfs::rivals {
             // the shot last shown if there is one, else leaving the camera where the game last put
             // it.
             static void hold(mem::Registers &regs) {
-                const auto it = cameras().find(regs.rcx);
+                auto      &camera = *mem::start_lifetime_as<fb::CinebotCamera>(regs.rcx);
+                const auto it     = cameras().find(&camera);
                 if (active() && it != cameras().end()) {
                     auto &state = it->second;
                     if (auto shot = shown_shot(state.history, 1.0F, true)) {
                         state.shown = shot;
                     }
                     if (state.shown) {
-                        write_shot(regs.rcx, *state.shown);
+                        write_shot(camera, *state.shown);
                     }
                 }
                 regs.rip = g_return;
@@ -441,11 +436,11 @@ namespace games::nfs::rivals {
         for (std::size_t i = 0; i < g_event_count; ++i) {
             const auto &e =
                 g_events.at((g_event_next + k_camera_events - g_event_count + i) % k_camera_events);
-            logger::get()->info("[Trace] c {:.1f} {} cam={:#x} tick={} hint={} snap={} k={:.3f} "
+            logger::get()->info("[Trace] c {:.1f} {} cam={} tick={} hint={} snap={} k={:.3f} "
                                 "pos=({:.2f},{:.2f},{:.2f}) fwd=({:.3f},{:.3f},{:.3f})",
                                 e.ms,
                                 e.kind,
-                                e.camera,
+                                static_cast<const void *>(e.camera),
                                 e.tick,
                                 std::to_underlying(e.hint),
                                 e.snapped ? 1 : 0,
@@ -458,10 +453,10 @@ namespace games::nfs::rivals {
                                 e.fwd.at(2));
             if (e.kind == 'T') {
                 const auto &b = e.blend;
-                logger::get()->info("[Trace]   mode state={:#x} target={:#x} states={} status={} "
+                logger::get()->info("[Trace]   mode state={} target={:#x} states={} status={} "
                                     "progress={:.3f} elapsed={:.3f} jumped={} blending={} "
                                     "delay={:.3f} time={:.3f} type={} insert={} anchored={}",
-                                    b.state,
+                                    static_cast<const void *>(b.state),
                                     b.target,
                                     b.states,
                                     b.status,
@@ -490,10 +485,11 @@ namespace hooks {
 
         // The post-sim slot must still hold the empty stub (`ret` or `ret 0`), which the skipped
         // evaluation then returns through, and the post-frame slot the function hooked below.
-        const auto stub   = mem::read<std::uintptr_t>(vtable + nr::k_cinebot_slot_post_sim);
-        const auto opcode = mem::read<std::uint8_t>(stub);
+        const auto &slots  = *mem::start_lifetime_as<const nr::fb::CinebotCameraVtable>(vtable);
+        const auto  stub   = std::bit_cast<std::uintptr_t>(slots.PostSimUpdate);
+        const auto  opcode = mem::read<std::uint8_t>(stub);
         if ((opcode != 0xC3 && opcode != 0xC2) ||
-            mem::read<std::uintptr_t>(vtable + nr::k_cinebot_slot_post_frame) != post_frame) {
+            std::bit_cast<std::uintptr_t>(slots.PostFrameUpdate) != post_frame) {
             logger::get()->error("NFSRivals TickCameraHook: Cinebot camera vtable 0x{:X} is not as "
                                  "expected",
                                  vtable);
@@ -516,8 +512,8 @@ namespace hooks {
             nr::g_destroy_hook.reset();
             return false;
         }
-        if (!mem::write(vtable + nr::k_cinebot_slot_post_sim,
-                        reinterpret_cast<std::uintptr_t>(&nr::post_sim))) {
+        const nr::fb::CinebotCameraVtable::PostSimUpdateFn post_sim = &nr::post_sim;
+        if (!mem::write(vtable + offsetof(nr::fb::CinebotCameraVtable, PostSimUpdate), post_sim)) {
             logger::get()->error("NFSRivals TickCameraHook: could not patch the Cinebot camera "
                                  "vtable");
             nr::g_post_frame_hook.reset();

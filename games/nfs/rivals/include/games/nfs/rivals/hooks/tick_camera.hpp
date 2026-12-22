@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 
 #include <algorithm>
@@ -17,49 +16,6 @@
 #include "games/nfs/rivals/hooks/settings_override.hpp"
 
 namespace games::nfs::rivals {
-    /// `CinebotCamera` vtable slots: `postSimUpdate(info)`, an empty stub the camera view manager
-    /// calls once per sim tick, and `postFrameUpdate(info)`, which evaluates the camera's shot.
-    inline constexpr std::size_t k_cinebot_slot_post_sim   = 0x78;
-    inline constexpr std::size_t k_cinebot_slot_post_frame = 0x80;
-    /// Camera: world transform (`LinearTransform`) and field of view.
-    inline constexpr std::size_t k_camera_transform = 0x10;
-    inline constexpr std::size_t k_camera_fov       = 0xB0;
-    /// `CameraUpdateInfo` the views pass to `postFrameUpdate`: the time step and the frame's
-    /// interpolation factor (floats), within the bytes copied to evaluate with another step.
-    inline constexpr std::size_t k_camera_info_dt     = 0x00;
-    inline constexpr std::size_t k_camera_info_factor = 0x04;
-    inline constexpr std::size_t k_camera_info_size   = 0x20;
-    /// `CinebotCamera`: active flag (byte), set on activation, and the list of its mode states
-    /// (head node; the tail, the newest state, is at `+0x08`; a node holds its state at `+0x10`).
-    inline constexpr std::size_t k_cinebot_active          = 0x640;
-    inline constexpr std::size_t k_cinebot_modes           = 0x460;
-    inline constexpr std::size_t k_cinebot_modes_tail      = 0x08;
-    inline constexpr std::size_t k_cinebot_mode_node_state = 0x10;
-    /// Cinebot mode state: the mode its transition leads to, and a byte set when the transition
-    /// went straight from waiting to done without blending, i.e. a cut.
-    inline constexpr std::size_t k_cinebot_mode_target = 0x88;
-    inline constexpr std::size_t k_cinebot_mode_jumped = 0x60;
-    /// Cinebot mode state: the handle of the mode its transition leads to, which the mode lookup
-    /// resolves to the mode entity. The entity's data, and its `IsInsertShot` flag, set on modes
-    /// that cut away from the car to a shot of their own.
-    inline constexpr std::size_t k_cinebot_mode_target_handle = 0x80;
-    inline constexpr std::size_t k_cinebot_mode_entity_data   = 0x28;
-    inline constexpr std::size_t k_cinebot_mode_insert_shot   = 0x5E;
-    /// Traced only: the size of the mode-state list, and a byte set while the newest started
-    /// state is still blending.
-    inline constexpr std::size_t k_cinebot_modes_size = 0x470;
-    inline constexpr std::size_t k_cinebot_blending   = 0x650;
-    /// Traced only. Cinebot mode state: its transition's eased progress, elapsed time and status
-    /// (0 waiting, 1 blending, 2 done), and its `CinebotTransitionData`, which holds the delay,
-    /// the blend time and the blend type.
-    inline constexpr std::size_t k_cinebot_mode_progress    = 0x08;
-    inline constexpr std::size_t k_cinebot_mode_elapsed     = 0x0C;
-    inline constexpr std::size_t k_cinebot_mode_status      = 0x10;
-    inline constexpr std::size_t k_cinebot_mode_transition  = 0x68;
-    inline constexpr std::size_t k_cinebot_transition_delay = 0x10;
-    inline constexpr std::size_t k_cinebot_transition_time  = 0x14;
-    inline constexpr std::size_t k_cinebot_transition_blend = 0x20;
-
     /// Time between two evaluations of the race cameras: the 30 Hz they were made for.
     inline constexpr float k_camera_step = 1.0F / 30.0F;
     /// Slack for float sums of tick lengths that should add up to a whole camera step.

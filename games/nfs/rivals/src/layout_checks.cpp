@@ -47,6 +47,30 @@ namespace games::nfs::rivals {
                                         offsetof(fb::DxDisplaySettings, Fullscreen),
                                         1));
 
+        // Camera
+
+        // mov rcx, [rbx+570h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "CINEBOT_DESTRUCTOR"),
+                                        45,
+                                        offsetof(fb::CinebotCamera, OwnedTransition),
+                                        4));
+        // cmp qword ptr [rbx+578h], 0
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "CINEBOT_POST_FRAME"),
+                                        30,
+                                        offsetof(fb::CinebotCamera, Updater),
+                                        4));
+        // mov rdx, [rbx+580h]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "CINEBOT_STEP_CLAMPED"),
+                                        42,
+                                        offsetof(fb::CinebotCamera, UpdaterArg),
+                                        4));
+        // mov eax, [rcx+8]: the key, from the address of the mode state's TargetHandle.
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "CINEBOT_FIND_MODE"),
+                                        9,
+                                        offsetof(fb::CinebotModeState, Target) -
+                                            offsetof(fb::CinebotModeState, TargetHandle),
+                                        1));
+
 #pragma clang diagnostic pop
     } // namespace
 } // namespace games::nfs::rivals

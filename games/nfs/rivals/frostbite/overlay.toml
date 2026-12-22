@@ -5,3 +5,65 @@ note = "The DX renderer; the object in rbx at RENDERER_PRESENT and in rcx at REN
 fields = [
   { name = "DisplaySettings", offset = 0x78, type = "ptr<DxDisplaySettings>", note = "RENDERER_SET_FULLSCREEN: mov rax, [rcx+78h]; the DxDisplaySettings registered as RenderDevice." },
 ]
+
+# Camera
+
+[Camera]
+fields = [
+  { name = "Transform", offset = 0x10, type = "LinearTransform", note = "World transform of the camera; what the views read and the TickCamera hook writes its shown shot to." },
+  { name = "Fov", offset = 0xB0, type = "f32", note = "Field of view; written with Transform as one shot." },
+]
+
+[CinebotCamera]
+fields = [
+  { name = "Modes", offset = 0x460, type = "CinebotModeLink", note = "Head of the list of the camera's mode states: CINEBOT_POST_FRAME compares [rbx+460h] with its own address to skip an empty list." },
+  { name = "ModesSize", offset = 0x470, type = "u32", note = "Number of mode states in Modes; traced only." },
+  { name = "OwnedTransition", offset = 0x570, type = "ptr<CinebotTransitionData>", note = "A CinebotTransitionData the constructor (sub_1400EF920) allocates and references and CINEBOT_DESTRUCTOR releases: mov rcx, [rbx+570h]. Its use is not traced." },
+  { name = "Updater", offset = 0x578, type = "ptr<void>", note = "Helper object ClientCinebotCameraEntity creates (sub_1400FA7F0); CINEBOT_POST_FRAME tests it (cmp qword ptr [rbx+578h], 0) and calls its slot 1 with the time step. Type unnamed: its vtable carries no type info." },
+  { name = "UpdaterArg", offset = 0x580, type = "ptr<void>", note = "Passed to Updater's slots 0 and 2 around that call when set: CINEBOT_STEP_CLAMPED mov rdx, [rbx+580h]. Set by a ClientCinebotCameraEntity virtual (sub_1400FE980) from a lookup of its data." },
+  { name = "Active", offset = 0x640, type = "u8", note = "Set on activation; CINEBOT_POST_FRAME evaluates an inactive camera only when the update info asks for it." },
+  { name = "Blending", offset = 0x650, type = "u8", note = "Set while the newest started mode state is still blending; traced only." },
+]
+vtable = [
+  { name = "PostSimUpdate", index = 0xF, type = "fn(ptr<Self>, ptr<CameraUpdateInfo>) -> void", note = "postSimUpdate(info): an empty stub (ret) the camera view manager calls once per sim tick; the TickCamera hook replaces it." },
+  { name = "PostFrameUpdate", index = 0x10, type = "fn(ptr<Self>, ptr<CameraUpdateInfo>) -> void", note = "postFrameUpdate(info), CINEBOT_POST_FRAME: evaluates the camera's shot." },
+]
+
+[CameraUpdateInfo]
+size = 0x20
+note = "What the camera views pass to postSimUpdate and postFrameUpdate (CINEBOT_POST_FRAME reads it in rdx)."
+fields = [
+  { name = "Dt", offset = 0x0, type = "f32", note = "Time step: CINEBOT_STEP_CLAMPED movss xmm1, [rdi]; clamped to 0.033 s." },
+  { name = "Factor", offset = 0x4, type = "f32", note = "The frame's interpolation factor between the last two sim ticks." },
+]
+
+[CinebotModeLink]
+size = 0x10
+note = "Links of a node in CinebotCamera.Modes, a circular list whose head is these links alone, embedded in the camera."
+fields = [
+  { name = "Tail", offset = 0x8, type = "ptr<CinebotModeNode>", note = "In the head, the newest node; the head itself when the list is empty." },
+]
+
+[CinebotModeNode]
+super = "CinebotModeLink"
+note = "Node of CinebotCamera.Modes."
+fields = [
+  { name = "State", offset = 0x10, type = "ptr<CinebotModeState>", note = "The node's mode state." },
+]
+
+[CinebotModeState]
+note = "One mode of a Cinebot camera and the transition into it."
+fields = [
+  { name = "Progress", offset = 0x8, type = "f32", note = "Eased progress of the transition; traced only." },
+  { name = "Elapsed", offset = 0xC, type = "f32", note = "Time since the transition started; traced only." },
+  { name = "Status", offset = 0x10, type = "u32", note = "Transition status: 0 waiting, 1 blending, 2 done; traced only." },
+  { name = "Jumped", offset = 0x60, type = "u8", note = "Set when the transition went straight from waiting to done without blending, i.e. a cut." },
+  { name = "Transition", offset = 0x68, type = "ptr<CinebotTransitionData>", note = "Transition into the mode, which holds its delay, blend time and blend type; traced only." },
+  { name = "TargetHandle", offset = 0x80, type = "ptr<void>", note = "Handle of the mode the transition leads to: CINEBOT_FIND_MODE takes its address and reads 16 bytes there, this table pointer and Target as the key, and resolves it to the mode entity." },
+  { name = "Target", offset = 0x88, type = "u64", note = "Key of the mode the transition leads to, the second half of TargetHandle; compared to tell mode changes apart." },
+]
+
+[CinebotCameraModeEntity]
+fields = [
+  { name = "Data", offset = 0x28, type = "ptr<CinebotCameraModeEntityData>", note = "The entity's data, whose IsInsertShot marks modes that cut away from the car to a shot of their own." },
+]

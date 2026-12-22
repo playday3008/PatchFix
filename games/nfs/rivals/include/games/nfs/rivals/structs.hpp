@@ -15,7 +15,88 @@ namespace games::nfs::rivals::fb {
 #pragma clang diagnostic ignored "-Wreserved-identifier"
 #pragma clang diagnostic ignored "-Wshadow-field"
 
+    struct CinebotCameraModeEntityData;
+    struct CinebotModeNode;
+    struct CinebotModeState;
+    struct CinebotTransitionData;
     struct DxDisplaySettings;
+
+    /// CameraUpdateInfo, size 0x20. From overlay.
+    /// What the camera views pass to postSimUpdate and postFrameUpdate (CINEBOT_POST_FRAME reads it
+    /// in rdx).
+    struct CameraUpdateInfo {
+        float Dt; ///< 0x00 (overlay): Time step: CINEBOT_STEP_CLAMPED movss xmm1, [rdi]; clamped to
+                  ///< 0.033 s.
+        float Factor; ///< 0x04 (overlay): The frame's interpolation factor between the last two sim
+                      ///< ticks.
+        std::array<std::byte, 0x18> _pad08;
+    };
+    static_assert(0x20 == sizeof(CameraUpdateInfo));
+    static_assert(0x00 == offsetof(CameraUpdateInfo, Dt));
+    static_assert(0x04 == offsetof(CameraUpdateInfo, Factor));
+
+    /// Cinebot::CinebotBlendType, size 0x04. Reflected.
+    // NOLINTNEXTLINE(performance-enum-size)
+    enum class CinebotBlendType : std::int32_t {
+        CINEBOT_BLEND_LINEAR          = 0,
+        CINEBOT_BLEND_EULER           = 1,
+        CINEBOT_BLEND_CUBIC           = 2,
+        CINEBOT_BLEND_CATMULROM       = 3,
+        CINEBOT_BLEND_LINEAR_ORBIT    = 4,
+        CINEBOT_BLEND_EULER_ORBIT     = 5,
+        CINEBOT_BLEND_CUBIC_ORBIT     = 6,
+        CINEBOT_BLEND_CATMULROM_ORBIT = 7,
+    };
+    static_assert(0x04 == sizeof(CinebotBlendType));
+
+    /// CinebotModeLink, size 0x10. From overlay.
+    /// Links of a node in CinebotCamera.Modes, a circular list whose head is these links alone,
+    /// embedded in the camera.
+    struct CinebotModeLink {
+        std::array<std::byte, 0x08> _pad00;
+        CinebotModeNode *Tail; ///< 0x08 (overlay): In the head, the newest node; the head itself
+                               ///< when the list is empty.
+    };
+    static_assert(0x10 == sizeof(CinebotModeLink));
+    static_assert(0x08 == offsetof(CinebotModeLink, Tail));
+
+    /// CinebotModeNode : CinebotModeLink, size unknown. From overlay.
+    /// Node of CinebotCamera.Modes.
+    struct CinebotModeNode : CinebotModeLink {
+        CinebotModeState *State; ///< 0x10 (overlay): The node's mode state.
+    };
+    static_assert(0x10 == offsetof(CinebotModeNode, State));
+
+    /// CinebotModeState, size unknown. From overlay.
+    /// One mode of a Cinebot camera and the transition into it.
+    struct CinebotModeState {
+        std::array<std::byte, 0x08> _pad00;
+        float         Progress; ///< 0x08 (overlay): Eased progress of the transition; traced only.
+        float         Elapsed;  ///< 0x0C (overlay): Time since the transition started; traced only.
+        std::uint32_t Status; ///< 0x10 (overlay): Transition status: 0 waiting, 1 blending, 2 done;
+                              ///< traced only.
+        std::array<std::byte, 0x4C> _pad14;
+        std::uint8_t Jumped; ///< 0x60 (overlay): Set when the transition went straight from waiting
+                             ///< to done without blending, i.e. a cut.
+        std::array<std::byte, 0x07> _pad61;
+        CinebotTransitionData *Transition; ///< 0x68 (overlay): Transition into the mode, which
+                                           ///< holds its delay, blend time and blend type; traced
+                                           ///< only.
+        std::array<std::byte, 0x10> _pad70;
+        void *TargetHandle; ///< 0x80 (overlay): Handle of the mode the transition leads to:
+                            ///< CINEBOT_FIND_MODE takes its address and reads 16 bytes there, this
+                            ///< table pointer and Target as the key, and resolves it to the mode
+                            ///< entity.
+        std::uint64_t Target; ///< 0x88 (overlay): Key of the mode the transition leads to, the
+                              ///< second half of TargetHandle; compared to tell mode changes apart.
+    };
+    static_assert(0x08 == offsetof(CinebotModeState, Progress));
+    static_assert(0x0C == offsetof(CinebotModeState, Elapsed));
+    static_assert(0x10 == offsetof(CinebotModeState, Status));
+    static_assert(0x60 == offsetof(CinebotModeState, Jumped));
+    static_assert(0x68 == offsetof(CinebotModeState, Transition));
+    static_assert(0x80 == offsetof(CinebotModeState, TargetHandle));
+    static_assert(0x88 == offsetof(CinebotModeState, Target));
 
     /// Core::DataContainer, size 0x10. Reflected.
     struct DataContainer {
@@ -95,6 +176,77 @@ namespace games::nfs::rivals::fb {
     static_assert(0x55 == offsetof(AntSettings, RunAsHighPriority));
     static_assert(0x56 == offsetof(AntSettings, UpdateLoddingEnable));
 
+    /// GameShared::CameraTransition : DataContainer, size 0x10. Reflected.
+    struct CameraTransition : DataContainer {};
+    static_assert(0x10 == sizeof(CameraTransition));
+
+    /// Cinebot::CinebotBlendData : CameraTransition, size 0x20. Reflected.
+    struct CinebotBlendData : CameraTransition {
+        float TimeToDelay;    ///< 0x10
+        float Time;           ///< 0x14
+        float EaseInControl;  ///< 0x18
+        float EaseOutControl; ///< 0x1C
+    };
+    static_assert(0x20 == sizeof(CinebotBlendData));
+    static_assert(0x10 == offsetof(CinebotBlendData, TimeToDelay));
+    static_assert(0x14 == offsetof(CinebotBlendData, Time));
+    static_assert(0x18 == offsetof(CinebotBlendData, EaseInControl));
+    static_assert(0x1C == offsetof(CinebotBlendData, EaseOutControl));
+
+    /// Cinebot::CinebotTransitionData : CinebotBlendData, size 0x28. Reflected.
+    struct CinebotTransitionData : CinebotBlendData {
+        CinebotBlendType            Blend; ///< 0x20
+        bool                        Clean; ///< 0x24
+        std::array<std::byte, 0x03> _pad25;
+    };
+    static_assert(0x28 == sizeof(CinebotTransitionData));
+    static_assert(0x20 == offsetof(CinebotTransitionData, Blend));
+    static_assert(0x24 == offsetof(CinebotTransitionData, Clean));
+
+    /// Entity::EntityBusPeer, size 0x08. Reflected.
+    struct EntityBusPeer {
+        const void *vtable; ///< 0x00
+    };
+    static_assert(0x08 == sizeof(EntityBusPeer));
+    static_assert(0x00 == offsetof(EntityBusPeer, vtable));
+
+    /// Entity::Entity : EntityBusPeer, size 0x20. Reflected.
+    struct Entity : EntityBusPeer {
+        std::array<std::byte, 0x18> _pad08;
+    };
+    static_assert(0x20 == sizeof(Entity));
+
+    /// Cinebot::CinebotCameraModeEntity : Entity, size 0x110. Reflected; fields from overlay.
+    struct CinebotCameraModeEntity : Entity {
+        std::array<std::byte, 0x08>  _pad20;
+        CinebotCameraModeEntityData *Data; ///< 0x28 (overlay): The entity's data, whose
+                                           ///< IsInsertShot marks modes that cut away from the car
+                                           ///< to a shot of their own.
+        std::array<std::byte, 0xE0>  _pad30;
+    };
+    static_assert(0x110 == sizeof(CinebotCameraModeEntity));
+    static_assert(0x28 == offsetof(CinebotCameraModeEntity, Data));
+
+    /// Core::GameDataContainer : DataContainer, size 0x10. Reflected.
+    struct GameDataContainer : DataContainer {};
+    static_assert(0x10 == sizeof(GameDataContainer));
+
+    /// Core::DataBusPeer : GameDataContainer, size 0x18. Reflected.
+    struct DataBusPeer : GameDataContainer {
+        std::uint32_t               Flags; ///< 0x10
+        std::array<std::byte, 0x04> _pad14;
+    };
+    static_assert(0x18 == sizeof(DataBusPeer));
+    static_assert(0x10 == offsetof(DataBusPeer, Flags));
+
+    /// Entity::GameObjectData : DataBusPeer, size 0x18. Reflected.
+    struct GameObjectData : DataBusPeer {};
+    static_assert(0x18 == sizeof(GameObjectData));
+
+    /// Entity::EntityData : GameObjectData, size 0x18. Reflected.
+    struct EntityData : GameObjectData {};
+    static_assert(0x18 == sizeof(EntityData));
+
     /// Core::GamePlatform, size 0x04. Reflected.
     // NOLINTNEXTLINE(performance-enum-size)
     enum class GamePlatform : std::int32_t {
@@ -111,6 +263,24 @@ namespace games::nfs::rivals::fb {
 
     static_assert(0x40 == sizeof(games::nfs::rivals::LinearTransform));
     static_assert(0x10 == alignof(games::nfs::rivals::LinearTransform));
+
+    /// GameCommon::Camera, size 0xC0. Reflected; fields from overlay.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct Camera {
+        const void                         *vtable; ///< 0x00
+        std::array<std::byte, 0x08>         _pad08;
+        games::nfs::rivals::LinearTransform Transform; ///< 0x10 (overlay): World transform of the
+                                                       ///< camera; what the views read and the
+                                                       ///< TickCamera hook writes its shown shot
+                                                       ///< to.
+        std::array<std::byte, 0x60>         _pad50;
+        float Fov; ///< 0xB0 (overlay): Field of view; written with Transform as one shot.
+        std::array<std::byte, 0x0C> _padB4;
+    };
+    static_assert(0xC0 == sizeof(Camera));
+    static_assert(0x00 == offsetof(Camera, vtable));
+    static_assert(0x10 == offsetof(Camera, Transform));
+    static_assert(0xB0 == offsetof(Camera, Fov));
 
     /// Renderer, size unknown. From overlay.
     /// The DX renderer; the object in rbx at RENDERER_PRESENT and in rcx at
@@ -455,6 +625,124 @@ namespace games::nfs::rivals::fb {
     static_assert(0x54 == offsetof(GameTimeSettings, ForceSinglePlayerFixedTick));
     static_assert(0x55 == offsetof(GameTimeSettings, ForceMultiplayerOneTickMin));
     static_assert(0x56 == offsetof(GameTimeSettings, EnableSinglePlayerFixedTick));
+
+    /// GameCommon::TargetCamera : Camera, size 0xD0. Reflected.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct TargetCamera : Camera {
+        std::array<std::byte, 0x10> _padC0;
+    };
+    static_assert(0xD0 == sizeof(TargetCamera));
+
+    /// Cinebot::CinebotCamera : TargetCamera, size 0x670. Reflected; fields from overlay.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    struct CinebotCamera : TargetCamera {
+        std::array<std::byte, 0x390> _padD0;
+        CinebotModeLink Modes;   ///< 0x460 (overlay): Head of the list of the camera's mode states:
+                                 ///< CINEBOT_POST_FRAME compares [rbx+460h] with its own address to
+                                 ///< skip an empty list.
+        std::uint32_t ModesSize; ///< 0x470 (overlay): Number of mode states in Modes; traced only.
+        std::array<std::byte, 0xFC> _pad474;
+        CinebotTransitionData *OwnedTransition; ///< 0x570 (overlay): A CinebotTransitionData the
+                                                ///< constructor (sub_1400EF920) allocates and
+                                                ///< references and CINEBOT_DESTRUCTOR releases: mov
+                                                ///< rcx, [rbx+570h]. Its use is not traced.
+        void *Updater; ///< 0x578 (overlay): Helper object ClientCinebotCameraEntity creates
+                       ///< (sub_1400FA7F0); CINEBOT_POST_FRAME tests it (cmp qword ptr [rbx+578h],
+                       ///< 0) and calls its slot 1 with the time step. Type unnamed: its vtable
+                       ///< carries no type info.
+        void *UpdaterArg; ///< 0x580 (overlay): Passed to Updater's slots 0 and 2 around that call
+                          ///< when set: CINEBOT_STEP_CLAMPED mov rdx, [rbx+580h]. Set by a
+                          ///< ClientCinebotCameraEntity virtual (sub_1400FE980) from a lookup of
+                          ///< its data.
+        std::array<std::byte, 0xB8> _pad588;
+        std::uint8_t Active; ///< 0x640 (overlay): Set on activation; CINEBOT_POST_FRAME evaluates
+                             ///< an inactive camera only when the update info asks for it.
+        std::array<std::byte, 0x0F> _pad641;
+        std::uint8_t Blending; ///< 0x650 (overlay): Set while the newest started mode state is
+                               ///< still blending; traced only.
+        std::array<std::byte, 0x1F> _pad651;
+    };
+    static_assert(0x670 == sizeof(CinebotCamera));
+    static_assert(0x460 == offsetof(CinebotCamera, Modes));
+    static_assert(0x470 == offsetof(CinebotCamera, ModesSize));
+    static_assert(0x570 == offsetof(CinebotCamera, OwnedTransition));
+    static_assert(0x578 == offsetof(CinebotCamera, Updater));
+    static_assert(0x580 == offsetof(CinebotCamera, UpdaterArg));
+    static_assert(0x640 == offsetof(CinebotCamera, Active));
+    static_assert(0x650 == offsetof(CinebotCamera, Blending));
+
+    /// Vtable of CinebotCamera.
+    struct CinebotCameraVtable {
+        /// postSimUpdate(info): an empty stub (ret) the camera view manager calls once per sim
+        /// tick; the TickCamera hook replaces it.
+        using PostSimUpdateFn = void (*)(CinebotCamera *, CameraUpdateInfo *);
+        /// postFrameUpdate(info), CINEBOT_POST_FRAME: evaluates the camera's shot.
+        using PostFrameUpdateFn = void (*)(CinebotCamera *, CameraUpdateInfo *);
+
+        std::array<const void *, 0x0F> _pad00;
+        PostSimUpdateFn                PostSimUpdate;   ///< 0x78
+        PostFrameUpdateFn              PostFrameUpdate; ///< 0x80
+    };
+    static_assert(0x78 == offsetof(CinebotCameraVtable, PostSimUpdate));
+    static_assert(0x80 == offsetof(CinebotCameraVtable, PostFrameUpdate));
+
+    /// Core::Vec2, size 0x08. Reflected.
+    struct alignas(4) Vec2 {
+        float x; ///< 0x00
+        float y; ///< 0x04
+    };
+    static_assert(0x08 == sizeof(Vec2));
+    static_assert(0x00 == offsetof(Vec2, x));
+    static_assert(0x04 == offsetof(Vec2, y));
+
+    /// Cinebot::CinebotCameraModeEntityData : EntityData, size 0x68. Reflected.
+    struct CinebotCameraModeEntityData : EntityData {
+        float                       Priority; ///< 0x18
+        std::array<std::byte, 0x04> _pad1C;
+        CinebotTransitionData      *DefaultTransition;               ///< 0x20
+        CinebotTransitionData      *OutTransition;                   ///< 0x28
+        const void                 *UserData;                        ///< 0x30
+        float                       FOV;                             ///< 0x38
+        float                       Roll;                            ///< 0x3C
+        float                       NearPlane;                       ///< 0x40
+        float                       FarPlane;                        ///< 0x44
+        Vec2                        ViewPortOffset;                  ///< 0x48
+        float                       OcclusionRadius;                 ///< 0x50
+        float                       ClipTestRadius;                  ///< 0x54
+        float                       ClipTestDistance;                ///< 0x58
+        bool                        IsRealTime;                      ///< 0x5C
+        bool                        CleanStack;                      ///< 0x5D
+        bool                        IsInsertShot;                    ///< 0x5E
+        bool                        InGame;                          ///< 0x5F
+        bool                        IsTargetVisible;                 ///< 0x60
+        bool                        InheritPriority;                 ///< 0x61
+        bool                        InheritControllers;              ///< 0x62
+        bool                        InheritDefaultTransition;        ///< 0x63
+        bool                        ContinuallyTestEvenAfterFailure; ///< 0x64
+        std::array<std::byte, 0x03> _pad65;
+    };
+    static_assert(0x68 == sizeof(CinebotCameraModeEntityData));
+    static_assert(0x18 == offsetof(CinebotCameraModeEntityData, Priority));
+    static_assert(0x20 == offsetof(CinebotCameraModeEntityData, DefaultTransition));
+    static_assert(0x28 == offsetof(CinebotCameraModeEntityData, OutTransition));
+    static_assert(0x30 == offsetof(CinebotCameraModeEntityData, UserData));
+    static_assert(0x38 == offsetof(CinebotCameraModeEntityData, FOV));
+    static_assert(0x3C == offsetof(CinebotCameraModeEntityData, Roll));
+    static_assert(0x40 == offsetof(CinebotCameraModeEntityData, NearPlane));
+    static_assert(0x44 == offsetof(CinebotCameraModeEntityData, FarPlane));
+    static_assert(0x48 == offsetof(CinebotCameraModeEntityData, ViewPortOffset));
+    static_assert(0x50 == offsetof(CinebotCameraModeEntityData, OcclusionRadius));
+    static_assert(0x54 == offsetof(CinebotCameraModeEntityData, ClipTestRadius));
+    static_assert(0x58 == offsetof(CinebotCameraModeEntityData, ClipTestDistance));
+    static_assert(0x5C == offsetof(CinebotCameraModeEntityData, IsRealTime));
+    static_assert(0x5D == offsetof(CinebotCameraModeEntityData, CleanStack));
+    static_assert(0x5E == offsetof(CinebotCameraModeEntityData, IsInsertShot));
+    static_assert(0x5F == offsetof(CinebotCameraModeEntityData, InGame));
+    static_assert(0x60 == offsetof(CinebotCameraModeEntityData, IsTargetVisible));
+    static_assert(0x61 == offsetof(CinebotCameraModeEntityData, InheritPriority));
+    static_assert(0x62 == offsetof(CinebotCameraModeEntityData, InheritControllers));
+    static_assert(0x63 == offsetof(CinebotCameraModeEntityData, InheritDefaultTransition));
+    static_assert(0x64 == offsetof(CinebotCameraModeEntityData, ContinuallyTestEvenAfterFailure));
 
 #pragma clang diagnostic pop
 } // namespace games::nfs::rivals::fb
