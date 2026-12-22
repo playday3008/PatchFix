@@ -179,7 +179,7 @@ namespace games::nfs::rivals {
                                                    k_mix_group_first;
 #pragma clang diagnostic pop
 
-        struct MixGroup {
+        struct MixGroupInfo {
             std::uintptr_t group {};
             std::uint16_t  index {};
             std::uint16_t  parent {};
@@ -187,8 +187,8 @@ namespace games::nfs::rivals {
         };
 
         // The mixer's groups after the root, as far as they can be read.
-        auto mix_groups(std::uintptr_t mixer) -> std::vector<MixGroup> {
-            std::vector<MixGroup> groups;
+        auto mix_groups(std::uintptr_t mixer) -> std::vector<MixGroupInfo> {
+            std::vector<MixGroupInfo> groups;
             if (!readable(mixer + offsetof(fb::AudioMixer, GroupStates), k_mixer_group_fields)) {
                 return groups;
             }
@@ -244,11 +244,12 @@ namespace games::nfs::rivals {
         // Whether a group above `group` plays while paused. A group is paused while the pause
         // counts along its chain of parents add up above 0, so unpausing such a group already
         // lets `group` play, and unpausing `group` as well would mask a pause of its own.
-        auto ancestor_plays(const MixGroup &group, const std::vector<MixGroup> &groups) -> bool {
+        auto ancestor_plays(const MixGroupInfo &group, const std::vector<MixGroupInfo> &groups)
+            -> bool {
             constexpr int k_max_depth = 32;
             auto          parent      = group.parent;
             for (int depth = 0; parent != 0 && depth < k_max_depth; ++depth) {
-                const auto it = std::ranges::find(groups, parent, &MixGroup::index);
+                const auto it = std::ranges::find(groups, parent, &MixGroupInfo::index);
                 if (it == groups.end()) {
                     return false;
                 }
@@ -270,7 +271,7 @@ namespace games::nfs::rivals {
             const auto                  mixer  = mem::read<std::uintptr_t>(g_mixer_global);
             const auto                  groups = mix_groups(mixer);
             std::vector<std::uintptr_t> playing;
-            for (const MixGroup &group : groups) {
+            for (const MixGroupInfo &group : groups) {
                 const bool plays = mix_group_plays_while_paused(group.name);
                 if (plays && !ancestor_plays(group, groups)) {
                     playing.push_back(group.group);
