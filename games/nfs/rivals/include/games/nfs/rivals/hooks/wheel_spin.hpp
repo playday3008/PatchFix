@@ -17,13 +17,6 @@
 #include "games/nfs/rivals/hooks/settings_override.hpp"
 
 namespace games::nfs::rivals {
-    /// `WheelNFS::State`, which the wheel's interpolating sim keeps for the previous and the latest
-    /// tick: the wheel's rotation angle, integrated without wrapping, and its angular velocity.
-    inline constexpr std::size_t k_wheel_state_angle            = 0x28;
-    inline constexpr std::size_t k_wheel_state_angular_velocity = 0x48;
-    /// `WheelNFS`: index of the axis the wheel spins about.
-    inline constexpr std::size_t k_wheel_spin_axis = 0x228;
-
     /// Slack on the turn a tick's angular velocities allow, for the change of speed within it.
     inline constexpr float k_wheel_turn_slack = 1.5F;
     /// Least turn that can count as the angle being set rather than turned (a reset or a

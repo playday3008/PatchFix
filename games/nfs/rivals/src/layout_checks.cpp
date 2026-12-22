@@ -116,6 +116,11 @@ namespace games::nfs::rivals {
                                         8,
                                         std::tuple_size_v<decltype(fb::FxWheelState::Handles)>,
                                         4));
+        // movsxd rax, dword ptr [rcx+22Ch]
+        static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "WHEEL_INTERP_SPIN"),
+                                        22,
+                                        offsetof(fb::WheelNFS, SteerAxis),
+                                        4));
 
 #pragma clang diagnostic pop
     } // namespace

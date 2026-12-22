@@ -10,8 +10,10 @@
 #include "core/logger.hpp"
 
 #include "core/mem/hook.hpp"
+#include "core/mem/lifetime.hpp"
 
 #include "games/nfs/rivals/registry.hpp"
+#include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
@@ -39,18 +41,20 @@ namespace games::nfs::rivals {
                 if (!active()) {
                     return;
                 }
-                const auto axis = mem::read<std::uint32_t>(regs.rcx + k_wheel_spin_axis);
+                const std::uint32_t axis =
+                    mem::start_lifetime_as<const fb::WheelNFS>(regs.rcx)->SpinAxis;
                 if (axis > 2) {
                     return;
                 }
-                const float angle =
-                    wheel_spin_angle(mem::read<float>(regs.r8 + k_wheel_state_angle),
-                                     mem::read<float>(regs.r9 + k_wheel_state_angle),
-                                     mem::read<float>(regs.r8 + k_wheel_state_angular_velocity),
-                                     mem::read<float>(regs.r9 + k_wheel_state_angular_velocity),
-                                     regs.xmm11.f32[0],
-                                     sim_tick_length());
-                const auto q = spin_quat(angle, axis);
+                const auto &previous = *mem::start_lifetime_as<const fb::WheelNFSState>(regs.r8);
+                const auto &latest   = *mem::start_lifetime_as<const fb::WheelNFSState>(regs.r9);
+                const float angle    = wheel_spin_angle(previous.Angle,
+                                                        latest.Angle,
+                                                        previous.AngularVelocity,
+                                                        latest.AngularVelocity,
+                                                        regs.xmm11.f32[0],
+                                                        sim_tick_length());
+                const auto  q        = spin_quat(angle, axis);
                 std::ranges::copy(q, std::begin(regs.xmm9.f32));
                 if (!g_logged.exchange(true, std::memory_order_relaxed)) {
                     logger::get()->info("NFSRivals WheelSpinHook: blending wheel 0x{:X}", regs.rcx);

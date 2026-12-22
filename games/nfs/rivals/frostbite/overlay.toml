@@ -164,3 +164,17 @@ fields = [
   { name = "VolumeHandle", offset = 0x40, type = "u32", note = "Handle of the wheel's surface volume effect (puddle splashes), live while Volume is set: the wheel effect update mov edx, [rdi+40h]." },
   { name = "Volume", offset = 0x48, type = "ptr<void>", note = "The surface volume the wheel is in, or null." },
 ]
+
+[WheelNFS]
+note = "A race car wheel. Its vtable holds getFrameInterpolationState (sub_1405790F0, WHEEL_INTERP_SPIN), which blends the wheel's steering between two states but takes the spin from the wheel's current rotation, and setRotation (sub_1405824F0)."
+fields = [
+  { name = "SpinAxis", offset = 0x228, type = "u32", note = "Index (0, 1 or 2) of the axis the wheel spins about: setRotation (sub_1405824F0) movsxd rax, [rcx+228h] picks the quaternion component the spin angle goes to. The engine reads it signed; the WheelSpin hook reads it unsigned and skips anything above 2." },
+  { name = "SteerAxis", offset = 0x22C, type = "i32", note = "Index of the axis the blended angle at +0x40 of the two states turns the wheel about, by inference its steering: WHEEL_INTERP_SPIN movsxd rax, [rcx+22Ch]; also sub_140582EA0." },
+]
+
+[WheelNFSState]
+note = "WheelNFS::State, which the wheel's interpolating sim keeps for the previous and the latest tick (r8 and r9 at WHEEL_INTERP_SPIN)."
+fields = [
+  { name = "Angle", offset = 0x28, type = "f32", note = "The wheel's rotation angle, integrated without wrapping." },
+  { name = "AngularVelocity", offset = 0x48, type = "f32", note = "The wheel's angular velocity." },
+]

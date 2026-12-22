@@ -1046,5 +1046,36 @@ namespace games::nfs::rivals::fb {
     static_assert(0x618 == offsetof(ClientRaceVehicleEntity, Component));
     static_assert(0x2350 == offsetof(ClientRaceVehicleEntity, Acceleration));
 
+    /// WheelNFS, size unknown. From overlay.
+    /// A race car wheel. Its vtable holds getFrameInterpolationState (sub_1405790F0,
+    /// WHEEL_INTERP_SPIN), which blends the wheel's steering between two states but takes the spin
+    /// from the wheel's current rotation, and setRotation (sub_1405824F0).
+    struct WheelNFS {
+        std::array<std::byte, 0x228> _pad00;
+        std::uint32_t SpinAxis; ///< 0x228 (overlay): Index (0, 1 or 2) of the axis the wheel spins
+                                ///< about: setRotation (sub_1405824F0) movsxd rax, [rcx+228h] picks
+                                ///< the quaternion component the spin angle goes to. The engine
+                                ///< reads it signed; the WheelSpin hook reads it unsigned and skips
+                                ///< anything above 2.
+        std::int32_t  SteerAxis; ///< 0x22C (overlay): Index of the axis the blended angle at +0x40
+                                 ///< of the two states turns the wheel about, by inference its
+                                 ///< steering: WHEEL_INTERP_SPIN movsxd rax, [rcx+22Ch]; also
+                                 ///< sub_140582EA0.
+    };
+    static_assert(0x228 == offsetof(WheelNFS, SpinAxis));
+    static_assert(0x22C == offsetof(WheelNFS, SteerAxis));
+
+    /// WheelNFSState, size unknown. From overlay.
+    /// WheelNFS::State, which the wheel's interpolating sim keeps for the previous and the latest
+    /// tick (r8 and r9 at WHEEL_INTERP_SPIN).
+    struct WheelNFSState {
+        std::array<std::byte, 0x28> _pad00;
+        float Angle; ///< 0x28 (overlay): The wheel's rotation angle, integrated without wrapping.
+        std::array<std::byte, 0x1C> _pad2C;
+        float AngularVelocity; ///< 0x48 (overlay): The wheel's angular velocity.
+    };
+    static_assert(0x28 == offsetof(WheelNFSState, Angle));
+    static_assert(0x48 == offsetof(WheelNFSState, AngularVelocity));
+
 #pragma clang diagnostic pop
 } // namespace games::nfs::rivals::fb
