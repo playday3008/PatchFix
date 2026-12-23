@@ -500,7 +500,7 @@ namespace games::nfs::rivals {
         // Server update, where every path meets with the update's time in xmm6 and xmm7 and its
         // tick count in ebp; server in rsi. Freezing zeroes all three, as the engine does while
         // the player is not ready.
-        struct ServerTime : PauseCallback {
+        struct StopServerTime : PauseCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Pause";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
@@ -737,7 +737,7 @@ namespace hooks {
             logger::get()->error("NFSRivals PauseHook: {}", physics_hook.error());
             return false;
         }
-        auto server = mem::hook::make<nr::ServerTime>(addrs.server_update_time.value());
+        auto server = mem::hook::make<nr::StopServerTime>(addrs.server_update_time.value());
         if (!server) {
             logger::get()->error("NFSRivals PauseHook: {}", server.error());
             return false;

@@ -312,7 +312,7 @@ namespace games::nfs::rivals {
         // NavPower area tree rebuild, before reading the object of the area entry in r14. Logs the
         // entry, once per entry, when that object is no longer committed: the game is about to
         // fault on it.
-        struct AreaEntryLoad : TraceCallback {
+        struct NoteStaleArea : TraceCallback {
             [[maybe_unused]] static constexpr std::string_view name = "Trace";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
@@ -424,7 +424,7 @@ namespace hooks {
         nr::g_shown_hook = std::move(*shown);
         nr::g_tab_hook   = std::move(*tab);
         if (addrs.area_entry_load) {
-            auto area = mem::hook::make<nr::AreaEntryLoad>(*addrs.area_entry_load);
+            auto area = mem::hook::make<nr::NoteStaleArea>(*addrs.area_entry_load);
             if (area) {
                 nr::g_area_hook = std::move(*area);
             } else {

@@ -75,7 +75,7 @@ namespace games::nfs::rivals {
 
         using AeroValues = decltype(fb::ClientAnimationComponent::Values);
 
-        struct Aero {
+        struct TrackedAero {
             std::uintptr_t component {};
             AeroValues     prev {}; ///< Its values before the tick that last updated it.
             std::uint32_t  tick {}; ///< That tick, as counted by g_tick_count.
@@ -103,7 +103,7 @@ namespace games::nfs::rivals {
 
         /// Where a tick placed one FX component's wheel effects, relative to the vehicle root it
         /// placed them from.
-        struct WheelFx {
+        struct TrackedWheelFx {
             std::uintptr_t                                component {};
             std::uintptr_t                                vtable {}; ///< Component's, then.
             std::array<LinearTransform, k_fx_wheel_count> local {};
@@ -112,13 +112,13 @@ namespace games::nfs::rivals {
 
         /// An effect group a tick placed, with the FX component that owns it and that component's
         /// vtable as seen then, so the group is only reached through a component still alive.
-        struct FxGroup {
+        struct TrackedFxGroup {
             std::uintptr_t group {};
             std::uintptr_t component {};
             std::uintptr_t vtable {};
         };
 
-        struct Vehicle {
+        struct TrackedVehicle {
             std::uintptr_t  entity {};
             VehiclePose     pose;                   ///< Root and body transform.
             VehiclePose     cache_pose;             ///< `RaceVehicleTransform`.
@@ -130,11 +130,12 @@ namespace games::nfs::rivals {
             bool            overwritten {false};    ///< Root holds an interpolated pose.
             bool            snapped {false};        ///< A tick this frame was a jump, not blended.
             std::vector<std::uintptr_t> lights;     ///< Its `ClientRaceLightComponent`s.
-            std::vector<Aero>           aero;       ///< Its active aero components.
-            std::vector<FxGroup>        fx_groups;  ///< Effect groups its latest ticks placed.
-            std::vector<FxGroup>        fx_pending; ///< Effect groups this frame's ticks placed.
-            std::vector<WheelFx>        wheel_fx;   ///< Wheel effects its latest ticks placed.
-            std::vector<WheelFx> wheel_fx_pending;  ///< Wheel effects this frame's ticks placed.
+            std::vector<TrackedAero>    aero;       ///< Its active aero components.
+            std::vector<TrackedFxGroup> fx_groups;  ///< Effect groups its latest ticks placed.
+            std::vector<TrackedFxGroup> fx_pending; ///< Effect groups this frame's ticks placed.
+            std::vector<TrackedWheelFx> wheel_fx;   ///< Wheel effects its latest ticks placed.
+            std::vector<TrackedWheelFx> wheel_fx_pending; ///< Wheel effects this frame's ticks
+                                                          ///< placed.
         };
 
         // Every callback runs on the client's main thread except possibly the destructor hook,
@@ -157,10 +158,10 @@ namespace games::nfs::rivals {
 #pragma clang diagnostic pop
 
         // Tracked vehicles by race vehicle component, and scratch space for iterating them.
-        auto vehicles() -> std::unordered_map<std::uintptr_t, Vehicle> & {
+        auto vehicles() -> std::unordered_map<std::uintptr_t, TrackedVehicle> & {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
-            static std::unordered_map<std::uintptr_t, Vehicle> instance;
+            static std::unordered_map<std::uintptr_t, TrackedVehicle> instance;
 #pragma clang diagnostic pop
             return instance;
         }
@@ -233,7 +234,7 @@ namespace games::nfs::rivals {
         }
 
         void record_player(int ticks, float factor) {
-            const Vehicle *v = nullptr;
+            const TrackedVehicle *v = nullptr;
             for (const auto &[component, vehicle] : vehicles()) {
                 if (vehicle.entity == g_player_entity) {
                     v = &vehicle;
@@ -370,7 +371,7 @@ namespace games::nfs::rivals {
         }
 
         // Records the velocity and acceleration a tick left on the vehicle, for the HUD sway.
-        void record_motion(Vehicle &v) {
+        void record_motion(TrackedVehicle &v) {
             const auto &entity = vehicle_entity(v.entity);
             void *const body   = entity.Body;
             if (g_get_velocity != nullptr && body != nullptr) {
@@ -381,7 +382,7 @@ namespace games::nfs::rivals {
         }
 
         // Records the state the latest sim tick left on the vehicle, noting whether it jumped.
-        void record_tick(std::uintptr_t component, Vehicle &v) {
+        void record_tick(std::uintptr_t component, TrackedVehicle &v) {
             const LinearTransform root = read_root(v.entity);
             v.snapped = v.snapped || (v.pose.valid() && is_teleport(v.pose.sim(), root));
             v.pose.on_tick(root);
@@ -440,7 +441,8 @@ namespace games::nfs::rivals {
         }
 
         // Publishes `body` to the vehicle's lights, dropping any that no longer belong to it.
-        void write_lights(std::uintptr_t component, Vehicle &v, const LinearTransform &body) {
+        void
+            write_lights(std::uintptr_t component, TrackedVehicle &v, const LinearTransform &body) {
             std::erase_if(v.lights, [component](std::uintptr_t light) -> bool {
                 const auto &object =
                     *mem::start_lifetime_as<const fb::ClientRaceLightComponent>(light);
@@ -462,14 +464,14 @@ namespace games::nfs::rivals {
         // tick to after it, dropping components that no longer belong to the vehicle. A component
         // the latest tick did not update shows its values as they are. Unchanged values are not
         // published again.
-        void write_aero(std::uintptr_t component, Vehicle &v, float t) {
-            std::erase_if(v.aero, [component](const Aero &aero) -> bool {
+        void write_aero(std::uintptr_t component, TrackedVehicle &v, float t) {
+            std::erase_if(v.aero, [component](const TrackedAero &aero) -> bool {
                 const auto &object =
                     *mem::start_lifetime_as<const fb::ClientAnimationComponent>(aero.component);
                 return mem::address_of(object.vtable) != g_aero_vtable ||
                        mem::address_of(object.VehicleComponent) != component;
             });
-            for (Aero &aero : v.aero) {
+            for (TrackedAero &aero : v.aero) {
                 const AeroValues latest = read_aero(aero.component);
                 if (v.snapped) {
                     // Hold the latest values for the rest of the tick, not only this frame.
@@ -532,14 +534,14 @@ namespace games::nfs::rivals {
         // groups those ticks placed become the ones to follow. A group is only used while its FX
         // component is alive, still belongs to the vehicle and still lists it.
         void queue_effects(std::uintptr_t         vehicle,
-                           Vehicle               &v,
+                           TrackedVehicle        &v,
                            bool                   ticked,
                            const LinearTransform &body) {
             if (ticked) {
                 v.fx_groups.swap(v.fx_pending);
                 v.fx_pending.clear();
             }
-            for (const FxGroup &fx : v.fx_groups) {
+            for (const TrackedFxGroup &fx : v.fx_groups) {
                 const auto &object =
                     *mem::start_lifetime_as<const fb::ClientFxComponent>(fx.component);
                 if (mem::address_of(object.vtable) == fx.vtable &&
@@ -586,14 +588,14 @@ namespace games::nfs::rivals {
         // on the car drawn at `body`. After a frame with ticks, the ones those ticks placed become
         // the ones to follow.
         void queue_wheel_effects(std::uintptr_t         component,
-                                 Vehicle               &v,
+                                 TrackedVehicle        &v,
                                  bool                   ticked,
                                  const LinearTransform &body) {
             if (ticked) {
                 v.wheel_fx.swap(v.wheel_fx_pending);
                 v.wheel_fx_pending.clear();
             }
-            for (const WheelFx &fx : v.wheel_fx) {
+            for (const TrackedWheelFx &fx : v.wheel_fx) {
                 const auto &object =
                     *mem::start_lifetime_as<const fb::ClientFxComponent>(fx.component);
                 if (mem::address_of(object.vtable) != fx.vtable ||
@@ -639,7 +641,7 @@ namespace games::nfs::rivals {
         }
 
         void restore_all() {
-            for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
+            for_each_vehicle([](std::uintptr_t component, TrackedVehicle &v) -> void {
                 if (v.overwritten) {
                     write_root(v.entity, v.pose.sim());
                     write_property(rvc(component).BodyProperty, v.pose.sim());
@@ -680,7 +682,7 @@ namespace games::nfs::rivals {
                 const auto entity = mem::address_of(coll->Owner);
                 if (entity != 0 && linked(component, entity)) {
                     vehicles().emplace(component,
-                                       Vehicle {
+                                       TrackedVehicle {
                                            .entity           = entity,
                                            .pose             = {},
                                            .cache_pose       = {},
@@ -741,7 +743,7 @@ namespace games::nfs::rivals {
                 // The roots now hold what the previous tick of this frame left; FrameStart
                 // records the last tick.
                 if (g_ticks > 0 && active()) {
-                    for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
+                    for_each_vehicle([](std::uintptr_t component, TrackedVehicle &v) -> void {
                         if (v.pose.valid()) {
                             record_tick(component, v);
                         }
@@ -778,7 +780,7 @@ namespace games::nfs::rivals {
                 if (!active()) {
                     if (g_was_active) {
                         restore_all();
-                        for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
+                        for_each_vehicle([](std::uintptr_t component, TrackedVehicle &v) -> void {
                             if (g_aero_vtable != 0) {
                                 write_aero(component, v, 1.0F);
                             }
@@ -801,31 +803,32 @@ namespace games::nfs::rivals {
                 const int  ticks  = std::exchange(g_ticks, 0);
                 const bool ticked = ticks > 0;
                 trace_frame(ticks, factor);
-                for_each_vehicle([ticked, factor](std::uintptr_t component, Vehicle &v) -> void {
-                    if (ticked || !v.pose.valid()) {
-                        record_tick(component, v);
-                    }
-                    v.velocity_now             = v.velocity.frame(factor);
-                    v.acceleration_now         = v.acceleration.frame(factor);
-                    const LinearTransform body = v.pose.frame(factor);
-                    write_root(v.entity, body);
-                    v.shown = body;
-                    write_property(rvc(component).BodyProperty, body);
-                    write_lights(component, v, body);
-                    if (g_aero_vtable != 0) {
-                        write_aero(component, v, v.snapped ? 1.0F : factor);
-                    }
-                    if (g_fx_group_update != nullptr) {
-                        queue_effects(component, v, ticked, body);
-                    }
-                    if (g_set_effect_transform != nullptr) {
-                        queue_wheel_effects(component, v, ticked, body);
-                    }
-                    const LinearTransform transform = v.cache_pose.frame(factor);
-                    write_property(rvc(component).TransformProperty, transform);
-                    write_cache(component, transform);
-                    v.overwritten = true;
-                });
+                for_each_vehicle(
+                    [ticked, factor](std::uintptr_t component, TrackedVehicle &v) -> void {
+                        if (ticked || !v.pose.valid()) {
+                            record_tick(component, v);
+                        }
+                        v.velocity_now             = v.velocity.frame(factor);
+                        v.acceleration_now         = v.acceleration.frame(factor);
+                        const LinearTransform body = v.pose.frame(factor);
+                        write_root(v.entity, body);
+                        v.shown = body;
+                        write_property(rvc(component).BodyProperty, body);
+                        write_lights(component, v, body);
+                        if (g_aero_vtable != 0) {
+                            write_aero(component, v, v.snapped ? 1.0F : factor);
+                        }
+                        if (g_fx_group_update != nullptr) {
+                            queue_effects(component, v, ticked, body);
+                        }
+                        if (g_set_effect_transform != nullptr) {
+                            queue_wheel_effects(component, v, ticked, body);
+                        }
+                        const LinearTransform transform = v.cache_pose.frame(factor);
+                        write_property(rvc(component).TransformProperty, transform);
+                        write_cache(component, transform);
+                        v.overwritten = true;
+                    });
                 if (tracing()) {
                     record_player(ticks, factor);
                     poll_dump_key();
@@ -838,7 +841,7 @@ namespace games::nfs::rivals {
         };
 
         // The vehicle whose entity is `entity`, or null. Callers hold g_mutex.
-        auto find_by_entity(std::uintptr_t entity) -> Vehicle * {
+        auto find_by_entity(std::uintptr_t entity) -> TrackedVehicle * {
             for (auto &[component, vehicle] : vehicles()) {
                 if (vehicle.entity == entity) {
                     return &vehicle;
@@ -849,7 +852,7 @@ namespace games::nfs::rivals {
 
         // FX component's update of one effect group, group in rcx and its culled flag in dl, run
         // once per tick per group: notes the groups it places under their vehicle.
-        struct FxGroupEntry : VehicleCallback {
+        struct NoteFxGroup : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
@@ -882,7 +885,7 @@ namespace games::nfs::rivals {
                     }
                 }
                 if (it != vehicles().end() &&
-                    std::ranges::find(it->second.fx_pending, regs.rcx, &FxGroup::group) ==
+                    std::ranges::find(it->second.fx_pending, regs.rcx, &TrackedFxGroup::group) ==
                         it->second.fx_pending.end()) {
                     it->second.fx_pending.push_back({
                         .group     = regs.rcx,
@@ -900,7 +903,7 @@ namespace games::nfs::rivals {
 
         // FX component's wheel effect update, once a wheel's effects were placed, once per tick
         // per wheel: notes where on the vehicle they were placed.
-        struct WheelFxPlaced : VehicleCallback {
+        struct NoteWheelFx : VehicleCallback {
             [[maybe_unused]] static constexpr std::string_view name = "VehicleInterpolation";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
@@ -942,10 +945,10 @@ namespace games::nfs::rivals {
                     mem::read<LinearTransform>(regs.rbp - k_wheel_fx_transform_slot);
                 const LinearTransform root    = fx.Root;
                 auto                 &pending = it->second.wheel_fx_pending;
-                auto found = std::ranges::find(pending, component, &WheelFx::component);
+                auto found = std::ranges::find(pending, component, &TrackedWheelFx::component);
                 if (found == pending.end()) {
                     found = pending.insert(pending.end(),
-                                           WheelFx {
+                                           TrackedWheelFx {
                                                .component = component,
                                                .vtable    = mem::address_of(fx.vtable),
                                                .local     = {},
@@ -971,8 +974,8 @@ namespace games::nfs::rivals {
                 }
                 alignas(16) static Vector4                                  velocity {};
                 const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
-                g_player_entity        = regs.rdi;
-                const Vehicle *const v = find_by_entity(regs.rdi);
+                g_player_entity               = regs.rdi;
+                const TrackedVehicle *const v = find_by_entity(regs.rdi);
                 if (v != nullptr && v->overwritten && v->velocity.valid()) {
                     velocity = v->velocity_now;
                     regs.rax = mem::address_of(&velocity);
@@ -990,7 +993,7 @@ namespace games::nfs::rivals {
                     return;
                 }
                 const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
-                const Vehicle *const v = find_by_entity(regs.rdi);
+                const TrackedVehicle *const v = find_by_entity(regs.rdi);
                 if (v != nullptr && v->overwritten && v->acceleration.valid()) {
                     std::ranges::copy(v->acceleration_now.xyzw, std::begin(regs.xmm3.f32));
                 }
@@ -1031,7 +1034,7 @@ namespace games::nfs::rivals {
                     return;
                 }
                 const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
-                for_each_vehicle([](std::uintptr_t component, Vehicle &v) -> void {
+                for_each_vehicle([](std::uintptr_t component, TrackedVehicle &v) -> void {
                     if (v.entity == g_player_entity && v.overwritten && g_record_count > 0) {
                         const auto now = xyz(read_root(v.entity));
                         const auto was = xyz(v.shown);
@@ -1141,7 +1144,7 @@ namespace games::nfs::rivals {
                 }
                 if (it != vehicles().end()) {
                     auto      &list  = it->second.aero;
-                    const auto found = std::ranges::find(list, aero, &Aero::component);
+                    const auto found = std::ranges::find(list, aero, &TrackedAero::component);
                     if (found == list.end()) {
                         list.push_back({.component = aero, .prev = *before, .tick = g_tick_count});
                     } else {
@@ -1214,7 +1217,7 @@ namespace games::nfs::rivals {
 
     auto player_vehicle_step() -> std::optional<VehicleStep> {
         const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_mutex);
-        const Vehicle *const v = active() ? find_by_entity(g_player_entity) : nullptr;
+        const TrackedVehicle *const v = active() ? find_by_entity(g_player_entity) : nullptr;
         if (v == nullptr || !v->pose.valid()) {
             return std::nullopt;
         }
@@ -1281,7 +1284,7 @@ namespace hooks {
         }
         if (addrs.fx_group_update) {
             nr::g_fx_group_update = reinterpret_cast<nr::FxGroupUpdate>(*addrs.fx_group_update);
-            if (!nr::install_one<nr::FxGroupEntry>(nr::g_fx_hook, *addrs.fx_group_update)) {
+            if (!nr::install_one<nr::NoteFxGroup>(nr::g_fx_hook, *addrs.fx_group_update)) {
                 nr::g_fx_group_update = nullptr;
             }
         }
@@ -1294,7 +1297,7 @@ namespace hooks {
             nr::g_effect_manager = mem::insn::read_rel(ref + 3);
             nr::g_set_effect_transform =
                 reinterpret_cast<nr::SetEffectTransform>(mem::insn::read_rel(ref + 7 + 1));
-            if (!nr::install_one<nr::WheelFxPlaced>(nr::g_wheel_fx_hook, *addrs.fx_wheel_placed)) {
+            if (!nr::install_one<nr::NoteWheelFx>(nr::g_wheel_fx_hook, *addrs.fx_wheel_placed)) {
                 nr::g_set_effect_transform = nullptr;
                 nr::g_effect_manager       = 0;
             }

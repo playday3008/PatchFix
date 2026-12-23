@@ -60,7 +60,7 @@ namespace games::nfs::rivals {
 #pragma clang diagnostic pop
 
         /// What the plugin knows about one Cinebot camera.
-        struct CameraState {
+        struct TrackedCamera {
             CameraHistory               history;
             std::optional<CameraShot>   shown;          ///< Shot shown on the latest frame.
             bool                        was_active {};  ///< Active flag at the previous tick.
@@ -69,10 +69,10 @@ namespace games::nfs::rivals {
             bool                        mode_cut {};    ///< and whether it had jumped by then.
         };
 
-        auto cameras() -> std::unordered_map<const fb::CinebotCamera *, CameraState> & {
+        auto cameras() -> std::unordered_map<const fb::CinebotCamera *, TrackedCamera> & {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
-            static std::unordered_map<const fb::CinebotCamera *, CameraState> map;
+            static std::unordered_map<const fb::CinebotCamera *, TrackedCamera> map;
 #pragma clang diagnostic pop
             return map;
         }
@@ -109,7 +109,7 @@ namespace games::nfs::rivals {
         }
 
         /// The newest Cinebot mode state of a camera after a tick's evaluation, for the trace.
-        struct Blend {
+        struct ModeTrace {
             const fb::CinebotModeState *state {};
             std::uint64_t               target {};
             std::uint32_t               states {};
@@ -125,8 +125,8 @@ namespace games::nfs::rivals {
             bool                        anchored {};
         };
 
-        auto read_blend(const fb::CinebotCamera &camera) -> Blend {
-            Blend                            b {};
+        auto read_mode_trace(const fb::CinebotCamera &camera) -> ModeTrace {
+            ModeTrace                        b {};
             const fb::CinebotModeNode *const tail = camera.Modes.Tail;
             b.states                              = camera.ModesSize;
             b.blending                            = camera.Blending != 0;
@@ -162,7 +162,7 @@ namespace games::nfs::rivals {
             float                    factor {};
             std::array<float, 3>     pos {};
             std::array<float, 3>     fwd {};
-            Blend                    blend {}; ///< On ticks only.
+            ModeTrace                blend {}; ///< On ticks only.
         };
 
         constexpr std::size_t                    k_camera_events = 2000;
@@ -196,7 +196,7 @@ namespace games::nfs::rivals {
                 .factor  = factor,
                 .pos     = {t.trans.at(0), t.trans.at(1), t.trans.at(2)},
                 .fwd     = {t.forward.at(0), t.forward.at(1), t.forward.at(2)},
-                .blend   = kind == 'T' ? read_blend(camera) : Blend {},
+                .blend   = kind == 'T' ? read_mode_trace(camera) : ModeTrace {},
             };
             g_events.at(g_event_next).blend.anchored = anchored;
             g_event_next                             = (g_event_next + 1) % k_camera_events;
@@ -213,7 +213,7 @@ namespace games::nfs::rivals {
         // transition without blending (a view switch, which changes the mode of the same camera,
         // but also mode changes that leave the camera where it was). Updates what `state`
         // remembers.
-        auto evaluated_cut(const fb::CinebotCamera &camera, CameraState &state) -> CutHint {
+        auto evaluated_cut(const fb::CinebotCamera &camera, TrackedCamera &state) -> CutHint {
             const bool is_active = camera.Active != 0;
             const bool activated = is_active && !state.was_active;
             state.was_active     = is_active;
