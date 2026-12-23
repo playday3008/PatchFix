@@ -511,7 +511,7 @@ namespace games::nfs::rivals::fb {
                                                        ///< instance, the race vehicle component of
                                                        ///< the vehicle it animates: its Update
                                                        ///< (sub_14086CBA0) mov rax, [rcx+180h]; mov
-                                                       ///< rcx, [rax+258h].
+                                                       ///< rcx, [rax+258h] at 0x14086CBE0.
         std::array<FloatPropertyWriter, 8> Writers;    ///< 0x188 (overlay): In the active aero
                                                     ///< instance, publish Values, writer i taking
                                                     ///< value i: AERO_COMPONENT_VTABLE lea rdx,
@@ -681,9 +681,11 @@ namespace games::nfs::rivals::fb {
                                                        ///< camera, which the TickCamera hook writes
                                                        ///< its shown shot to: the Cinebot shot
                                                        ///< apply (sub_1400F47F0, called by the mode
-                                                       ///< evaluation sub_1400F9180) copies it with
-                                                       ///< movaps xmm0, xmmword ptr [rcx+10h]
-                                                       ///< through [rcx+40h].
+                                                       ///< evaluation sub_1400F9180; camera in rcx,
+                                                       ///< kept in rdi, where it writes Fov) reads
+                                                       ///< it into a local with movaps xmm0,
+                                                       ///< xmmword ptr [rcx+10h] through [rcx+40h]
+                                                       ///< at 0x1400F4814.
         std::array<std::byte, 0x60>         _pad50;
         float Fov; ///< 0xB0 (overlay): Field of view; written with Transform as one shot: the
                    ///< Cinebot shot apply (sub_1400F47F0) mov [rdi+0B0h], eax stores the shot's.
@@ -1563,10 +1565,12 @@ namespace games::nfs::rivals::fb {
                                                             ///< on the latest tick, a plain field
                                                             ///< the vehicle UI reads every frame to
                                                             ///< place its markers.
-                                                            ///< RVC_POST_PHYSICS_UPDATE lea rdx,
-                                                            ///< [rbx+1360h] stores the transform
-                                                            ///< there and passes it to
-                                                            ///< TransformProperty's assign.
+                                                            ///< RVC_POST_PHYSICS_UPDATE
+                                                            ///< (sub_140822400) lea rdx,
+                                                            ///< [rbx+1360h] at 0x14082252E passes
+                                                            ///< it as the value to
+                                                            ///< TransformProperty's assign (call
+                                                            ///< sub_14081A610).
         std::array<std::byte, 0x30>         _pad13A0;
     };
     static_assert(0x13D0 == sizeof(ClientRaceVehicleComponent));

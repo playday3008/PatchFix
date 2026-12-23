@@ -18,7 +18,7 @@ vtable = [
 
 [Camera]
 fields = [
-  { name = "Transform", offset = 0x10, type = "LinearTransform", note = "World transform of the camera, which the TickCamera hook writes its shown shot to: the Cinebot shot apply (sub_1400F47F0, called by the mode evaluation sub_1400F9180) copies it with movaps xmm0, xmmword ptr [rcx+10h] through [rcx+40h]." },
+  { name = "Transform", offset = 0x10, type = "LinearTransform", note = "World transform of the camera, which the TickCamera hook writes its shown shot to: the Cinebot shot apply (sub_1400F47F0, called by the mode evaluation sub_1400F9180; camera in rcx, kept in rdi, where it writes Fov) reads it into a local with movaps xmm0, xmmword ptr [rcx+10h] through [rcx+40h] at 0x1400F4814." },
   { name = "Fov", offset = 0xB0, type = "f32", note = "Field of view; written with Transform as one shot: the Cinebot shot apply (sub_1400F47F0) mov [rdi+0B0h], eax stores the shot's." },
 ]
 
@@ -118,7 +118,7 @@ fields = [
   { name = "Handler", offset = 0x680, type = "ptr<void>", note = "A 0x120-byte object the component creates (sub_1408208B0, constructed by sub_140819CD0, also stored at +0x688); RVC_AFTER_ROOT_RESET calls its slot 7 (mov rcx, [rcx+680h]; call qword ptr [rax+38h]) before resetting the root. Type unnamed: its vtable carries no type info." },
   { name = "TransformProperty", offset = 0x760, type = "TransformPropertyWriter", note = "Publishes RaceVehicleTransform, the simulated transform, world-space marked, every sim tick to the nodes the component's data connects: RVC_POST_PHYSICS_UPDATE lea rcx, [rbx+760h], then call sub_14081A610 (TRANSFORM_PROPERTY_ASSIGN) with TransformCache in rdx." },
   { name = "BodyProperty", offset = 0x7D0, type = "TransformPropertyWriter", note = "Publishes RaceVehicleBodyTransform, the physics body transform, the same pose as the entity root, every sim tick: RVC_POST_PHYSICS_UPDATE lea rcx, [rbx+7D0h], then call sub_14081A610 (TRANSFORM_PROPERTY_ASSIGN)." },
-  { name = "TransformCache", offset = 0x1360, type = "LinearTransform", note = "m_raceVehicleTransformCache: the value TransformProperty published on the latest tick, a plain field the vehicle UI reads every frame to place its markers. RVC_POST_PHYSICS_UPDATE lea rdx, [rbx+1360h] stores the transform there and passes it to TransformProperty's assign." },
+  { name = "TransformCache", offset = 0x1360, type = "LinearTransform", note = "m_raceVehicleTransformCache: the value TransformProperty published on the latest tick, a plain field the vehicle UI reads every frame to place its markers. RVC_POST_PHYSICS_UPDATE (sub_140822400) lea rdx, [rbx+1360h] at 0x14082252E passes it as the value to TransformProperty's assign (call sub_14081A610)." },
 ]
 
 [FloatPropertyWriter]
@@ -140,7 +140,7 @@ vtable = [
 [ClientAnimationComponent]
 note = "The fields and the slot below are those of the active aero instance (spoilers, air brakes), whose constructor stores vtable 0x14154E620 at AERO_COMPONENT_VTABLE; other ClientAnimationComponent instances are not checked."
 fields = [
-  { name = "VehicleComponent", offset = 0x180, type = "ptr<ClientRaceVehicleComponent>", note = "In the active aero instance, the race vehicle component of the vehicle it animates: its Update (sub_14086CBA0) mov rax, [rcx+180h]; mov rcx, [rax+258h]." },
+  { name = "VehicleComponent", offset = 0x180, type = "ptr<ClientRaceVehicleComponent>", note = "In the active aero instance, the race vehicle component of the vehicle it animates: its Update (sub_14086CBA0) mov rax, [rcx+180h]; mov rcx, [rax+258h] at 0x14086CBE0." },
   { name = "Writers", offset = 0x188, type = "FloatPropertyWriter[8]", note = "In the active aero instance, publish Values, writer i taking value i: AERO_COMPONENT_VTABLE lea rdx, [rcx+188h]; FLOAT_PROPERTY_ASSIGN_CALL lea rcx, [rbp+1D8h] is writer 2." },
   { name = "Values", offset = 0x2C8, type = "f32[8]", note = "In the active aero instance, the eight values the per-tick update eases towards speed-dependent targets and publishes through Writers: FLOAT_PROPERTY_ASSIGN_CALL movss [rbp+2E4h] stores value 7." },
 ]
