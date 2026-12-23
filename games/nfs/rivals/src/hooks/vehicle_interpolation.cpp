@@ -22,12 +22,12 @@
 #include "core/logger.hpp"
 
 #include "core/diagnostics/seh_guard.hpp"
+#include "core/mem/address.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/nfs/rivals/address.hpp"
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/tick_camera.hpp"
@@ -353,7 +353,7 @@ namespace games::nfs::rivals {
                 mem::start_lifetime_as<const fb::ComponentEntity>(entity)->Collection;
             const auto slot =
                 std::uintptr_t {coll->EntryCount} + (4 * std::uintptr_t {coll->TransformCount}) + 1;
-            return address_of(coll) + (16 * slot);
+            return mem::address_of(coll) + (16 * slot);
         }
 
         auto read_root(std::uintptr_t entity) -> LinearTransform {
@@ -403,8 +403,8 @@ namespace games::nfs::rivals {
         auto linked(std::uintptr_t component, std::uintptr_t entity) -> bool {
             const fb::ComponentCollection *const coll =
                 mem::start_lifetime_as<const fb::Component>(component)->Collection;
-            return coll != nullptr && address_of(coll->Owner) == entity &&
-                   address_of(vehicle_entity(entity).Component) == component;
+            return coll != nullptr && mem::address_of(coll->Owner) == entity &&
+                   mem::address_of(vehicle_entity(entity).Component) == component;
         }
 
         auto active() -> bool {
@@ -444,8 +444,8 @@ namespace games::nfs::rivals {
             std::erase_if(v.lights, [component](std::uintptr_t light) -> bool {
                 const auto &object =
                     *mem::start_lifetime_as<const fb::ClientRaceLightComponent>(light);
-                return address_of(object.vtable) != g_light_vtable ||
-                       address_of(object.VehicleComponent) != component;
+                return mem::address_of(object.vtable) != g_light_vtable ||
+                       mem::address_of(object.VehicleComponent) != component;
             });
             for (const std::uintptr_t light : v.lights) {
                 write_property(
@@ -466,8 +466,8 @@ namespace games::nfs::rivals {
             std::erase_if(v.aero, [component](const Aero &aero) -> bool {
                 const auto &object =
                     *mem::start_lifetime_as<const fb::ClientAnimationComponent>(aero.component);
-                return address_of(object.vtable) != g_aero_vtable ||
-                       address_of(object.VehicleComponent) != component;
+                return mem::address_of(object.vtable) != g_aero_vtable ||
+                       mem::address_of(object.VehicleComponent) != component;
             });
             for (Aero &aero : v.aero) {
                 const AeroValues latest = read_aero(aero.component);
@@ -512,13 +512,13 @@ namespace games::nfs::rivals {
         auto fx_group_live(std::uintptr_t component, std::uintptr_t group) -> bool {
             constexpr auto k_entry_size = sizeof(fb::FxEffectGroupEntry);
             const auto    &fx    = *mem::start_lifetime_as<const fb::ClientFxComponent>(component);
-            const auto     begin = address_of(fx.GroupsBegin);
-            const auto     end   = address_of(fx.GroupsEnd);
+            const auto     begin = mem::address_of(fx.GroupsBegin);
+            const auto     end   = mem::address_of(fx.GroupsEnd);
             if (end < begin || end - begin > k_max_fx_groups * k_entry_size) {
                 return false;
             }
             for (auto entry = begin; entry < end; entry += k_entry_size) {
-                if (address_of(
+                if (mem::address_of(
                         mem::start_lifetime_as<const fb::FxEffectGroupEntry>(entry)->Group) ==
                     group) {
                     return true;
@@ -542,8 +542,8 @@ namespace games::nfs::rivals {
             for (const FxGroup &fx : v.fx_groups) {
                 const auto &object =
                     *mem::start_lifetime_as<const fb::ClientFxComponent>(fx.component);
-                if (address_of(object.vtable) == fx.vtable &&
-                    address_of(object.VehicleComponent) == vehicle &&
+                if (mem::address_of(object.vtable) == fx.vtable &&
+                    mem::address_of(object.VehicleComponent) == vehicle &&
                     fx_group_live(fx.component, fx.group)) {
                     fx_work().push_back(
                         {.group = fx.group, .component = fx.component, .body = body});
@@ -596,8 +596,8 @@ namespace games::nfs::rivals {
             for (const WheelFx &fx : v.wheel_fx) {
                 const auto &object =
                     *mem::start_lifetime_as<const fb::ClientFxComponent>(fx.component);
-                if (address_of(object.vtable) != fx.vtable ||
-                    address_of(object.VehicleComponent) != component) {
+                if (mem::address_of(object.vtable) != fx.vtable ||
+                    mem::address_of(object.VehicleComponent) != component) {
                     continue;
                 }
                 for (std::size_t wheel = 0; wheel < k_fx_wheel_count; ++wheel) {
@@ -677,7 +677,7 @@ namespace games::nfs::rivals {
                 if (coll == nullptr) {
                     return;
                 }
-                const auto entity = address_of(coll->Owner);
+                const auto entity = mem::address_of(coll->Owner);
                 if (entity != 0 && linked(component, entity)) {
                     vehicles().emplace(component,
                                        Vehicle {
@@ -857,7 +857,7 @@ namespace games::nfs::rivals {
                 if (t_fx_replaying || (regs.rdx & 0xFFU) != 0) {
                     return;
                 }
-                const auto component = address_of(
+                const auto component = mem::address_of(
                     mem::start_lifetime_as<const fb::FxEffectGroup>(regs.rcx)->Component);
                 if (component == 0) {
                     return;
@@ -867,7 +867,7 @@ namespace games::nfs::rivals {
                     return;
                 }
                 const auto &fx = *mem::start_lifetime_as<const fb::ClientFxComponent>(component);
-                const auto  vehicle = address_of(fx.VehicleComponent);
+                const auto  vehicle = mem::address_of(fx.VehicleComponent);
                 const auto  it      = vehicles().find(vehicle);
                 if (tracing()) {
                     static std::array<bool, 2> logged {};
@@ -887,7 +887,7 @@ namespace games::nfs::rivals {
                     it->second.fx_pending.push_back({
                         .group     = regs.rcx,
                         .component = component,
-                        .vtable    = address_of(fx.vtable),
+                        .vtable    = mem::address_of(fx.vtable),
                     });
                 }
             }
@@ -909,7 +909,7 @@ namespace games::nfs::rivals {
                 const auto component =
                     mem::read<std::uintptr_t>(regs.rsp + k_wheel_fx_component_slot);
                 const auto &fx    = *mem::start_lifetime_as<const fb::ClientFxComponent>(component);
-                const auto  first = address_of(fx.WheelStates.data());
+                const auto  first = mem::address_of(fx.WheelStates.data());
                 if (regs.rdi < first) {
                     return;
                 }
@@ -922,7 +922,7 @@ namespace games::nfs::rivals {
                 if (!active()) {
                     return;
                 }
-                const auto vehicle = address_of(fx.VehicleComponent);
+                const auto vehicle = mem::address_of(fx.VehicleComponent);
                 const auto it      = vehicles().find(vehicle);
                 if (tracing()) {
                     static std::array<bool, 2> logged {};
@@ -947,7 +947,7 @@ namespace games::nfs::rivals {
                     found = pending.insert(pending.end(),
                                            WheelFx {
                                                .component = component,
-                                               .vtable    = address_of(fx.vtable),
+                                               .vtable    = mem::address_of(fx.vtable),
                                                .local     = {},
                                                .placed    = 0,
                                            });
@@ -975,7 +975,7 @@ namespace games::nfs::rivals {
                 const Vehicle *const v = find_by_entity(regs.rdi);
                 if (v != nullptr && v->overwritten && v->velocity.valid()) {
                     velocity = v->velocity_now;
-                    regs.rax = reinterpret_cast<std::uintptr_t>(&velocity);
+                    regs.rax = mem::address_of(&velocity);
                 }
             }
         };
@@ -1056,9 +1056,9 @@ namespace games::nfs::rivals {
                 if (!active()) {
                     return;
                 }
-                const auto it = vehicles().find(
-                    address_of(mem::start_lifetime_as<const fb::ClientRaceLightComponent>(light)
-                                   ->VehicleComponent));
+                const auto it = vehicles().find(mem::address_of(
+                    mem::start_lifetime_as<const fb::ClientRaceLightComponent>(light)
+                        ->VehicleComponent));
                 if (it != vehicles().end() &&
                     std::ranges::find(it->second.lights, light) == it->second.lights.end()) {
                     it->second.lights.push_back(light);
@@ -1073,7 +1073,7 @@ namespace games::nfs::rivals {
         void
             light_post_physics(fb::ClientRaceLightComponent *const light, void *const update_info) {
             g_light_update(light, update_info);
-            std::ignore = diagnostics::guarded_call<NoteLight>(address_of(light));
+            std::ignore = diagnostics::guarded_call<NoteLight>(mem::address_of(light));
         }
 
         // Wraps the light component's post-physics update with the function above, after checking
@@ -1084,7 +1084,7 @@ namespace games::nfs::rivals {
             const LightUpdate update =
                 mem::start_lifetime_as<const fb::ClientRaceLightComponentVtable>(vtable)
                     ->OnPostPhysicsUpdateSync;
-            const auto     original   = address_of(update);
+            const auto     original   = mem::address_of(update);
             constexpr auto k_prologue = std::to_array<std::uint8_t>({0x40, 0x55, 0x53, 0x57});
             if (!std::ranges::equal(mem::span_at<const std::uint8_t>(original, k_prologue.size()),
                                     k_prologue)) {
@@ -1126,8 +1126,8 @@ namespace games::nfs::rivals {
                     return;
                 }
                 const auto vehicle =
-                    address_of(mem::start_lifetime_as<const fb::ClientAnimationComponent>(aero)
-                                   ->VehicleComponent);
+                    mem::address_of(mem::start_lifetime_as<const fb::ClientAnimationComponent>(aero)
+                                        ->VehicleComponent);
                 const auto it = vehicles().find(vehicle);
                 if (tracing()) {
                     static std::array<bool, 2> logged {};
@@ -1160,10 +1160,11 @@ namespace games::nfs::rivals {
         auto aero_update(fb::ClientAnimationComponent *const aero, void *const update_info)
             -> std::uint64_t {
             AeroValues first {};
-            const bool read   = diagnostics::guarded_call<ReadAeroBefore>(address_of(aero), &first);
+            const bool read =
+                diagnostics::guarded_call<ReadAeroBefore>(mem::address_of(aero), &first);
             const auto result = g_aero_update(aero, update_info);
             if (read) {
-                std::ignore = diagnostics::guarded_call<NoteAero>(address_of(aero), &first);
+                std::ignore = diagnostics::guarded_call<NoteAero>(mem::address_of(aero), &first);
             }
             return result;
         }
@@ -1175,7 +1176,7 @@ namespace games::nfs::rivals {
             const auto       vtable = mem::insn::read_rel(vtable_ref + 3);
             const AeroUpdate update =
                 mem::start_lifetime_as<const fb::ClientAnimationComponentVtable>(vtable)->Update;
-            const auto     original = address_of(update);
+            const auto     original = mem::address_of(update);
             constexpr auto k_prologue =
                 std::to_array<std::uint8_t>({0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08});
             if (!std::ranges::equal(mem::span_at<const std::uint8_t>(original, k_prologue.size()),

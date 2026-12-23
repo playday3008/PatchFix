@@ -20,11 +20,11 @@
 #include "core/logger.hpp"
 
 #include "core/diagnostics/minidump.hpp"
+#include "core/mem/address.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/nfs/rivals/address.hpp"
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/movie_player_lock.hpp"
@@ -165,7 +165,7 @@ namespace games::nfs::rivals {
                 now.garage,
                 now.tab,
                 now.root != 0
-                    ? class_name(address_of(
+                    ? class_name(mem::address_of(
                           mem::start_lifetime_as<const fb::ClientUIMenuRootWidgetEntity>(now.root)
                               ->SubMenu))
                     : "-");
@@ -248,8 +248,9 @@ namespace games::nfs::rivals {
             logger::get()->info(
                 "[Trace] main {:#x} server={:#x} paused={}",
                 main,
-                main != 0 ? address_of(mem::start_lifetime_as<const fb::GameMain>(main)->Server)
-                          : 0,
+                main != 0
+                    ? mem::address_of(mem::start_lifetime_as<const fb::GameMain>(main)->Server)
+                    : 0,
                 main != 0 ? mem::start_lifetime_as<const fb::GameMain>(main)->Paused : 0xFF);
         }
 
@@ -319,12 +320,12 @@ namespace games::nfs::rivals {
                 static std::atomic<std::uintptr_t> last_entry {0};
                 const std::uintptr_t               entry = regs.r14;
                 const auto                         object =
-                    address_of(mem::start_lifetime_as<const fb::AreaEntry>(entry)->Object);
+                    mem::address_of(mem::start_lifetime_as<const fb::AreaEntry>(entry)->Object);
                 if (!tracing() || readable(object, k_area_object_fields) ||
                     last_entry.exchange(entry, std::memory_order_relaxed) == entry) {
                     return;
                 }
-                const auto image  = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+                const auto image  = mem::address_of(GetModuleHandleW(nullptr));
                 const auto vtable = mem::read<std::uintptr_t>(entry);
                 logger::get()->warn(
                     "[Trace] stale area entry {:#x} (slot {} of {} in tree {:#x}, tid={}): object "
@@ -391,7 +392,7 @@ namespace games::nfs::rivals {
         constexpr DWORD k_readable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
                                      PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
                                      PAGE_EXECUTE_WRITECOPY;
-        const auto      end = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
+        const auto      end        = mem::address_of(info.BaseAddress) + info.RegionSize;
         return info.State == MEM_COMMIT && (info.Protect & k_readable) != 0 &&
                (info.Protect & PAGE_GUARD) == 0 && addr + size <= end;
     }

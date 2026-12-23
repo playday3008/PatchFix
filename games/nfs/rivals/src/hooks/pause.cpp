@@ -18,12 +18,12 @@
 
 #include "core/logger.hpp"
 
+#include "core/mem/address.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/nfs/rivals/address.hpp"
 #include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/registry.hpp"
@@ -125,7 +125,7 @@ namespace games::nfs::rivals {
                 (info.Protect & PAGE_GUARD) != 0) {
                 return 0;
             }
-            return reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize - addr;
+            return mem::address_of(info.BaseAddress) + info.RegionSize - addr;
         }
 
         // Whether `size` bytes at `addr` are committed, readable memory.
@@ -156,7 +156,7 @@ namespace games::nfs::rivals {
         // An entity updater's class name: it holds either the name or a type info led by it.
         auto updater_name(std::uintptr_t updater) -> std::string {
             const auto field =
-                address_of(mem::start_lifetime_as<const fb::EntityUpdater>(updater)->Name);
+                mem::address_of(mem::start_lifetime_as<const fb::EntityUpdater>(updater)->Name);
             if (auto direct = readable_text(field); direct.size() >= 3) {
                 return direct;
             }
@@ -193,7 +193,7 @@ namespace games::nfs::rivals {
                 return groups;
             }
             const auto             &fields = *mem::start_lifetime_as<const fb::AudioMixer>(mixer);
-            const auto              table  = address_of(fields.GroupStates);
+            const auto              table  = mem::address_of(fields.GroupStates);
             const auto              stride = fields.GroupStride;
             const auto              count  = fields.GroupCount;
             constexpr std::uint32_t k_max_groups = 512;
@@ -205,14 +205,14 @@ namespace games::nfs::rivals {
                 }
                 const fb::MixGroup *group =
                     mem::start_lifetime_as<const fb::MixGroupEntry>(entry)->Group;
-                if (!readable(address_of(group) + k_mix_group_first, k_mix_group_fields)) {
+                if (!readable(mem::address_of(group) + k_mix_group_first, k_mix_group_fields)) {
                     continue;
                 }
                 groups.push_back({
-                    .group  = address_of(group),
+                    .group  = mem::address_of(group),
                     .index  = group->GroupIndex,
                     .parent = group->ParentGroupIndex,
-                    .name   = readable_text(address_of(group->Name)),
+                    .name   = readable_text(mem::address_of(group->Name)),
                 });
             }
             return groups;
@@ -223,15 +223,15 @@ namespace games::nfs::rivals {
             if (manager == nullptr) {
                 return 0;
             }
-            const auto begin = address_of(manager->PlayersBegin);
-            const auto end   = address_of(manager->PlayersEnd);
+            const auto begin = mem::address_of(manager->PlayersBegin);
+            const auto end   = mem::address_of(manager->PlayersEnd);
             return end >= begin ? (end - begin) / sizeof(std::uintptr_t) : 0;
         }
 
         auto client_physics_manager() -> std::uintptr_t {
             const auto world = mem::read<std::uintptr_t>(g_client_world_global);
             return world != 0
-                       ? address_of(
+                       ? mem::address_of(
                              mem::start_lifetime_as<const fb::PhysicsWorld>(world)->PhysicsManager)
                        : 0;
         }
@@ -325,7 +325,7 @@ namespace games::nfs::rivals {
                 context != 0 ? mem::start_lifetime_as<const fb::ClientContext>(context)->Peers
                              : nullptr;
             const fb::Peer *peer = peers != nullptr ? peers->ClientPeer : nullptr;
-            return peer != nullptr ? address_of(&peer->Stopwatch) : 0;
+            return peer != nullptr ? mem::address_of(&peer->Stopwatch) : 0;
         }
 
         auto server_stopwatch() -> std::uintptr_t {
@@ -335,7 +335,7 @@ namespace games::nfs::rivals {
             const auto      server = mem::read<std::uintptr_t>(g_server_global);
             const fb::Peer *peer =
                 server != 0 ? mem::start_lifetime_as<const fb::LocalServer>(server)->Peer : nullptr;
-            return peer != nullptr ? address_of(&peer->Stopwatch) : 0;
+            return peer != nullptr ? mem::address_of(&peer->Stopwatch) : 0;
         }
 
         // Slows every particle emitter to a near standstill, or puts its time scale back, on the
@@ -400,7 +400,7 @@ namespace games::nfs::rivals {
             const std::scoped_lock<CallbackMutex<std::mutex>> lock(g_updater_mutex);
             auto                                             &skips = updater_skips();
             const auto                                        key =
-                address_of(mem::start_lifetime_as<const fb::EntityUpdater>(updater)->Name);
+                mem::address_of(mem::start_lifetime_as<const fb::EntityUpdater>(updater)->Name);
             if (const auto it = skips.find(key); it != skips.end()) {
                 return it->second;
             }
@@ -585,7 +585,7 @@ namespace games::nfs::rivals {
                 const auto             samples  = player.SamplesRequested;
                 const auto             channels = player.Channels;
                 const fb::AudioBuffer *buffer   = context.Output;
-                const auto             data     = address_of(buffer->Data);
+                const auto             data     = mem::address_of(buffer->Data);
                 const auto             stride   = buffer->Stride;
                 for (std::uint8_t channel = 0; channel < channels && samples > 0; ++channel) {
                     std::ranges::fill(mem::span_at<float>(data + (std::uintptr_t {channel} *
@@ -615,7 +615,7 @@ namespace games::nfs::rivals {
                 alignas(16) thread_local fb::UpdateInfo frozen_info {};
                 frozen_info    = *mem::start_lifetime_as<const fb::UpdateInfo>(regs.rdx);
                 frozen_info.Dt = 0.0F;
-                regs.rdx       = address_of(&frozen_info);
+                regs.rdx       = mem::address_of(&frozen_info);
             }
         };
 

@@ -11,12 +11,12 @@
 
 #include "core/logger.hpp"
 
+#include "core/mem/address.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/nfs/rivals/address.hpp"
 #include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/structs.hpp"
@@ -48,7 +48,7 @@ namespace games::nfs::rivals {
         }
 
         auto player_of(std::uintptr_t slot) -> std::uintptr_t {
-            return address_of(mem::start_lifetime_as<const fb::MovieSlot>(slot)->Player);
+            return mem::address_of(mem::start_lifetime_as<const fb::MovieSlot>(slot)->Player);
         }
 
         // UI movie slot update, after the slot's own critical section is released and before the
@@ -146,11 +146,11 @@ namespace games::nfs::rivals {
                                 "recursion={} owner_tid={} semaphore={:#x} spin={:#x}",
                                 what,
                                 addr,
-                                reinterpret_cast<std::uintptr_t>(cs.DebugInfo),
+                                mem::address_of(cs.DebugInfo),
                                 cs.LockCount,
                                 cs.RecursionCount,
-                                reinterpret_cast<std::uintptr_t>(cs.OwningThread),
-                                reinterpret_cast<std::uintptr_t>(cs.LockSemaphore),
+                                mem::address_of(cs.OwningThread),
+                                mem::address_of(cs.LockSemaphore),
                                 cs.SpinCount);
         }
 
@@ -186,7 +186,7 @@ namespace games::nfs::rivals {
         const auto &renderer = *mem::start_lifetime_as<const fb::Renderer>(dx);
         logger::get()->warn("[Trace] device lock {:#x}: owner={:#x} depth={}",
                             dx,
-                            address_of(renderer.Owner),
+                            mem::address_of(renderer.Owner),
                             renderer.Depth);
         log_critical_section("device lock", dx + offsetof(fb::Renderer, Lock));
     }

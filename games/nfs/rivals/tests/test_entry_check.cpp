@@ -1,10 +1,11 @@
 #include <cstdint>
 
 #include <array>
-#include <bit>
 #include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include "core/mem/address.hpp"
 
 #include "games/nfs/rivals/entry_check.hpp"
 
@@ -16,7 +17,7 @@ namespace {
     constexpr std::array<std::uint8_t, 8> k_code = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x57, 0x48, 0x83};
 
     auto addr_of(const std::array<std::uint8_t, 8> &code) -> std::uintptr_t {
-        return std::bit_cast<std::uintptr_t>(code.data());
+        return mem::address_of(code.data());
     }
 } // namespace
 

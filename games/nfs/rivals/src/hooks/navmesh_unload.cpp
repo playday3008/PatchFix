@@ -9,10 +9,10 @@
 
 #include "core/logger.hpp"
 
+#include "core/mem/address.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/lifetime.hpp"
 
-#include "games/nfs/rivals/address.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/structs.hpp"
 
@@ -45,7 +45,7 @@ namespace games::nfs::rivals {
                     return;
                 }
                 auto                &entry  = *mem::start_lifetime_as<fb::NavMeshEntry>(regs.rbx);
-                const std::uintptr_t handle = address_of(&entry.Handle);
+                const std::uintptr_t handle = mem::address_of(&entry.Handle);
                 if (tracing()) {
                     // The handle points at NavPower's record of the resource, whose flags hold
                     // its state in bits 24-27 and its reference count below.
@@ -54,7 +54,7 @@ namespace games::nfs::rivals {
                     logger::get()->info(
                         "[Trace] navmesh unload entry={:#x} record={:#x} state={} refs={} tid={}",
                         regs.rbx,
-                        address_of(record),
+                        mem::address_of(record),
                         (flags >> 24U) & 0xFU,
                         flags & 0xFFFFFFU,
                         GetCurrentThreadId());
