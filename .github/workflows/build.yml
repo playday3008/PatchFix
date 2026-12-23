@@ -40,6 +40,63 @@ jobs:
             cmake -DGAME_DIR="$(dirname "$f")" -P cmake/game_info.cmake
           done
 
+  devtools-list:
+    name: Devtools list
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      tools: ${{ steps.list.outputs.tools }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: List tools
+        id: list
+        shell: bash
+        run: |
+          tools=$(for f in devtools/*/pyproject.toml; do basename "$(dirname "$f")"; done | jq -R . | jq -sc .)
+          echo "tools=$tools" >> "$GITHUB_OUTPUT"
+
+  devtools:
+    name: Devtools (${{ matrix.tool }})
+    needs: devtools-list
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: ${{ fromJSON(needs.devtools-list.outputs.tools) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Sync
+        run: uv sync --locked --all-packages
+
+      - name: ruff check
+        working-directory: devtools/${{ matrix.tool }}
+        run: uv run ruff check
+
+      - name: ruff format check
+        working-directory: devtools/${{ matrix.tool }}
+        run: uv run ruff format --check
+
+      - name: mypy
+        working-directory: devtools/${{ matrix.tool }}
+        run: uv run mypy
+
+      - name: pytest
+        working-directory: devtools/${{ matrix.tool }}
+        run: uv run pytest
+
+      - name: pyright
+        run: uv run pyright
+
   tidy:
     name: Clang-Tidy (${{ matrix.arch }})
     runs-on: ubuntu-26.04

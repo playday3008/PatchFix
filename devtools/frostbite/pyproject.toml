@@ -1,0 +1,55 @@
+[project]
+name = "frostbite-structs"
+version = "0.1.0"
+description = "Generate C++ structs from Frostbite game reflection data"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+frostbite-structs = "frostbite_structs.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "COM812", # conflicts with the formatter
+  "ISC001", # conflicts with the formatter
+  "D100",   # module docstrings add nothing here
+  "D104",   # package docstrings add nothing here
+  "CPY001", # the repo carries no per-file copyright headers
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+  "INP001",  # tests are collected by rootdir, not imported as a package
+  "S101",    # pytest uses bare asserts
+  "D",       # test names are the documentation
+  "PLR2004", # literal expected values are the point of a test
+]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]

@@ -1,0 +1,7 @@
+[tool.uv.workspace]
+members = ["devtools/*"]
+
+[tool.pyright]
+include = ["devtools"]
+strict = ["devtools"]
+pythonVersion = "3.13"

@@ -130,6 +130,19 @@ cmake --build --preset wine-x86-release --target tidy -- -k 0
 4. Add a `.clangd` pointing at the build directory of the game's architecture (copy one from a game with the same `ARCH`).
 5. Add `<series>/<game>` to the `game` choices in `.github/workflows/release.yml`.
 
+### Devtools
+
+`devtools/` holds Python tools for working on the games, sharing one uv workspace and lock at the repo root:
+
+- [`devtools/frostbite`](devtools/frostbite/README.md): generates a Frostbite game's C++ structs header from the reflection in a memory dump of its executable.
+
+```sh
+uv sync --all-packages
+uv run pyright
+```
+
+`uv run pyright` (strict) checks every tool from the repo root; each tool's README lists its own tests and lint. To add a tool, make a folder under `devtools/` that is a uv project (its own `pyproject.toml`), then run `uv lock` at the repo root. CI finds it by its `pyproject.toml` and runs its checks. Every non-empty directory under `devtools/` must be a uv project, or uv commands fail.
+
 ## Credits
 
 - [**@lnx00**](https://github.com/lnx00): [game-patches](https://github.com/lnx00/game-patches), source of the Syndicate camera smoothing branch
