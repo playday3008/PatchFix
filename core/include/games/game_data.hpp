@@ -56,19 +56,22 @@ namespace games {
         { game_data<G>::vmp_section_prefix } -> std::convertible_to<std::string_view>;
     };
 
-    /// Satisfied when `game_data<G>` declares `drm_encrypted`: its executable ships with encrypted
-    /// sections that a DRM wrapper decrypts in memory before the original entry point runs, so
-    /// the signature scan is repeated until it settles.
+    /// Satisfied when `game_data<G>` declares `origin_drm`: its executable is wrapped in EA's
+    /// Origin DRM (`Activation.dll` or `Activation64.dll`), which decrypts the sections in place
+    /// before the original entry point runs, so the signature scan is repeated until it settles.
+    /// The game's author declares it; nothing detects it. Other DRMs, such as VMProtect or ones
+    /// that decrypt code on demand or check it for changes, work differently and need their own
+    /// handling.
     template<typename G>
-    concept HasDrmEncrypted = requires {
-        { game_data<G>::drm_encrypted } -> std::convertible_to<bool>;
+    concept HasOriginDrm = requires {
+        { game_data<G>::origin_drm } -> std::convertible_to<bool>;
     };
 
-    /// `game_data<G>::drm_encrypted`, or `false` when the game does not declare it.
+    /// `game_data<G>::origin_drm`, or `false` when the game does not declare it.
     template<typename G>
-    inline constexpr bool game_is_drm_encrypted = [] -> bool {
-        if constexpr (HasDrmEncrypted<G>) {
-            return game_data<G>::drm_encrypted;
+    inline constexpr bool game_has_origin_drm = [] -> bool {
+        if constexpr (HasOriginDrm<G>) {
+            return game_data<G>::origin_drm;
         } else {
             return false;
         }

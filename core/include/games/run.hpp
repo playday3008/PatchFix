@@ -51,7 +51,7 @@ namespace games::detail {
             });
     }
 
-    /// Scans until `patterns::settle_scan` says the result is final, for code a DRM wrapper may
+    /// Scans until `patterns::settle_scan` says the result is final, for code Origin's DRM may
     /// still be decrypting, or until `stop` is requested, and returns the last scan. An attempt
     /// counts the fields it resolved against the distinct fields of `scan_entries`, so
     /// alternatives for other builds that stay unmatched do not hold the scan open. The `.text`
@@ -133,10 +133,10 @@ namespace games::detail {
     /// The part of `games::run()` after logging and crash reporting are up. For a VMProtect game it
     /// arms the integrity bypass and waits for the packer. It then opens the crash journal next to
     /// the INI and warns if the previous session died with hooks active. It then reads the INI and
-    /// resolves `game_data<G>::scan_entries`, for a DRM-encrypted game repeating the scan until it
-    /// settles, installs the registry's hooks, lifts the bypass again and starts the INI watcher.
-    /// An exception from `install_all` is logged and ends the function there, with the bypass still
-    /// armed and no watcher started.
+    /// resolves `game_data<G>::scan_entries`, for a game with Origin's DRM repeating the scan until
+    /// it settles, installs the registry's hooks, lifts the bypass again and starts the INI
+    /// watcher. An exception from `install_all` is logged and ends the function there, with the
+    /// bypass still armed and no watcher started.
     ///
     /// @param registry Captured by the watcher's callback, so it must outlive the plugin.
     /// @param ini_path INI to read and watch; the crash journal goes next to it.
@@ -197,7 +197,7 @@ namespace games::detail {
         logger::get()->trace("INI loaded from {}", win32::utf8::from_path(ini_path));
 
         const auto scanned = [&] -> ScanOutcome<Addrs> {
-            if constexpr (games::game_is_drm_encrypted<G>) {
+            if constexpr (games::game_has_origin_drm<G>) {
                 return scan_until_settled<G>(stop);
             } else {
                 return scan<G>();
@@ -254,8 +254,8 @@ namespace games {
     /// `install_all` is logged and the INI watcher is not started.
     ///
     /// For a VMProtect game it blocks before scanning until the packer has unpacked and started its
-    /// integrity thread, and for a DRM-encrypted game it repeats the scan until it settles, up to
-    /// 30 s while the result keeps changing and 10 minutes while nothing matches.
+    /// integrity thread, and for a game with Origin's DRM it repeats the scan until it settles, up
+    /// to 30 s while the result keeps changing and 10 minutes while nothing matches.
     ///
     /// @param hModule This plugin's own module, which locates the log, the INI and the version
     /// resource.

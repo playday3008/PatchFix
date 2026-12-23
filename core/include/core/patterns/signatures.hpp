@@ -25,7 +25,7 @@ namespace patterns {
     void refresh_text_range();
 
     /// A cheap hash of how the `.text` section looks right now: its page layout and protection and
-    /// a few bytes of every page. It changes while a DRM wrapper decrypts code, so a caller can
+    /// a few bytes of every page. It changes while code is decrypted in place, so a caller can
     /// poll it instead of running a full scan.
     [[nodiscard]] auto text_fingerprint() -> std::uint64_t;
 

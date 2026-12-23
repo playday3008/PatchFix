@@ -27,7 +27,7 @@ Supports the 64-bit `NFS14.exe` v1.4.0.0 (Steam and EA app). The 32-bit `NFS14_x
 
 ## Installation
 
-Place `NFS.Rivals.PatchFix.asi` and `NFS.Rivals.PatchFix.ini` in a `plugins` or `scripts` folder next to `NFS14.exe`, together with [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) (x64) named `dsound.dll` next to `NFS14.exe`. Remove Brawltendo's framerate unlocker first: its `.asi`, its `commands.txt` and its Frosty mod. The plugin waits for the game's DRM to decrypt its code before patching, up to 10 minutes. Releases are tagged `nfs-rivals/vX.Y.Z`.
+Place `NFS.Rivals.PatchFix.asi` and `NFS.Rivals.PatchFix.ini` in a `plugins` or `scripts` folder next to `NFS14.exe`, together with [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) (x64) named `dsound.dll` next to `NFS14.exe`. Remove Brawltendo's framerate unlocker first: its `.asi`, its `commands.txt` and its Frosty mod. The plugin waits for the game's Origin DRM to decrypt its code before patching, up to 10 minutes. Releases are tagged `nfs-rivals/vX.Y.Z`.
 
 On Linux / Proton, add `WINEDLLOVERRIDES="dsound=n,b" %command%` to the launch options.
 

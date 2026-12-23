@@ -19,9 +19,9 @@ namespace games {
         static constexpr std::string_view name     = "Need for Speed Rivals"; ///< Display name.
         static constexpr std::string_view exe_name = "NFS14.exe";             ///< Host executable.
 
-        /// EA's DRM wrapper decrypts `.text` and the data sections at runtime, before the original
-        /// entry point runs.
-        static constexpr bool drm_encrypted = true;
+        /// Origin's DRM (`Core/Activation64.dll`, the executable's only import) decrypts `.text`
+        /// and the data sections at runtime, before the original entry point runs.
+        static constexpr bool origin_drm = true;
 
         /// Code addresses resolved from `scan_entries` at startup, one per signature.
         struct ResolvedAddresses {
