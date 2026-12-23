@@ -45,13 +45,17 @@ namespace {
 
     struct FaultingReplay {
         static constexpr std::string_view name = "test/FaultingReplay";
-        static void operator()(safetyhook::Context &regs) { clobber_and_fault(regs); }
-        static void replay(safetyhook::Context &regs) { replay_mov(regs); }
+        [[maybe_unused]] static void      operator()(safetyhook::Context &regs) {
+            clobber_and_fault(regs);
+        }
+        [[maybe_unused]] static void replay(safetyhook::Context &regs) { replay_mov(regs); }
     };
 
     struct FaultingPlain {
         static constexpr std::string_view name = "test/FaultingPlain";
-        static void operator()(safetyhook::Context &regs) { clobber_and_fault(regs); }
+        [[maybe_unused]] static void      operator()(safetyhook::Context &regs) {
+            clobber_and_fault(regs);
+        }
     };
 
     int g_faults = 0;
@@ -59,21 +63,27 @@ namespace {
 
     struct FaultingCleanup {
         static constexpr std::string_view name = "test/FaultingCleanup";
-        static void operator()(safetyhook::Context &regs) { clobber_and_fault(regs); }
-        static void on_fault() { ++g_faults; }
+        [[maybe_unused]] static void      operator()(safetyhook::Context &regs) {
+            clobber_and_fault(regs);
+        }
+        [[maybe_unused]] static void on_fault() { ++g_faults; }
     };
 
     struct FaultingReplayCleanup {
         static constexpr std::string_view name = "test/FaultingReplayCleanup";
-        static void operator()(safetyhook::Context &regs) { clobber_and_fault(regs); }
-        static void replay(safetyhook::Context &regs) { replay_mov(regs); }
-        static void on_fault() { ++g_faults; }
+        [[maybe_unused]] static void      operator()(safetyhook::Context &regs) {
+            clobber_and_fault(regs);
+        }
+        [[maybe_unused]] static void replay(safetyhook::Context &regs) { replay_mov(regs); }
+        [[maybe_unused]] static void on_fault() { ++g_faults; }
     };
 
     struct PassingCleanup {
         static constexpr std::string_view name = "test/PassingCleanup";
-        static void operator()([[maybe_unused]] safetyhook::Context &regs) { ++g_calls; }
-        static void on_fault() { ++g_faults; }
+        [[maybe_unused]] static void      operator()([[maybe_unused]] safetyhook::Context &regs) {
+            ++g_calls;
+        }
+        [[maybe_unused]] static void on_fault() { ++g_faults; }
     };
 
     struct CallSum {
