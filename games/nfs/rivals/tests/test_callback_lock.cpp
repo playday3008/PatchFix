@@ -45,12 +45,12 @@ namespace {
 
     struct FaultHoldingPlain {
         static constexpr std::string_view name = "test/FaultHoldingPlain";
-        static void                       operator()([[maybe_unused]] safetyhook::Context &regs) {
+        [[maybe_unused]] static void      operator()([[maybe_unused]] safetyhook::Context &regs) {
             const CallbackScope                               scope;
             const std::scoped_lock<CallbackMutex<std::mutex>> lock(g_plain);
             fault();
         }
-        static void on_fault() { release_after_fault(); }
+        [[maybe_unused]] static void on_fault() { release_after_fault(); }
     };
 
     template<int Test>
@@ -82,32 +82,32 @@ namespace {
     struct OuterAroundFault {
         static constexpr std::string_view name        = "test/OuterAroundFault";
         static inline bool                held_inside = false;
-        static void                       operator()(safetyhook::Context &regs) {
+        [[maybe_unused]] static void      operator()(safetyhook::Context &regs) {
             const CallbackScope                                         scope;
             const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_recursive);
             diagnostics::guarded_callback<FaultHoldingRecursive<0>>(regs);
             held_inside = !free_elsewhere(g_recursive);
         }
-        static void on_fault() { release_after_fault(); }
+        [[maybe_unused]] static void on_fault() { release_after_fault(); }
     };
 
     // Holds the recursive lock while it runs a callback that faults holding nothing.
     struct OuterAroundLocklessFault {
         static constexpr std::string_view name        = "test/OuterAroundLocklessFault";
         static inline bool                held_inside = false;
-        static void                       operator()(safetyhook::Context &regs) {
+        [[maybe_unused]] static void      operator()(safetyhook::Context &regs) {
             const CallbackScope                                         scope;
             const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_recursive);
             diagnostics::guarded_callback<FaultHoldingNothing<0>>(regs);
             held_inside = !free_elsewhere(g_recursive);
         }
-        static void on_fault() { release_after_fault(); }
+        [[maybe_unused]] static void on_fault() { release_after_fault(); }
     };
 
     // A fault after a nested callback released its lock normally, holding its own.
     struct FaultAfterNested {
         static constexpr std::string_view name = "test/FaultAfterNested";
-        static void                       operator()([[maybe_unused]] safetyhook::Context &regs) {
+        [[maybe_unused]] static void      operator()([[maybe_unused]] safetyhook::Context &regs) {
             const CallbackScope                               scope;
             const std::scoped_lock<CallbackMutex<std::mutex>> lock(g_plain);
             {
@@ -116,7 +116,7 @@ namespace {
             }
             fault();
         }
-        static void on_fault() { release_after_fault(); }
+        [[maybe_unused]] static void on_fault() { release_after_fault(); }
     };
 } // namespace
 

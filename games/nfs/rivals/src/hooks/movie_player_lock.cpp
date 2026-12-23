@@ -82,7 +82,9 @@ namespace games::nfs::rivals {
             [[maybe_unused]] static constexpr std::string_view name = "MoviePlayerLock";
 
             // The unlock is not retried: it may be what faulted.
-            static void on_fault() { g_exit_dead.store(true, std::memory_order_relaxed); }
+            [[maybe_unused]] static void on_fault() {
+                g_exit_dead.store(true, std::memory_order_relaxed);
+            }
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
                 g_polled_player.store(0, std::memory_order_relaxed);

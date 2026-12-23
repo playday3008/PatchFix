@@ -204,7 +204,7 @@ namespace hooks {
         // Both apply hooks: each opens its CallbackScope first thing, and after a fault lets go of
         // the lock and of the settings object it was applying.
         struct ApplyCallback {
-            static void on_fault() {
+            [[maybe_unused]] static void on_fault() {
                 games::nfs::rivals::release_after_fault();
                 t_pending = {};
             }

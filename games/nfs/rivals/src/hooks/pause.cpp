@@ -425,7 +425,7 @@ namespace games::nfs::rivals {
 
             // Never runs again after its own fault, so it lets the gates go now; it runs before
             // the client's passes, so none is cut in the middle.
-            static void on_fault() {
+            [[maybe_unused]] static void on_fault() {
                 g_gate_freeze.store(false, std::memory_order_relaxed);
                 PauseCallback::on_fault();
             }

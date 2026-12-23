@@ -174,7 +174,7 @@ namespace games::nfs::rivals {
         // Every Trace callback opens its CallbackScope first thing, and after a fault lets go of
         // the message type lock.
         struct TraceCallback {
-            static void on_fault() { release_after_fault(); }
+            [[maybe_unused]] static void on_fault() { release_after_fault(); }
         };
 
         // UI widget setShown entry: widget in rcx, new state in dl. Logs real changes only.
