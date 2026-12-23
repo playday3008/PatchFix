@@ -1,6 +1,5 @@
 #include "games/nfs/rivals/hooks/tick_camera.hpp"
 
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 

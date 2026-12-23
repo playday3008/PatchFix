@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <numbers>
 #include <optional>
 #include <string_view>
 
@@ -31,7 +32,7 @@ namespace games::nfs::rivals {
     /// still a turn. The result is reduced by whole turns, which a wheel cannot show.
     [[nodiscard]] inline auto
         wheel_spin_angle(float a0, float a1, float w0, float w1, float t, float tick) -> float {
-        constexpr float two_pi = 6.2831853F;
+        constexpr float two_pi = std::numbers::pi_v<float> * 2.0F;
         const float     turn   = a1 - a0;
         const float     allowed =
             (std::max(std::abs(w0), std::abs(w1)) * tick * k_wheel_turn_slack) + k_wheel_jump_min;

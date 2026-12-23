@@ -1,5 +1,8 @@
 #include "games/nfs/rivals/hooks/wind_animation.hpp"
 
+#include <cstdint>
+
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <string_view>

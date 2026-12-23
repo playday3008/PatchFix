@@ -2,6 +2,7 @@
 #include <cstddef>
 
 #include <array>
+#include <numbers>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -39,7 +40,7 @@ namespace {
 TEST_CASE("multiply places a local transform in its parent", "[nfs-rivals][rebase]") {
     // A seat 1 m along the parent's forward axis, the parent turned a quarter to the right.
     const LinearTransform placed =
-        multiply(pose(0.0F, 0.0F, 1.0F), pose(10.0F, 0.0F, 0.0F, 1.5707964F));
+        multiply(pose(0.0F, 0.0F, 1.0F), pose(10.0F, 0.0F, 0.0F, std::numbers::pi_v<float> / 2.0F));
     CHECK(placed.trans.at(0) == Approx(11.0F));
     CHECK(placed.trans.at(2) == Approx(0.0F).margin(1e-5));
 }

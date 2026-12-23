@@ -1,6 +1,7 @@
 #include <cmath>
 
 #include <limits>
+#include <numbers>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -12,7 +13,7 @@ using games::nfs::rivals::spin_quat;
 using games::nfs::rivals::wheel_spin_angle;
 
 namespace {
-    constexpr float k_two_pi = 6.2831853F;
+    constexpr float k_two_pi = std::numbers::pi_v<float> * 2.0F;
     constexpr float k_tick   = 1.0F / 30.0F;
 
     // Whether two angles name the same wheel position, whole turns apart.

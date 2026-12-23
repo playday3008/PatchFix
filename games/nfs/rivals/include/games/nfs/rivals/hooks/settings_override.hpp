@@ -16,6 +16,7 @@
 #include "core/hooks/registry/hook_traits.hpp"
 #include "core/hooks/registry/ini_field.hpp"
 #include "core/hooks/registry/parsers.hpp"
+#include "core/util/bitfield.hpp"
 
 #include "games/nfs/rivals/game_data.hpp"
 
@@ -27,6 +28,7 @@ namespace games::nfs::rivals {
         Off,  ///< Force VSync off.
         _count,
     };
+    static_assert(util::bitfield::counted_enum<VSyncMode>);
 
     /// Simulation tick rate the game was made for, and the one assumed until the real one is known.
     inline constexpr std::uint32_t k_default_sim_rate = 30;
