@@ -2,7 +2,7 @@ profile = "fb2013"
 namespace = "games::nfs::rivals::fb"
 output = "../include/games/nfs/rivals/structs.hpp"
 source = "NFS14.exe v1.4.0.0"
-includes = ["games/nfs/rivals/transform_interp.hpp"]
+includes = ["games/nfs/rivals/math_types.hpp"]
 expect_image = { base = 0x140000000, size_of_image = 0x20BD000 }
 
 [type_list]
@@ -33,5 +33,5 @@ roots = [
     "UISubMenuMapWidgetEntityData",
     "ClientUISubMenuMapWidgetEntity",
     "Entity",
-    "DelayEntity"
+    "DelayEntity",
 ]

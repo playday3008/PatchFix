@@ -7,7 +7,7 @@
 
 #include <array>
 
-#include "games/nfs/rivals/transform_interp.hpp"
+#include "games/nfs/rivals/math_types.hpp"
 
 namespace games::nfs::rivals::fb {
 #pragma clang diagnostic push
