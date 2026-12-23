@@ -1596,10 +1596,12 @@ namespace games::nfs::rivals::fb {
                                                             ///< place its markers.
                                                             ///< RVC_POST_PHYSICS_UPDATE
                                                             ///< (sub_140822400) lea rdx,
-                                                            ///< [rbx+1360h] at 0x14082252E passes
-                                                            ///< it as the value to
-                                                            ///< TransformProperty's assign (call
-                                                            ///< sub_14081A610).
+                                                            ///< [rbx+1360h] at 0x14082252E, stores
+                                                            ///< the four rows there (movaps [rdx],
+                                                            ///< xmm1 at 0x140822546 through
+                                                            ///< [rdx+30h] at 0x140822560), then
+                                                            ///< passes it to TransformProperty's
+                                                            ///< assign (call sub_14081A610).
         std::array<std::byte, 0x30>         _pad13A0;
     };
     static_assert(0x13D0 == sizeof(ClientRaceVehicleComponent));

@@ -312,7 +312,7 @@ note = "Publishes RaceVehicleBodyTransform, the physics body transform, the same
 name = "TransformCache"
 offset = 0x1360
 type = "LinearTransform"
-note = "m_raceVehicleTransformCache: the value TransformProperty published on the latest tick, a plain field the vehicle UI reads every frame to place its markers. RVC_POST_PHYSICS_UPDATE (sub_140822400) lea rdx, [rbx+1360h] at 0x14082252E passes it as the value to TransformProperty's assign (call sub_14081A610)."
+note = "m_raceVehicleTransformCache: the value TransformProperty published on the latest tick, a plain field the vehicle UI reads every frame to place its markers. RVC_POST_PHYSICS_UPDATE (sub_140822400) lea rdx, [rbx+1360h] at 0x14082252E, stores the four rows there (movaps [rdx], xmm1 at 0x140822546 through [rdx+30h] at 0x140822560), then passes it to TransformProperty's assign (call sub_14081A610)."
 
 [FloatPropertyWriter]
 size = 0x28
