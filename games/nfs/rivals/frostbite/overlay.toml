@@ -187,16 +187,26 @@ type = "ptr<CinebotTransitionData>"
 note = "Transition into the mode, which holds its delay, blend time and blend type; traced only. The mode evaluation (sub_1400F9180) mov r8, [r14+68h] passes it to the transition update, which reads the delay and the time at [r8+10h] and [r8+14h]."
 
 [[CinebotModeState.fields]]
-name = "TargetHandle"
-offset = 0x80
-type = "ptr<void>"
-note = "Handle of the mode the transition leads to: CINEBOT_FIND_MODE takes its address and reads 16 bytes there, this table pointer and Target as the key, and resolves it to the mode entity."
-
-[[CinebotModeState.fields]]
 name = "Target"
-offset = 0x88
+offset = 0x80
+type = "CinebotModeHandle"
+note = "Handle of the mode the transition leads to: CINEBOT_FIND_MODE takes its address and resolves it to the mode entity. Its key is compared to tell mode changes apart."
+
+[CinebotModeHandle]
+size = 0x10
+note = "Handle of a Cinebot mode entity, which CINEBOT_FIND_MODE (sub_1400F6010) takes in rcx and looks up. The name is ours."
+
+[[CinebotModeHandle.fields]]
+name = "Table"
+offset = 0x0
+type = "ptr<void>"
+note = "The hash table the mode is found in: CINEBOT_FIND_MODE mov r8, [rcx], then takes the buckets from [r8+8] and their count from [r8+10h]."
+
+[[CinebotModeHandle.fields]]
+name = "Key"
+offset = 0x8
 type = "u64"
-note = "Key of the mode the transition leads to, the second half of TargetHandle; compared to tell mode changes apart."
+note = "The mode's key in Table: CINEBOT_FIND_MODE mov eax, [rcx+8] for the bucket, then mov rcx, [rcx+8] to compare."
 
 [CinebotCameraModeEntity]
 
@@ -619,7 +629,7 @@ note = "An entity updater the dispatcher prepares and updates, in rcx at ENTITY_
 name = "Name"
 offset = 0x08
 type = "ptr<void>"
-note = "The updater's class name, or a type info whose first field is the name; carried from the hook; no direct reference found."
+note = "The updater's class name, or the TypeInfoData that holds it; carried from the hook; no direct reference found."
 
 [EmitterManager]
 note = "The particle emitter manager; its constructor stores it in the global at EMITTER_MANAGER_REF."
@@ -907,6 +917,39 @@ type = "f32"
 note = "Wind animation phase; each build adds a step derived from the wind's strength: WIND_STATIC_STEP addss xmm5, [rsi+134h] and WIND_STATIC_STEP_2 addss xmm2, [rsi+134h], then store it back."
 
 # Trace
+
+[ReflectedObject]
+note = "Any object with reflection, as far as its type can be asked for. The name is ours."
+
+[[ReflectedObject.fields]]
+name = "vtable"
+offset = 0x0
+type = "ptr<void>"
+note = "Its vtable, a ReflectedObjectVtable."
+
+[[ReflectedObject.vtable]]
+name = "GetType"
+index = 0
+type = "fn(ptr<Self>) -> ptr<TypeInfo>"
+note = "getType(): the object's most derived type. SETTINGS_APPLY_TYPED calls it on a settings object: mov rax, [rsi]; mov rcx, rsi; call qword ptr [rax]."
+
+[TypeInfo]
+note = "Reflection's runtime record of a type, an entry of the type list the structs are generated from."
+
+[[TypeInfo.fields]]
+name = "Data"
+offset = 0x0
+type = "ptr<TypeInfoData>"
+note = "The type's static description; the generator reads every reflected type through it."
+
+[TypeInfoData]
+note = "The static description of a type."
+
+[[TypeInfoData.fields]]
+name = "Name"
+offset = 0x0
+type = "ptr<void>"
+note = "The type's name, a zero-terminated string; the generator reads every reflected type's name from it."
 
 [Message]
 note = "A message the message manager dispatches, in rdx at MESSAGE_DISPATCH (sub_140117E50, which moves it to r14). A reflected object: its getType() is vtable slot 0."

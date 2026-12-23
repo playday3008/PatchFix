@@ -40,7 +40,7 @@ namespace games::nfs::rivals {
         // each client tick, and their post-frame update once per frame.
         PostFrame g_post_frame = nullptr;
         /// The Cinebot lookup from a mode handle to its mode entity, or null.
-        using FindMode             = const fb::CinebotCameraModeEntity *(*)(const void *);
+        using FindMode = const fb::CinebotCameraModeEntity *(*)(const fb::CinebotModeHandle *);
         FindMode       g_find_mode = nullptr;
         std::uintptr_t g_return    = 0;      ///< A `ret` a skipped evaluation returns through.
         std::uint64_t  g_tick      = 0;      ///< Camera evaluations so far.
@@ -100,8 +100,7 @@ namespace games::nfs::rivals {
             if (g_find_mode == nullptr || state == nullptr) {
                 return false;
             }
-            const fb::CinebotCameraModeEntity *const mode =
-                g_find_mode(static_cast<const void *>(&state->TargetHandle));
+            const fb::CinebotCameraModeEntity *const     mode = g_find_mode(&state->Target);
             const fb::CinebotCameraModeEntityData *const data = mode != nullptr ? mode->Data
                                                                                 : nullptr;
             // IsInsertShot is set on modes that cut away from the car to a shot of their own.
@@ -135,7 +134,7 @@ namespace games::nfs::rivals {
                 return b;
             }
             b.state                                           = tail->State;
-            b.target                                          = b.state->Target;
+            b.target                                          = b.state->Target.Key;
             b.progress                                        = b.state->Progress;
             b.elapsed                                         = b.state->Elapsed;
             b.status                                          = b.state->Status;
@@ -224,7 +223,7 @@ namespace games::nfs::rivals {
                 return base;
             }
             const fb::CinebotModeState *const mode   = tail->State;
-            const std::uint64_t               target = mode->Target;
+            const std::uint64_t               target = mode->Target.Key;
             const bool                        jumped = mode->Jumped != 0;
             const bool seen   = mode == state.mode && target == state.mode_target && state.mode_cut;
             state.mode        = mode;

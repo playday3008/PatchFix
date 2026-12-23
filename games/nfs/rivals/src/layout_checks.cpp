@@ -78,11 +78,10 @@ namespace games::nfs::rivals {
                                         42,
                                         offsetof(fb::CinebotCamera, UpdaterArg),
                                         4));
-        // mov eax, [rcx+8]: the key, from the address of the mode state's TargetHandle.
+        // mov eax, [rcx+8]
         static_assert(patterns::encodes(scan_bytes(Data::scan_entries, "CINEBOT_FIND_MODE"),
                                         9,
-                                        offsetof(fb::CinebotModeState, Target) -
-                                            offsetof(fb::CinebotModeState, TargetHandle),
+                                        offsetof(fb::CinebotModeHandle, Key),
                                         1));
 
         // Vehicle

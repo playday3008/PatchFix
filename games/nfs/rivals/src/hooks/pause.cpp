@@ -153,15 +153,17 @@ namespace games::nfs::rivals {
             return text;
         }
 
-        // An entity updater's class name: it holds either the name or a type info led by it.
+        // An entity updater's class name: it holds either the name or the type info data that has
+        // it.
         auto updater_name(std::uintptr_t updater) -> std::string {
             const auto field =
                 mem::address_of(mem::start_lifetime_as<const fb::EntityUpdater>(updater)->Name);
             if (auto direct = readable_text(field); direct.size() >= 3) {
                 return direct;
             }
-            if (readable(field, sizeof(std::uintptr_t))) {
-                return readable_text(mem::read<std::uintptr_t>(field));
+            if (readable(field, sizeof(fb::TypeInfoData))) {
+                return readable_text(
+                    mem::address_of(mem::start_lifetime_as<const fb::TypeInfoData>(field)->Name));
             }
             return {};
         }

@@ -114,15 +114,20 @@ namespace games::nfs::rivals {
             return out;
         }
 
-        // Class name of a reflected object, through its getType() in vtable slot 0.
+        // Type of a reflected object, through its getType().
+        auto type_of(std::uintptr_t object) -> const fb::TypeInfo * {
+            auto *const reflected = mem::start_lifetime_as<fb::ReflectedObject>(object);
+            return mem::start_lifetime_as<const fb::ReflectedObjectVtable>(reflected->vtable)
+                ->GetType(reflected);
+        }
+
+        auto type_name(const fb::TypeInfo *type) -> std::string {
+            return cstr(mem::address_of(type->Data->Name));
+        }
+
+        // Class name of a reflected object.
         auto class_name(std::uintptr_t object) -> std::string {
-            if (object == 0) {
-                return "-";
-            }
-            using GetType   = std::uintptr_t (*)(std::uintptr_t);
-            const auto type = reinterpret_cast<GetType>(
-                mem::read<std::uintptr_t>(mem::read<std::uintptr_t>(object)))(object);
-            return cstr(mem::read<std::uintptr_t>(mem::read<std::uintptr_t>(type)));
+            return object != 0 ? type_name(type_of(object)) : "-";
         }
 
         // Logs the menu root's state whenever it differs from the last state logged. Shares
@@ -263,18 +268,14 @@ namespace games::nfs::rivals {
                 if (!tracing()) {
                     return;
                 }
-                const auto           now     = now_ms();
-                const std::uintptr_t message = regs.rdx;
-                const auto           vtable  = mem::read<std::uintptr_t>(message);
-                using GetType                = std::uintptr_t (*)(std::uintptr_t);
-                const auto type =
-                    reinterpret_cast<GetType>(mem::read<std::uintptr_t>(vtable))(message);
-                const auto type_name =
-                    cstr(mem::read<std::uintptr_t>(mem::read<std::uintptr_t>(type)));
-                if (should_log(type, type_name, now)) {
+                const auto                now          = now_ms();
+                const std::uintptr_t      message      = regs.rdx;
+                const fb::TypeInfo *const type         = type_of(message);
+                const std::string         name_of_type = type_name(type);
+                if (should_log(mem::address_of(type), name_of_type, now)) {
                     logger::get()->info(
                         "[Trace] message {} category={:#x} type={:#x} tid={}",
-                        type_name,
+                        name_of_type,
                         mem::start_lifetime_as<const fb::Message>(message)->Category,
                         mem::start_lifetime_as<const fb::Message>(message)->Type,
                         GetCurrentThreadId());

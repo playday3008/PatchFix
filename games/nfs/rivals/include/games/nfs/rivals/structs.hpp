@@ -33,6 +33,8 @@ namespace games::nfs::rivals::fb {
     struct PhysicsSettings;
     struct PlayerManager;
     struct ServerTimer;
+    struct TypeInfo;
+    struct TypeInfoData;
     struct UIComponentData;
     struct UIWidgetEntityData;
 
@@ -143,6 +145,20 @@ namespace games::nfs::rivals::fb {
     };
     static_assert(0x04 == sizeof(CinebotBlendType));
 
+    /// CinebotModeHandle, size 0x10. From overlay.
+    /// Handle of a Cinebot mode entity, which CINEBOT_FIND_MODE (sub_1400F6010) takes in rcx and
+    /// looks up. The name is ours.
+    struct CinebotModeHandle {
+        void *Table; ///< 0x00 (overlay): The hash table the mode is found in: CINEBOT_FIND_MODE mov
+                     ///< r8, [rcx], then takes the buckets from [r8+8] and their count from
+                     ///< [r8+10h].
+        std::uint64_t Key; ///< 0x08 (overlay): The mode's key in Table: CINEBOT_FIND_MODE mov eax,
+                           ///< [rcx+8] for the bucket, then mov rcx, [rcx+8] to compare.
+    };
+    static_assert(0x10 == sizeof(CinebotModeHandle));
+    static_assert(0x00 == offsetof(CinebotModeHandle, Table));
+    static_assert(0x08 == offsetof(CinebotModeHandle, Key));
+
     /// CinebotModeLink, size 0x10. From overlay.
     /// Links of a node in CinebotCamera.Modes, a circular list whose head is these links alone,
     /// embedded in the camera.
@@ -190,20 +206,16 @@ namespace games::nfs::rivals::fb {
                                            ///< reads the delay and the time at [r8+10h] and
                                            ///< [r8+14h].
         std::array<std::byte, 0x10> _pad70;
-        void *TargetHandle; ///< 0x80 (overlay): Handle of the mode the transition leads to:
-                            ///< CINEBOT_FIND_MODE takes its address and reads 16 bytes there, this
-                            ///< table pointer and Target as the key, and resolves it to the mode
-                            ///< entity.
-        std::uint64_t Target; ///< 0x88 (overlay): Key of the mode the transition leads to, the
-                              ///< second half of TargetHandle; compared to tell mode changes apart.
+        CinebotModeHandle Target; ///< 0x80 (overlay): Handle of the mode the transition leads to:
+                                  ///< CINEBOT_FIND_MODE takes its address and resolves it to the
+                                  ///< mode entity. Its key is compared to tell mode changes apart.
     };
     static_assert(0x08 == offsetof(CinebotModeState, Progress));
     static_assert(0x0C == offsetof(CinebotModeState, Elapsed));
     static_assert(0x10 == offsetof(CinebotModeState, Status));
     static_assert(0x60 == offsetof(CinebotModeState, Jumped));
     static_assert(0x68 == offsetof(CinebotModeState, Transition));
-    static_assert(0x80 == offsetof(CinebotModeState, TargetHandle));
-    static_assert(0x88 == offsetof(CinebotModeState, Target));
+    static_assert(0x80 == offsetof(CinebotModeState, Target));
 
     /// ClientContext, size unknown. From overlay.
     /// The client context, held in the global CLIENT_CLOCK_REF reads.
@@ -419,8 +431,8 @@ namespace games::nfs::rivals::fb {
     /// ENTITY_UPDATE_CALL.
     struct EntityUpdater {
         std::array<std::byte, 0x08> _pad00;
-        void *Name; ///< 0x08 (overlay): The updater's class name, or a type info whose first field
-                    ///< is the name; carried from the hook; no direct reference found.
+        void *Name; ///< 0x08 (overlay): The updater's class name, or the TypeInfoData that holds
+                    ///< it; carried from the hook; no direct reference found.
     };
     static_assert(0x08 == offsetof(EntityUpdater, Name));
 
@@ -932,6 +944,23 @@ namespace games::nfs::rivals::fb {
     };
     static_assert(0x3A90 == offsetof(PlayerManager, PlayersBegin));
     static_assert(0x3A98 == offsetof(PlayerManager, PlayersEnd));
+
+    /// ReflectedObject, size unknown. From overlay.
+    /// Any object with reflection, as far as its type can be asked for. The name is ours.
+    struct ReflectedObject {
+        void *vtable; ///< 0x00 (overlay): Its vtable, a ReflectedObjectVtable.
+    };
+    static_assert(0x00 == offsetof(ReflectedObject, vtable));
+
+    /// Vtable of ReflectedObject.
+    struct ReflectedObjectVtable {
+        /// getType(): the object's most derived type. SETTINGS_APPLY_TYPED calls it on a settings
+        /// object: mov rax, [rsi]; mov rcx, rsi; call qword ptr [rax].
+        using GetTypeFn = TypeInfo *(*)(ReflectedObject *);
+
+        GetTypeFn GetType; ///< 0x00
+    };
+    static_assert(0x00 == offsetof(ReflectedObjectVtable, GetType));
 
     /// Renderer, size unknown. From overlay.
     /// The DX renderer, a 0x4F0-byte object without RTTI. Its constructor (sub_1405E1A50) stores
@@ -1578,6 +1607,23 @@ namespace games::nfs::rivals::fb {
     static_assert(0x760 == offsetof(ClientRaceVehicleComponent, TransformProperty));
     static_assert(0x7D0 == offsetof(ClientRaceVehicleComponent, BodyProperty));
     static_assert(0x1360 == offsetof(ClientRaceVehicleComponent, TransformCache));
+
+    /// TypeInfo, size unknown. From overlay.
+    /// Reflection's runtime record of a type, an entry of the type list the structs are generated
+    /// from.
+    struct TypeInfo {
+        TypeInfoData *Data; ///< 0x00 (overlay): The type's static description; the generator reads
+                            ///< every reflected type through it.
+    };
+    static_assert(0x00 == offsetof(TypeInfo, Data));
+
+    /// TypeInfoData, size unknown. From overlay.
+    /// The static description of a type.
+    struct TypeInfoData {
+        void *Name; ///< 0x00 (overlay): The type's name, a zero-terminated string; the generator
+                    ///< reads every reflected type's name from it.
+    };
+    static_assert(0x00 == offsetof(TypeInfoData, Name));
 
     /// GameShared::UICompareDataSource, size 0x20. Reflected.
     struct alignas(8) UICompareDataSource {
