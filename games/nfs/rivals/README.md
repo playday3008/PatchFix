@@ -41,7 +41,7 @@ All settings are in `NFS.Rivals.PatchFix.ini`. The `[FPS]`, `[Display]`, `[Gamep
 |-----------------------|---------|--------|-------------|
 | `Unlock`              | `true`  | `true`, `false` | Render above 30 FPS. `false` = stock 30 FPS. |
 | `FrameCap`            | `0`     | `0` (below `1`) = uncapped, or an FPS value | Frame cap while unlocked. VSync, when on, also limits the frame rate to the refresh rate. |
-| `BackgroundFrameCap`  | `10`    | `0` (below `1`) = same as `FrameCap`, or an FPS value | Frame cap while the window is in the background. |
+| `BackgroundFrameCap`  | `30`    | `0` (below `1`) = same as `FrameCap`, or an FPS value | Frame cap while the window is in the background. |
 | `InterpolateVehicles` | `true`  | `true`, `false` | Draw race vehicles, their lights, effects, aero and markers between simulation steps. Only while unlocked. |
 | `SimCatchUp`          | `true`  | `true`, `false` | At a simulation rate other than 30 Hz, raise the engine's `ClampTicks` (shipped at 1) so a slow frame runs the ticks it owes, and lift the single-player one-tick time-step cap, so the game keeps its speed down to 15 FPS. Needs `SettingsOverride` and `SimRate`. |
 

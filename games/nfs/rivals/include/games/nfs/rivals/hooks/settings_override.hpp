@@ -187,7 +187,7 @@ namespace hooks {
         struct Config : config_base<Config> {
             ini_field<bool>  unlock {"FPS", "Unlock", true};
             ini_field<float> frame_cap {"FPS", "FrameCap", 0.0F};
-            ini_field<float> background_cap {"FPS", "BackgroundFrameCap", 10.0F};
+            ini_field<float> background_cap {"FPS", "BackgroundFrameCap", 30.0F};
             ini_field<games::nfs::rivals::VSyncMode> vsync {
                 "Display", "VSync", games::nfs::rivals::VSyncMode::Game};
 
