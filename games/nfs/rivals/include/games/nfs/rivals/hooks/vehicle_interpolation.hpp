@@ -15,7 +15,7 @@
 
 #include "games/nfs/rivals/game_data.hpp"
 #include "games/nfs/rivals/hooks/settings_override.hpp"
-#include "games/nfs/rivals/transform_interp.hpp"
+#include "games/nfs/rivals/math_types.hpp"
 
 namespace games::nfs::rivals {
     /// Draws race vehicles, and the cameras that follow them, between simulation ticks. The game
