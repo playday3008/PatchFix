@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <concepts>
 #include <expected>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
