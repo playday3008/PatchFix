@@ -8,14 +8,13 @@
 
 #include <safetyhook/context.hpp>
 
+#include "core/diagnostics/callback_lock.hpp"
 #include "core/diagnostics/seh_guard.hpp"
 
-#include "games/nfs/rivals/callback_lock.hpp"
-
 namespace {
-    using games::nfs::rivals::CallbackMutex;
-    using games::nfs::rivals::CallbackScope;
-    using games::nfs::rivals::release_after_fault;
+    using diagnostics::CallbackMutex;
+    using diagnostics::CallbackScope;
+    using diagnostics::release_after_fault;
 
     // Whether another thread could take `mutex` now.
     template<typename Mutex>
@@ -120,44 +119,40 @@ namespace {
     };
 } // namespace
 
-TEST_CASE("a fault releases the plain lock its callback held", "[nfs-rivals][callback-lock]") {
+TEST_CASE("a fault releases the plain lock its callback held", "[callback-lock]") {
     safetyhook::Context regs {};
     diagnostics::guarded_callback<FaultHoldingPlain>(regs);
     CHECK(free_elsewhere(g_plain));
 }
 
-TEST_CASE("a fault releases every level of a recursive lock its callback held",
-          "[nfs-rivals][callback-lock]") {
+TEST_CASE("a fault releases every level of a recursive lock its callback held", "[callback-lock]") {
     safetyhook::Context regs {};
     diagnostics::guarded_callback<FaultHoldingRecursive<1>>(regs);
     CHECK(free_elsewhere(g_recursive));
 }
 
-TEST_CASE("a nested fault leaves the levels its caller holds", "[nfs-rivals][callback-lock]") {
+TEST_CASE("a nested fault leaves the levels its caller holds", "[callback-lock]") {
     safetyhook::Context regs {};
     diagnostics::guarded_callback<OuterAroundFault>(regs);
     CHECK(OuterAroundFault::held_inside);
     CHECK(free_elsewhere(g_recursive));
 }
 
-TEST_CASE("a nested fault holding nothing leaves its caller's lock",
-          "[nfs-rivals][callback-lock]") {
+TEST_CASE("a nested fault holding nothing leaves its caller's lock", "[callback-lock]") {
     safetyhook::Context regs {};
     diagnostics::guarded_callback<OuterAroundLocklessFault>(regs);
     CHECK(OuterAroundLocklessFault::held_inside);
     CHECK(free_elsewhere(g_recursive));
 }
 
-TEST_CASE("a fault after a finished nested scope releases only its own lock",
-          "[nfs-rivals][callback-lock]") {
+TEST_CASE("a fault after a finished nested scope releases only its own lock", "[callback-lock]") {
     safetyhook::Context regs {};
     diagnostics::guarded_callback<FaultAfterNested>(regs);
     CHECK(free_elsewhere(g_plain));
     CHECK(free_elsewhere(g_recursive));
 }
 
-TEST_CASE("a lock taken outside any callback survives a callback's fault",
-          "[nfs-rivals][callback-lock]") {
+TEST_CASE("a lock taken outside any callback survives a callback's fault", "[callback-lock]") {
     safetyhook::Context                                         regs {};
     const std::scoped_lock<CallbackMutex<std::recursive_mutex>> lock(g_recursive);
     diagnostics::guarded_callback<FaultHoldingNothing<1>>(regs);

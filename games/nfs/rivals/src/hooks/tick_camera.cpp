@@ -14,6 +14,7 @@
 
 #include "core/logger.hpp"
 
+#include "core/diagnostics/callback_lock.hpp"
 #include "core/diagnostics/seh_guard.hpp"
 #include "core/mem/address.hpp"
 #include "core/mem/hook.hpp"
@@ -21,7 +22,6 @@
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/hooks/pause.hpp"
 #include "games/nfs/rivals/hooks/vehicle_interpolation.hpp"
 #include "games/nfs/rivals/registry.hpp"
@@ -30,6 +30,9 @@
 
 namespace games::nfs::rivals {
     namespace {
+        using diagnostics::CallbackScope;
+        using diagnostics::release_after_fault;
+
         using PostFrame = fb::CinebotCameraVtable::PostFrameUpdateFn;
 
         // Cameras are few; the map is dropped if it ever grows past this, since a dropped entry

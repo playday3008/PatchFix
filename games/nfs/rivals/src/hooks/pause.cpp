@@ -18,19 +18,23 @@
 
 #include "core/logger.hpp"
 
+#include "core/diagnostics/callback_lock.hpp"
 #include "core/mem/address.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/structs.hpp"
 
 namespace games::nfs::rivals {
     namespace {
+        using diagnostics::CallbackMutex;
+        using diagnostics::CallbackScope;
+        using diagnostics::release_after_fault;
+
         // Set by resolve_menu_root() at install.
         std::atomic<std::uintptr_t> g_menu_root_global {0};
 

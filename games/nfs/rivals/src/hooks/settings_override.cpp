@@ -13,12 +13,12 @@
 
 #include "core/logger.hpp"
 
+#include "core/diagnostics/callback_lock.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/insn.hpp"
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/hooks/sim_rate.hpp"
 #include "games/nfs/rivals/registry.hpp"
 #include "games/nfs/rivals/structs.hpp"
@@ -27,6 +27,9 @@ namespace hooks {
     namespace {
         using Tag    = games::nfs::rivals::SettingsOverrideHook;
         using Config = HookTraits<Tag>::Config;
+        using diagnostics::CallbackMutex;
+        using diagnostics::CallbackScope;
+        using diagnostics::release_after_fault;
         using games::nfs::rivals::TrackedSetting;
         namespace fb = games::nfs::rivals::fb;
 
@@ -64,7 +67,7 @@ namespace hooks {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #pragma clang diagnostic ignored "-Wglobal-constructors"
-        games::nfs::rivals::CallbackMutex<std::mutex> g_mutex;
+        CallbackMutex<std::mutex> g_mutex;
 
         mem::MidHook g_capture_hook;
         mem::MidHook g_apply_hook;
@@ -103,7 +106,7 @@ namespace hooks {
             namespace nr      = games::nfs::rivals;
             const bool unlock = cfg != nullptr && cfg->unlock.get();
 
-            const std::scoped_lock<games::nfs::rivals::CallbackMutex<std::mutex>> lock(g_mutex);
+            const std::scoped_lock<CallbackMutex<std::mutex>> lock(g_mutex);
             if (type_info == g_targets.client) {
                 g_tracked.unlock.apply(
                     mem::start_lifetime_as<fb::ClientSettings>(object)->VisualFrameInterpolation,
@@ -145,7 +148,7 @@ namespace hooks {
         // `type_info`, so what the game's applier leaves there afterwards is what it wrote. Objects
         // of other types are left alone.
         void release(std::uintptr_t type_info, std::uintptr_t object) {
-            const std::scoped_lock<games::nfs::rivals::CallbackMutex<std::mutex>> lock(g_mutex);
+            const std::scoped_lock<CallbackMutex<std::mutex>> lock(g_mutex);
             if (type_info == g_targets.client) {
                 g_tracked.unlock.release(
                     mem::start_lifetime_as<fb::ClientSettings>(object)->VisualFrameInterpolation);
@@ -205,7 +208,7 @@ namespace hooks {
         // the lock and of the settings object it was applying.
         struct ApplyCallback {
             [[maybe_unused]] static void on_fault() {
-                games::nfs::rivals::release_after_fault();
+                release_after_fault();
                 t_pending = {};
             }
         };
@@ -214,7 +217,7 @@ namespace hooks {
             [[maybe_unused]] static constexpr std::string_view name = "SettingsOverride";
 
             [[maybe_unused]] static void operator()(mem::Registers &regs) {
-                const games::nfs::rivals::CallbackScope scope;
+                const CallbackScope scope;
                 t_pending = {.type_info = regs.rax, .object = regs.rsi};
                 release(regs.rax, regs.rsi);
             }
@@ -224,7 +227,7 @@ namespace hooks {
             [[maybe_unused]] static constexpr std::string_view name = "SettingsOverride";
 
             [[maybe_unused]] static void operator()(mem::Registers & /*regs*/) {
-                const games::nfs::rivals::CallbackScope scope;
+                const CallbackScope scope;
 
                 const Pending pending = std::exchange(t_pending, {});
                 if (pending.object == 0) {

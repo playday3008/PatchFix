@@ -5,7 +5,7 @@
 
 #include <vector>
 
-namespace games::nfs::rivals {
+namespace diagnostics {
     namespace detail {
         /// A lock this thread holds through a `CallbackMutex`.
         struct HeldLock {
@@ -101,4 +101,4 @@ namespace games::nfs::rivals {
         }
         --detail::t_callback_depth;
     }
-} // namespace games::nfs::rivals
+} // namespace diagnostics

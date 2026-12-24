@@ -19,6 +19,7 @@ add_executable(PatchFix.Tests
     test_trampoline_pool.cpp
     test_unhandled_filter.cpp
     test_seh_guard.cpp
+    test_callback_lock.cpp
     test_mem_read.cpp
     test_mem.cpp
     test_lifetime.cpp

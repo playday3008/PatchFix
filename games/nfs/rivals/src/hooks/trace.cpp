@@ -19,13 +19,13 @@
 
 #include "core/logger.hpp"
 
+#include "core/diagnostics/callback_lock.hpp"
 #include "core/diagnostics/minidump.hpp"
 #include "core/mem/address.hpp"
 #include "core/mem/hook.hpp"
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/movie_player_lock.hpp"
 #include "games/nfs/rivals/registry.hpp"
@@ -33,6 +33,10 @@
 
 namespace games::nfs::rivals {
     namespace {
+        using diagnostics::CallbackMutex;
+        using diagnostics::CallbackScope;
+        using diagnostics::release_after_fault;
+
         /// Shortest gap between two log lines for the same UI message type.
         constexpr std::int64_t k_ui_message_period_ms = 250;
         /// Gap between two lines reporting the main object's local server.

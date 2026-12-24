@@ -21,6 +21,7 @@
 
 #include "core/logger.hpp"
 
+#include "core/diagnostics/callback_lock.hpp"
 #include "core/diagnostics/seh_guard.hpp"
 #include "core/mem/address.hpp"
 #include "core/mem/hook.hpp"
@@ -28,7 +29,6 @@
 #include "core/mem/lifetime.hpp"
 #include "core/mem/write.hpp"
 
-#include "games/nfs/rivals/callback_lock.hpp"
 #include "games/nfs/rivals/entry_check.hpp"
 #include "games/nfs/rivals/hooks/tick_camera.hpp"
 #include "games/nfs/rivals/registry.hpp"
@@ -37,6 +37,10 @@
 
 namespace games::nfs::rivals {
     namespace {
+        using diagnostics::CallbackMutex;
+        using diagnostics::CallbackScope;
+        using diagnostics::release_after_fault;
+
         /// `Entity::setTransform(entity, transform, notifyPhysics)`: writes the root slot, then
         /// updates the entity's components; a nonzero third argument also moves the Havok proxy.
         /// The transform is read with aligned loads.
@@ -1335,7 +1339,8 @@ namespace hooks {
             nr::g_tick_hook.reset();
             nr::g_register_hook.reset();
             nr::g_forget_hook.reset();
-            const std::scoped_lock<nr::CallbackMutex<std::recursive_mutex>> lock(nr::g_mutex);
+            const std::scoped_lock<diagnostics::CallbackMutex<std::recursive_mutex>> lock(
+                nr::g_mutex);
             nr::vehicles().clear();
             return false;
         }
