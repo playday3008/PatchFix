@@ -1,0 +1,37 @@
+profile = "fb2013"
+namespace = "games::nfs::rivals::fb"
+output = "../include/games/nfs/rivals/structs.hpp"
+source = "NFS14.exe v1.4.0.0"
+includes = ["games/nfs/rivals/math_types.hpp"]
+expect_image = { base = 0x140000000, size_of_image = 0x20BD000 }
+
+[type_list]
+global = 0x141A72090
+signature = "48 8B 05 ?? ?? ?? ?? 48 89 41 08 48 89 0D ?? ?? ?? ?? 48 8B C1 C3"
+encoding = "rel32"
+disp_at = 3
+insn_len = 7
+
+[external]
+LinearTransform = "games::nfs::rivals::LinearTransform"
+Vec3 = "games::nfs::rivals::Vector4"
+Vec4 = "games::nfs::rivals::Vector4"
+
+[emit]
+roots = [
+    "GameTimeSettings",
+    "ClientSettings",
+    "DxDisplaySettings",
+    "AntSettings",
+    "LinearTransform",
+    "CinebotTransitionData",
+    "CinebotCameraModeEntityData",
+    "PhysicsSettings",
+    "MixGroup",
+    "ClientUIMenuRootWidgetEntity",
+    "UIMenuRootWidgetEntityData",
+    "UISubMenuMapWidgetEntityData",
+    "ClientUISubMenuMapWidgetEntity",
+    "Entity",
+    "DelayEntity",
+]

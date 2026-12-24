@@ -3,9 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <array>
 #include <concepts>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 namespace games {
     /// One signature to resolve at startup. `games::run()` scans the game's code for `bytes` and
@@ -26,6 +28,20 @@ namespace games {
         std::string_view bytes;
     };
 
+    /// The `bytes` of the first entry named `name` in `entries`; names need not be unique (AC
+    /// Rogue repeats some). An unknown name is not a constant expression, so a `static_assert`
+    /// that names a missing signature fails the build.
+    template<typename Addrs, std::size_t N>
+    consteval auto scan_bytes(const std::array<ScanEntry<Addrs>, N> &entries, std::string_view name)
+        -> std::string_view {
+        for (const auto &entry : entries) {
+            if (entry.name == name) {
+                return entry.bytes;
+            }
+        }
+        std::unreachable();
+    }
+
     /// Per-game constants, signatures and resolved addresses, specialized once per game
     /// tag. `ValidGameData` lists the members every specialization must provide.
     template<typename GameTag>
@@ -39,6 +55,27 @@ namespace games {
         { game_data<G>::vmprotect } -> std::convertible_to<bool>;
         { game_data<G>::vmp_section_prefix } -> std::convertible_to<std::string_view>;
     };
+
+    /// Satisfied when `game_data<G>` declares `origin_drm`: its executable is wrapped in EA's
+    /// Origin DRM (`Activation.dll` or `Activation64.dll`), which decrypts the sections in place
+    /// before the original entry point runs, so the signature scan is repeated until it settles.
+    /// Set by hand per game; nothing detects the DRM at runtime. Other DRMs, such as VMProtect or
+    /// ones that decrypt code on demand or check it for changes, work differently and need their
+    /// own handling.
+    template<typename G>
+    concept HasOriginDrm = requires {
+        { game_data<G>::origin_drm } -> std::convertible_to<bool>;
+    };
+
+    /// `game_data<G>::origin_drm`, or `false` when the game does not declare it.
+    template<typename G>
+    inline constexpr bool game_has_origin_drm = [] -> bool {
+        if constexpr (HasOriginDrm<G>) {
+            return game_data<G>::origin_drm;
+        } else {
+            return false;
+        }
+    }();
 
     /// Satisfied when `game_data<G>` provides `name`, `exe_name`, `scan_entries` and
     /// `ResolvedAddresses`, plus `vmp_section_prefix` whenever it declares `vmprotect`.

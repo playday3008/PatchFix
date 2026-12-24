@@ -10,12 +10,16 @@ add_executable(PatchFix.Tests
     test_patch_registry.cpp
     test_pattern_report.cpp
     test_scan_entries.cpp
+    test_pattern_encodes.cpp
     test_registry_reload.cpp
     test_pe.cpp
+    test_scan_settled.cpp
+    test_find_all.cpp
     test_stack_walker.cpp
     test_trampoline_pool.cpp
     test_unhandled_filter.cpp
     test_seh_guard.cpp
+    test_callback_lock.cpp
     test_mem_read.cpp
     test_mem.cpp
     test_lifetime.cpp

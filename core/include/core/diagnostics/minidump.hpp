@@ -13,6 +13,8 @@ namespace diagnostics::minidump {
 
     /// Writes a dump of the process for `ep` to a new file named as init() fixed, never replacing
     /// an existing one. Logs the file name through `logger::crash()` without allocating;
-    /// MiniDumpWriteDump itself allocates, and a fault inside it costs only the dump.
+    /// MiniDumpWriteDump itself allocates, and a fault inside it costs only the dump. A null `ep`
+    /// writes a dump with no exception record, for a hang: every thread's stack as it is at the
+    /// time of the call.
     void write(EXCEPTION_POINTERS *ep);
 } // namespace diagnostics::minidump

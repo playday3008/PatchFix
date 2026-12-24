@@ -10,6 +10,7 @@ ASI plugin framework that patches game binaries at runtime. All games are built 
 |------|--------|------|----------|
 | Assassin's Creed Rogue | `AC.Rogue.PatchFix.asi` | [README](games/ac/rogue/README.md) | [`ac-rogue/v*`](https://github.com/playday3008/PatchFix/releases?q=ac-rogue) |
 | Assassin's Creed Syndicate | `AC.Syndicate.PatchFix.asi` | [README](games/ac/syndicate/README.md) | [`ac-syndicate/v*`](https://github.com/playday3008/PatchFix/releases?q=ac-syndicate) |
+| Need for Speed Rivals | `NFS.Rivals.PatchFix.asi` | [README](games/nfs/rivals/README.md) | [`nfs-rivals/v*`](https://github.com/playday3008/PatchFix/releases?q=nfs-rivals) |
 | Tomb Raider (2013) | `TR.2013.PatchFix.asi` | [README](games/tr/2013/README.md) | [`tr-2013/v*`](https://github.com/playday3008/PatchFix/releases?q=tr-2013) |
 
 ## Diagnostics

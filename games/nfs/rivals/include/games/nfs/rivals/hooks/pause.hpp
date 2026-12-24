@@ -1,0 +1,183 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
+
+#include "core/hooks/registry/config_base.hpp"
+#include "core/hooks/registry/dep_list.hpp"
+#include "core/hooks/registry/hook_traits.hpp"
+#include "core/hooks/registry/ini_field.hpp"
+
+#include "games/nfs/rivals/game_data.hpp"
+
+namespace games::nfs::rivals {
+    /// Rumble manager's clear: offset of its `ret`.
+    inline constexpr std::size_t k_rumble_clear_ret = 0xC2;
+    /// Entity update dispatcher: how far past the hooked instructions the prepare and update
+    /// calls return.
+    inline constexpr std::size_t k_prepare_call_return = 0x0D;
+    inline constexpr std::size_t k_update_call_return  = 0x0B;
+
+    /// Ginsu render: how far past the hooked check a silenced render returns.
+    inline constexpr std::size_t k_ginsu_early_return = 0x0B;
+
+    /// Client entity updaters skipped while the world is frozen: distant cars' simplified
+    /// movement, AI driving and map markers, tire sounds and marks, effect timelines and the time
+    /// of day. Everything else, the menu's updaters and generic logic among them, keeps running.
+    inline constexpr auto k_frozen_updaters = std::to_array<std::string_view>({
+        "ClientGameModeDnfHandlerBaseEntity",
+        "ClientVehicleLodSystemEntity",
+        "PhysicsTimeslicedUpdater",
+        "VehicleAutomationEntity",
+        "ClientRaceSoundEntity",
+        "ClientWheelHitGroundEntity",
+        "ContactTrailManagerEntity",
+        "ClientTimeOfDayGlobalTimeEntity",
+        "ClientTimeOfDayManagerEntity",
+        "ClientParticipantMap",
+        "Effect",
+    });
+
+    /// Whether the updater of class `name` is skipped while the world is frozen.
+    [[nodiscard]] inline auto pause_skips_updater(std::string_view name) -> bool {
+        return std::ranges::find(k_frozen_updaters, name) != k_frozen_updaters.end();
+    }
+
+    /// The words of a name, lowercased: split at characters other than letters and digits and at
+    /// changes of case, so "UIMenus" is "ui" and "menus".
+    [[nodiscard]] inline auto name_words(std::string_view name) -> std::vector<std::string> {
+        const auto is_upper = [](char c) -> bool {
+            return c >= 'A' && c <= 'Z';
+        };
+        const auto is_alnum = [&is_upper](char c) -> bool {
+            return is_upper(c) || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+        };
+        std::vector<std::string> words(1);
+        for (std::size_t i = 0; i < name.size(); ++i) {
+            const char c = name.at(i);
+            if (!is_alnum(c)) {
+                if (!words.back().empty()) {
+                    words.emplace_back();
+                }
+                continue;
+            }
+            // A word starts at an upper-case letter after a lower-case one, and at the last
+            // upper-case letter of a run that a lower-case letter follows.
+            const char prev        = i > 0 ? name.at(i - 1) : '\0';
+            const char next        = i + 1 < name.size() ? name.at(i + 1) : '\0';
+            const bool after_lower = is_alnum(prev) && !is_upper(prev);
+            const bool run_end     = is_upper(prev) && is_alnum(next) && !is_upper(next);
+            if (is_upper(c) && (after_lower || run_end) && !words.back().empty()) {
+                words.emplace_back();
+            }
+            words.back().push_back(is_upper(c) ? static_cast<char>(c - 'A' + 'a') : c);
+        }
+        return words;
+    }
+
+    /// Whether the audio mix group `name` keeps playing while the world is frozen: menu, HUD and
+    /// music groups. A name matches when its words, run together, contain "frontend", "menu" or
+    /// "music", or one of them is "ui", "hud" or "fe".
+    [[nodiscard]] inline auto mix_group_plays_while_paused(std::string_view name) -> bool {
+        const auto  words = name_words(name);
+        std::string joined;
+        for (const auto &word : words) {
+            joined += word;
+        }
+        for (const std::string_view part : {"frontend", "menu", "music"}) {
+            if (joined.contains(part)) {
+                return true;
+            }
+        }
+        return std::ranges::any_of(words, [](const std::string &word) -> bool {
+            return word == "ui" || word == "hud" || word == "fe";
+        });
+    }
+
+    /// Main object seen by the pause hook on its last frame, or 0 before its first.
+    [[nodiscard]] auto last_main() -> std::uintptr_t;
+
+    /// Main updates the pause hook has seen; it advances once per frame while the game runs.
+    [[nodiscard]] auto main_frame_count() -> std::uint64_t;
+
+    /// Thread that runs the main update, as seen by the pause hook, or 0 before its first frame.
+    [[nodiscard]] auto main_thread_id() -> std::uint32_t;
+
+    /// Records the menu root global, from the `mov [menuRoot], 0` 0x10 bytes past
+    /// `menu_root_clear`. Every hook that reads the menu calls it at install; repeat calls are
+    /// fine.
+    void resolve_menu_root(std::uintptr_t menu_root_clear);
+
+    /// The live in-game menu root widget, or 0 when no menu is open or the global is unknown.
+    [[nodiscard]] auto menu_root() -> std::uintptr_t;
+
+    /// Whether the free-roam pause menu is open: the menu root exists, is shown and is not the
+    /// hideout's menu.
+    [[nodiscard]] auto pause_menu_open() -> bool;
+
+    /// Whether the pause hook has frozen the world this frame.
+    [[nodiscard]] auto world_frozen() -> bool;
+
+    /// Freezes the world while the free-roam pause menu is open, in a game hosted here with no
+    /// other player. Pausing the whole simulation also stops the menu, whose entities update in
+    /// the same passes, so the client keeps ticking and runs the menu as usual, and two things
+    /// are frozen instead. The local server (spawning, heat, pursuit timers) takes the path the
+    /// engine takes while the player is not ready yet, with no time passing and no ticks. The
+    /// client's physics world, which steps every car, takes the engine's own path for physics
+    /// switched off. The client's and the server's network clocks, which race times and pursuit
+    /// tech run on, stand still. Particles slow to a standstill, engine sounds go silent,
+    /// controller rumble is stopped, and the race cameras hold their last shot.
+    struct PauseHook {};
+} // namespace games::nfs::rivals
+
+namespace hooks {
+    template<>
+    struct HookTraits<games::nfs::rivals::PauseHook> {
+        using Addrs        = games::game_data<games::nfs::Rivals>::ResolvedAddresses;
+        using PatternField = std::optional<std::uintptr_t> Addrs::*;
+
+        static constexpr std::string_view name = "Pause";
+
+        using hard_deps = dep_list<>;
+        using soft_deps = dep_list<>;
+
+        static constexpr auto required_patterns = std::to_array<PatternField>({
+            &Addrs::main_pause_scale,
+            &Addrs::menu_root_clear,
+            &Addrs::server_update_time,
+            &Addrs::physics_enable_check,
+            &Addrs::client_physics_world_ref,
+        });
+        static constexpr auto optional_patterns = std::to_array<PatternField>({
+            &Addrs::rumble_update,
+            &Addrs::rumble_clear,
+            &Addrs::entity_update_call,
+            &Addrs::entity_prepare_call,
+            &Addrs::audio_mixer_ref,
+            &Addrs::mix_group_pause,
+            &Addrs::stopwatch_advance,
+            &Addrs::client_clock_ref,
+            &Addrs::server_clock_ref,
+            &Addrs::emitter_manager_ref,
+            &Addrs::ginsu_render_active,
+            &Addrs::ai_director_update,
+        });
+
+        struct Config : config_base<Config> {
+            ini_field<bool> pause_in_menu {"Gameplay", "PauseInMenu", false};
+
+            static constexpr std::size_t field_count = 1;
+            static constexpr auto        field_ptrs  = std::tuple {&Config::pause_in_menu};
+        };
+
+        static auto install(const Addrs &addrs) -> bool;
+    };
+} // namespace hooks

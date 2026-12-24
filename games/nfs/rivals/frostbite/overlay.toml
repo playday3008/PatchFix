@@ -1,0 +1,994 @@
+# Display
+
+[Renderer]
+note = "The DX renderer, a 0x4F0-byte object without RTTI. Its constructor (sub_1405E1A50) stores vtable off_1414E5400 and stores the object in the global RENDERER_SET_FULLSCREEN's callers load (mov cs:qword_141D37490, rbx); its creator (sub_140293F50: allocates 0x4F0 bytes, constructs them, then mov cs:qword_141D37498, r15) stores it in the global RENDER_DISPATCH reads. RENDERER_PRESENT sits in its vtable slot 5 (sub_1405EC9D0), renderer in rbx; RENDERER_SET_FULLSCREEN takes it in rcx. Every UI movie stop runs under its device lock."
+
+[[Renderer.fields]]
+name = "vtable"
+offset = 0x00
+type = "ptr<void>"
+note = "Its vtable (off_1414E5400, stored by the constructor), whose slot 5 is the present RENDERER_PRESENT sits in and whose Lock and Unlock slots RENDER_DISPATCH calls."
+
+[[Renderer.fields]]
+name = "DisplaySettings"
+offset = 0x78
+type = "ptr<DxDisplaySettings>"
+note = "RENDERER_SET_FULLSCREEN: mov rax, [rcx+78h]; the DxDisplaySettings registered as RenderDevice. The constructor stores it: mov [rbx+78h], rdi."
+
+[[Renderer.fields]]
+name = "Owner"
+offset = 0x80
+type = "ptr<void>"
+note = "The engine thread object holding the device lock: the lock slot (sub_1405E4A40) mov [rbx+80h], rax with what sub_140133340 returns."
+
+[[Renderer.fields]]
+name = "Depth"
+offset = 0x88
+type = "i32"
+note = "Recursion depth of the device lock: the lock slot inc dword ptr [rbx+88h], the unlock slot (sub_1405F49F0) dec dword ptr [rcx+88h]."
+
+[[Renderer.fields]]
+name = "Lock"
+offset = 0x90
+type = "u8[0x28]"
+note = "The device lock, a recursive RTL_CRITICAL_SECTION the constructor names DxThreadOwnershipCs, behind the lock and unlock slots: add rcx, 90h, then EnterCriticalSection or LeaveCriticalSection."
+
+[[Renderer.vtable]]
+name = "Lock"
+index = 6
+type = "fn(ptr<Self>) -> void"
+note = "lock() (sub_1405E4A40): enters Lock, then sets Owner and counts Depth up. RENDER_DISPATCH call qword ptr [rax+30h]."
+
+[[Renderer.vtable]]
+name = "Unlock"
+index = 7
+type = "fn(ptr<Self>) -> void"
+note = "unlock() (sub_1405F49F0): counts Depth down and leaves Lock. RENDER_DISPATCH jmp qword ptr [rax+38h]."
+
+# Camera
+
+[Camera]
+
+[[Camera.fields]]
+name = "Transform"
+offset = 0x10
+type = "LinearTransform"
+note = "World transform of the camera, which the TickCamera hook writes its shown shot to: the Cinebot shot apply (sub_1400F47F0, called by the mode evaluation sub_1400F9180; camera in rcx, kept in rdi, where it writes Fov) reads it into a local with movaps xmm0, xmmword ptr [rcx+10h] through [rcx+40h] at 0x1400F4814."
+
+[[Camera.fields]]
+name = "Fov"
+offset = 0xB0
+type = "f32"
+note = "Field of view; written with Transform as one shot: the Cinebot shot apply (sub_1400F47F0) mov [rdi+0B0h], eax stores the shot's."
+
+[CinebotCamera]
+
+[[CinebotCamera.fields]]
+name = "Modes"
+offset = 0x460
+type = "CinebotModeLink"
+note = "Head of the list of the camera's mode states: CINEBOT_POST_FRAME compares [rbx+460h] with its own address to skip an empty list."
+
+[[CinebotCamera.fields]]
+name = "ModesSize"
+offset = 0x470
+type = "u32"
+note = "Number of mode states in Modes; traced only. The mode evaluation (sub_1400F9180) lea rsi, [rcx+460h], then dec dword ptr [rsi+10h] when it unlinks a node."
+
+[[CinebotCamera.fields]]
+name = "OwnedTransition"
+offset = 0x570
+type = "ptr<CinebotTransitionData>"
+note = "A CinebotTransitionData the constructor (sub_1400EF920) allocates and references and CINEBOT_DESTRUCTOR releases: mov rcx, [rbx+570h]. Its use is not traced."
+
+[[CinebotCamera.fields]]
+name = "Updater"
+offset = 0x578
+type = "ptr<void>"
+note = "Helper object ClientCinebotCameraEntity creates (sub_1400FA7F0); CINEBOT_POST_FRAME tests it (cmp qword ptr [rbx+578h], 0) and calls its slot 1 with the time step. Type unnamed: its vtable carries no type info."
+
+[[CinebotCamera.fields]]
+name = "UpdaterArg"
+offset = 0x580
+type = "ptr<void>"
+note = "Passed to Updater's slots 0 and 2 around that call when set: CINEBOT_STEP_CLAMPED mov rdx, [rbx+580h]. Set by a ClientCinebotCameraEntity virtual (sub_1400FE980) from a lookup of its data."
+
+[[CinebotCamera.fields]]
+name = "Active"
+offset = 0x640
+type = "u8"
+note = "Set on activation; CINEBOT_POST_FRAME cmp byte ptr [rbx+640h], 0 evaluates an inactive camera only when the update info asks for it."
+
+[[CinebotCamera.fields]]
+name = "Blending"
+offset = 0x650
+type = "u8"
+note = "Set while the newest started mode state is still blending; traced only. The mode evaluation (sub_1400F9180) clears it (mov [r13+650h], r15b), then sets it from a walk of the states (mov [r13+650h], al)."
+
+[[CinebotCamera.vtable]]
+name = "PostSimUpdate"
+index = 0xF
+type = "fn(ptr<Self>, ptr<CameraUpdateInfo>) -> void"
+note = "postSimUpdate(info): an empty stub (ret) the camera view manager calls once per sim tick; the TickCamera hook replaces it."
+
+[[CinebotCamera.vtable]]
+name = "PostFrameUpdate"
+index = 0x10
+type = "fn(ptr<Self>, ptr<CameraUpdateInfo>) -> void"
+note = "postFrameUpdate(info), CINEBOT_POST_FRAME: evaluates the camera's shot."
+
+[CameraUpdateInfo]
+size = 0x20
+note = "What the camera views pass to postSimUpdate and postFrameUpdate (CINEBOT_POST_FRAME reads it in rdx)."
+
+[[CameraUpdateInfo.fields]]
+name = "Dt"
+offset = 0x0
+type = "f32"
+note = "Time step: CINEBOT_STEP_CLAMPED movss xmm1, [rdi]; clamped to 0.033 s."
+
+[[CameraUpdateInfo.fields]]
+name = "Factor"
+offset = 0x4
+type = "f32"
+note = "The frame's interpolation factor between the last two sim ticks: CAMERA_VIEWS_POST_FRAME gets it in xmm3, and its per-view update (sub_1402C8710) stores it with movss [rsp+34h], xmm8 next to the step at [rsp+30h], then passes lea rdx, [rsp+30h] to postFrameUpdate (call qword ptr [rax+80h])."
+
+[CinebotModeLink]
+size = 0x10
+note = "Links of a node in CinebotCamera.Modes, a circular list whose head is these links alone, embedded in the camera."
+
+[[CinebotModeLink.fields]]
+name = "Tail"
+offset = 0x8
+type = "ptr<CinebotModeNode>"
+note = "In the head, the newest node; the head itself when the list is empty. The mode evaluation (sub_1400F9180) walks the list from it: mov rcx, [rax+8]."
+
+[CinebotModeNode]
+super = "CinebotModeLink"
+note = "Node of CinebotCamera.Modes."
+
+[[CinebotModeNode.fields]]
+name = "State"
+offset = 0x10
+type = "ptr<CinebotModeState>"
+note = "The node's mode state: the mode evaluation (sub_1400F9180) mov rdi, [rcx+10h]; cmp dword ptr [rdi+10h], 2."
+
+[CinebotModeState]
+note = "One mode of a Cinebot camera and the transition into it."
+
+[[CinebotModeState.fields]]
+name = "Progress"
+offset = 0x8
+type = "f32"
+note = "Eased progress of the transition; traced only. The transition update (sub_1400E9DE0, which gets the state + 8 in rcx) movss dword ptr [rbx], xmm0, and mov dword ptr [rcx], 3F800000h once done."
+
+[[CinebotModeState.fields]]
+name = "Elapsed"
+offset = 0xC
+type = "f32"
+note = "Time since the transition started; traced only. The transition update addss xmm1, dword ptr [rcx+4]; movss dword ptr [rcx+4], xmm1."
+
+[[CinebotModeState.fields]]
+name = "Status"
+offset = 0x10
+type = "u32"
+note = "Transition status: 0 waiting, 1 blending, 2 done; traced only. The transition update cmp dword ptr [rcx+8], 0, then mov dword ptr [rcx+8], 2 or 1."
+
+[[CinebotModeState.fields]]
+name = "Jumped"
+offset = 0x60
+type = "u8"
+note = "Set when the transition went straight from waiting to done without blending, i.e. a cut: the transition update mov byte ptr [rcx+58h], 1 on that path."
+
+[[CinebotModeState.fields]]
+name = "Transition"
+offset = 0x68
+type = "ptr<CinebotTransitionData>"
+note = "Transition into the mode, which holds its delay, blend time and blend type; traced only. The mode evaluation (sub_1400F9180) mov r8, [r14+68h] passes it to the transition update, which reads the delay and the time at [r8+10h] and [r8+14h]."
+
+[[CinebotModeState.fields]]
+name = "Target"
+offset = 0x80
+type = "CinebotModeHandle"
+note = "Handle of the mode the transition leads to: CINEBOT_FIND_MODE takes its address and resolves it to the mode entity. Its key is compared to tell mode changes apart."
+
+[CinebotModeHandle]
+size = 0x10
+note = "Handle of a Cinebot mode entity, which CINEBOT_FIND_MODE (sub_1400F6010) takes in rcx and looks up. The name is ours."
+
+[[CinebotModeHandle.fields]]
+name = "Table"
+offset = 0x0
+type = "ptr<void>"
+note = "The hash table the mode is found in: CINEBOT_FIND_MODE mov r8, [rcx], then takes the buckets from [r8+8] and their count from [r8+10h]."
+
+[[CinebotModeHandle.fields]]
+name = "Key"
+offset = 0x8
+type = "u64"
+note = "The mode's key in Table: CINEBOT_FIND_MODE mov eax, [rcx+8] for the bucket, then mov rcx, [rcx+8] to compare."
+
+[CinebotCameraModeEntity]
+
+[[CinebotCameraModeEntity.fields]]
+name = "Data"
+offset = 0x28
+type = "ptr<CinebotCameraModeEntityData>"
+note = "The entity's data, whose IsInsertShot marks modes that cut away from the car to a shot of their own: sub_1400F7FF0, after a CINEBOT_FIND_MODE call, mov rcx, [rax+28h]; cmp byte ptr [rcx+5Eh], 0."
+
+# Vehicle
+
+[Component]
+
+[[Component.fields]]
+name = "Collection"
+offset = 0x08
+type = "ptr<ComponentCollection>"
+note = "The collection of the entity the component belongs to, whose Owner is that entity: the VehicleInterpolation hook finds a race vehicle's entity through it. The component's entity getter (sub_1403ADC00) is mov rax, [rcx+8]; mov rax, [rax]; ret."
+
+[GameComponent]
+
+[[GameComponent.fields]]
+name = "Flags"
+offset = 0x28
+type = "u8"
+note = "Component flags, tested a byte at a time; what the bits mean is not known. RVC_AFTER_ROOT_RESET (sub_1408202E0) test byte ptr [rbx+28h], 10h skips the rest of the race vehicle component's post-reset work when bit 4 (0x10) is set; other race vehicle component methods (sub_14081B1E0, sub_14081F900) test bit 2 (4)."
+
+[ComponentEntity]
+
+[[ComponentEntity.fields]]
+name = "Collection"
+offset = 0x38
+type = "ptr<ComponentCollection>"
+note = "The entity's component collection, whose root slot holds the entity's world transform: ENTITY_SET_TRANSFORM mov r11, [rcx+38h]."
+
+[ComponentCollection]
+note = "An entity's components and transforms. ENTITY_SET_TRANSFORM finds the root transform slot from the two counts: coll + 16 * (EntryCount + 4 * TransformCount + 1)."
+
+[[ComponentCollection.fields]]
+name = "Owner"
+offset = 0x00
+type = "ptr<ComponentEntity>"
+note = "The entity the collection belongs to: the component's entity getter (sub_1403ADC00) mov rax, [rcx+8]; mov rax, [rax]."
+
+[[ComponentCollection.fields]]
+name = "EntryCount"
+offset = 0x09
+type = "u8"
+note = "Number of 16-byte entries before the root slot: ENTITY_SET_TRANSFORM movzx r10d, byte ptr [r11+9]."
+
+[[ComponentCollection.fields]]
+name = "TransformCount"
+offset = 0x0A
+type = "u8"
+note = "Number of 64-byte transforms before the root slot: ENTITY_SET_TRANSFORM movzx r9d, byte ptr [r11+0Ah]."
+
+[TransformPropertyWriter]
+size = 0x68
+note = "ProxyPropertyWriter<LinearTransform>: publishes a transform to the fields its data connects. TRANSFORM_PROPERTY_ASSIGN stores the value at +0x20..+0x60 with aligned stores and reads +0x60 and +8, so 0x68 is the least size the code shows; the race vehicle component's two writers are 0x70 apart."
+fields = []
+
+[ClientRaceVehicleEntity]
+
+[[ClientRaceVehicleEntity.fields]]
+name = "Body"
+offset = 0x3E8
+type = "ptr<void>"
+note = "The vehicle's physics body, whose linear velocity (a zero vector while the body is inactive) the HUD sway reads through the getter called before HUD_SWAY_VELOCITY."
+
+[[ClientRaceVehicleEntity.fields]]
+name = "Component"
+offset = 0x618
+type = "ptr<ClientRaceVehicleComponent>"
+note = "The vehicle's race vehicle component, which points back at the entity through its Collection: sub_1408277B0 casts a component's entity to ClientRaceVehicleEntity, then mov rbx, [rbx+618h]; test byte ptr [rbx+28h], 4."
+
+[[ClientRaceVehicleEntity.fields]]
+name = "Acceleration"
+offset = 0x2350
+type = "Vec4"
+note = "The vehicle's acceleration, which the HUD sway reads every frame: HUD_SWAY_ACCELERATION movaps xmm3, [rdi+2350h]."
+
+[ClientRaceVehicleComponent]
+
+[[ClientRaceVehicleComponent.fields]]
+name = "Handler"
+offset = 0x680
+type = "ptr<void>"
+note = "A 0x120-byte object the component creates (sub_1408208B0, constructed by sub_140819CD0, also stored at +0x688); RVC_AFTER_ROOT_RESET calls its slot 7 (mov rcx, [rcx+680h]; call qword ptr [rax+38h]) before resetting the root. Type unnamed: its vtable carries no type info."
+
+[[ClientRaceVehicleComponent.fields]]
+name = "TransformProperty"
+offset = 0x760
+type = "TransformPropertyWriter"
+note = "Publishes RaceVehicleTransform, the simulated transform, world-space marked, every sim tick to the nodes the component's data connects: RVC_POST_PHYSICS_UPDATE lea rcx, [rbx+760h], then call sub_14081A610 (TRANSFORM_PROPERTY_ASSIGN) with TransformCache in rdx."
+
+[[ClientRaceVehicleComponent.fields]]
+name = "BodyProperty"
+offset = 0x7D0
+type = "TransformPropertyWriter"
+note = "Publishes RaceVehicleBodyTransform, the physics body transform, the same pose as the entity root, every sim tick: RVC_POST_PHYSICS_UPDATE lea rcx, [rbx+7D0h], then call sub_14081A610 (TRANSFORM_PROPERTY_ASSIGN)."
+
+[[ClientRaceVehicleComponent.fields]]
+name = "TransformCache"
+offset = 0x1360
+type = "LinearTransform"
+note = "m_raceVehicleTransformCache: the value TransformProperty published on the latest tick, a plain field the vehicle UI reads every frame to place its markers. RVC_POST_PHYSICS_UPDATE (sub_140822400) lea rdx, [rbx+1360h] at 0x14082252E, stores the four rows there (movaps [rdx], xmm1 at 0x140822546 through [rdx+30h] at 0x140822560), then passes it to TransformProperty's assign (call sub_14081A610)."
+
+[FloatPropertyWriter]
+size = 0x28
+note = "ProxyPropertyWriter<float>: publishes a float to the fields its data connects. The active aero constructor (AERO_COMPONENT_VTABLE) builds eight of them 0x28 apart from +0x188; the assign FLOAT_PROPERTY_ASSIGN_CALL calls (sub_1407B7270) reads +0x20."
+
+[[FloatPropertyWriter.fields]]
+name = "Value"
+offset = 0x18
+type = "f32"
+note = "The value it last published: the assign stores it with mov [rcx+18h], eax."
+
+[ClientRaceLightComponent]
+
+[[ClientRaceLightComponent.fields]]
+name = "VehicleComponent"
+offset = 0x180
+type = "ptr<ClientRaceVehicleComponent>"
+note = "The race vehicle component of the vehicle the lights belong to: OnPostPhysicsUpdateSync (sub_1408215D0) mov rax, [rcx+180h]; mov rcx, [rax+258h]."
+
+[[ClientRaceLightComponent.fields]]
+name = "BodyProperty"
+offset = 0x2C0
+type = "TransformPropertyWriter"
+note = "Publishes the body transform the lights (headlight beams among them) follow, only on sim ticks: OnPostPhysicsUpdateSync (sub_1408215D0) lea rcx, [rbx+2C0h], then the inlined assign compares the new value with the writer's."
+
+[[ClientRaceLightComponent.vtable]]
+name = "OnPostPhysicsUpdateSync"
+index = 0x2C
+type = "fn(ptr<Self>, ptr<void>) -> void"
+note = "onPostPhysicsUpdateSync(updateInfo), run once per sim tick: reads the vehicle's physics pose and publishes it through BodyProperty. The VehicleInterpolation hook wraps it."
+
+[ClientAnimationComponent]
+note = "The fields and the slot below are those of the active aero instance (spoilers, air brakes), whose constructor stores vtable 0x14154E620 at AERO_COMPONENT_VTABLE; other ClientAnimationComponent instances are not checked."
+
+[[ClientAnimationComponent.fields]]
+name = "VehicleComponent"
+offset = 0x180
+type = "ptr<ClientRaceVehicleComponent>"
+note = "In the active aero instance, the race vehicle component of the vehicle it animates: its Update (sub_14086CBA0) mov rax, [rcx+180h]; mov rcx, [rax+258h] at 0x14086CBE0."
+
+[[ClientAnimationComponent.fields]]
+name = "Writers"
+offset = 0x188
+type = "FloatPropertyWriter[8]"
+note = "In the active aero instance, publish Values, writer i taking value i: AERO_COMPONENT_VTABLE lea rdx, [rcx+188h]; FLOAT_PROPERTY_ASSIGN_CALL lea rcx, [rbp+1D8h] is writer 2."
+
+[[ClientAnimationComponent.fields]]
+name = "Values"
+offset = 0x2C8
+type = "f32[8]"
+note = "In the active aero instance, the eight values the per-tick update eases towards speed-dependent targets and publishes through Writers: FLOAT_PROPERTY_ASSIGN_CALL movss [rbp+2E4h] stores value 7."
+
+[[ClientAnimationComponent.vtable]]
+name = "Update"
+index = 0x2C
+type = "fn(ptr<Self>, ptr<void>) -> u64"
+note = "The active aero instance's per-tick update (sub_14086CBA0), update(component, updateInfo); it ends in a tail call of the float writer's assign, whose rax it returns. The VehicleInterpolation hook wraps it."
+
+[ClientFxComponent]
+
+[[ClientFxComponent.fields]]
+name = "GroupsBegin"
+offset = 0x38
+type = "ptr<FxEffectGroupEntry>"
+note = "Begin of the component's effect groups, 16-byte entries each led by the group: the FX component update (sub_14086D060) mov rbx, [rdi+38h], then calls FX_GROUP_UPDATE per entry (add rbx, 10h)."
+
+[[ClientFxComponent.fields]]
+name = "GroupsEnd"
+offset = 0x40
+type = "ptr<FxEffectGroupEntry>"
+note = "End of the effect groups: the FX component update (sub_14086D060) mov rbp, [rdi+40h]; cmp rbx, rbp."
+
+[[ClientFxComponent.fields]]
+name = "VehicleComponent"
+offset = 0x198
+type = "ptr<ClientRaceVehicleComponent>"
+note = "The race vehicle component of the vehicle the effects belong to: the FX component update (sub_14086D060) mov rcx, [rcx+198h], then calls the component's entity getter (sub_1403ADC00)."
+
+[[ClientFxComponent.fields]]
+name = "Root"
+offset = 0x5C0
+type = "LinearTransform"
+note = "Copy of the vehicle's root, taken each tick, that the effect groups place their emitters from: FX_GROUP_UPDATE movaps xmm1, [rsi+5C0h] with the component from the group."
+
+[[ClientFxComponent.fields]]
+name = "WheelStates"
+offset = 0x678
+type = "FxWheelState[4]"
+note = "One state per wheel: the wheel effect update (sub_140872B20, FX_WHEEL_PLACED) lea rdi, [r13+678h]."
+
+[FxEffectGroupEntry]
+size = 0x10
+note = "Entry of ClientFxComponent's effect groups."
+
+[[FxEffectGroupEntry.fields]]
+name = "Group"
+offset = 0x00
+type = "ptr<FxEffectGroup>"
+note = "The group: the FX component update (sub_14086D060) mov rcx, [rbx]; call FX_GROUP_UPDATE (sub_140870AF0)."
+
+[FxEffectGroup]
+note = "One of a ClientFxComponent's effect groups (exhaust, nitrous, sparks, smoke), which FX_GROUP_UPDATE updates once per tick, placing its emitters."
+
+[[FxEffectGroup.fields]]
+name = "Component"
+offset = 0xB8
+type = "ptr<ClientFxComponent>"
+note = "The FX component that owns the group: FX_GROUP_UPDATE mov rsi, [rcx+0B8h]."
+
+[FxWheelState]
+size = 0x58
+note = "A ClientFxComponent's effects of one wheel."
+
+[[FxWheelState.fields]]
+name = "Handles"
+offset = 0x30
+type = "u32[4]"
+note = "Handles of the wheel's four contact effects (tire smoke, dust, sparks): EFFECT_SET_TRANSFORM_REF lea rbx, [rdi+30h]; mov esi, 4, then mov edx, [rbx] per handle."
+
+[[FxWheelState.fields]]
+name = "VolumeHandle"
+offset = 0x40
+type = "u32"
+note = "Handle of the wheel's surface volume effect (puddle splashes), live while Volume is set: the wheel effect update mov edx, [rdi+40h]."
+
+[[FxWheelState.fields]]
+name = "Volume"
+offset = 0x48
+type = "ptr<void>"
+note = "The surface volume the wheel is in, or null: sub_1408707A0, which the wheel effect update calls with the state in rdx, cmp rax, [rdi+48h], stores a new one with mov [rdi+48h], r14 and clears it with mov qword ptr [rdi+48h], 0."
+
+[WheelNFS]
+note = "A race car wheel. Its vtable holds getFrameInterpolationState (sub_1405790F0, WHEEL_INTERP_SPIN), which blends the wheel's steering between two states but takes the spin from the wheel's current rotation, and setRotation (sub_1405824F0)."
+
+[[WheelNFS.fields]]
+name = "SpinAxis"
+offset = 0x228
+type = "u32"
+note = "Index (0, 1 or 2) of the axis the wheel spins about: setRotation (sub_1405824F0) movsxd rax, [rcx+228h] picks the quaternion component the spin angle goes to. The engine reads it signed; the WheelSpin hook reads it unsigned and skips anything above 2."
+
+[[WheelNFS.fields]]
+name = "SteerAxis"
+offset = 0x22C
+type = "i32"
+note = "Index of the axis the blended angle at +0x40 of the two states turns the wheel about, by inference its steering: WHEEL_INTERP_SPIN movsxd rax, [rcx+22Ch]; also sub_140582EA0."
+
+[WheelNFSState]
+note = "WheelNFS::State, which the wheel's interpolating sim keeps for the previous and the latest tick (r8 and r9 at WHEEL_INTERP_SPIN)."
+
+[[WheelNFSState.fields]]
+name = "Angle"
+offset = 0x28
+type = "f32"
+note = "The wheel's rotation angle, integrated without wrapping; carried from the hook; no direct reference found."
+
+[[WheelNFSState.fields]]
+name = "AngularVelocity"
+offset = 0x48
+type = "f32"
+note = "The wheel's angular velocity; carried from the hook; no direct reference found."
+
+# Pause
+
+[GameMain]
+note = "The game's main update object, in rsi through the main update (sub_14000C380, where MAIN_PAUSE_SCALE sits)."
+
+[[GameMain.fields]]
+name = "Paused"
+offset = 0x22
+type = "u8"
+note = "Paused flag: while set, the main update gives the simulation timer a time scale of 0, which stops every tick and the UI's own updates with them. MAIN_PAUSE_SCALE cmp [rsi+22h], r14b."
+
+[[GameMain.fields]]
+name = "Server"
+offset = 0x50
+type = "ptr<LocalServer>"
+note = "The local server, null when the game is a client of another host: the main update mov rax, [rsi+50h]; cmp qword ptr [rsi+50h], 0."
+
+[LocalServer]
+note = "The local server: in rsi through the server update (sub_1403F6DF0, SERVER_UPDATE_TIME), and held in the global SERVER_CLOCK_REF reads."
+
+[[LocalServer.fields]]
+name = "Peer"
+offset = 0x68
+type = "ptr<Peer>"
+note = "The server's own peer, whose network clock race times and pursuit tech run on: SERVER_CLOCK_REF mov rcx, [rax+68h]; add rcx, 8, the same clock call CLIENT_CLOCK_REF makes on the client's peer. The client context holds a peer manager at this offset instead."
+
+[[LocalServer.fields]]
+name = "PlayerManager"
+offset = 0x90
+type = "ptr<PlayerManager>"
+note = "The server's player manager: the server update mov rcx, [rsi+90h]."
+
+[[LocalServer.fields]]
+name = "Timer"
+offset = 0xF0
+type = "ptr<ServerTimer>"
+note = "The server's simulation timer: the server update mov rcx, [rsi+0F0h]."
+
+[PlayerManager]
+note = "The local server's player manager."
+
+[[PlayerManager.fields]]
+name = "PlayersBegin"
+offset = 0x3A90
+type = "ptr<ptr<void>>"
+note = "Begin of the players, one pointer each; carried from the hook; no direct reference found."
+
+[[PlayerManager.fields]]
+name = "PlayersEnd"
+offset = 0x3A98
+type = "ptr<ptr<void>>"
+note = "End of the players; carried from the hook; no direct reference found."
+
+[ServerTimer]
+note = "The local server's simulation timer."
+
+[[ServerTimer.fields]]
+name = "Ticks"
+offset = 0x0
+type = "u32"
+note = "The server's tick count; carried from the hook; no direct reference found."
+
+[ClientContext]
+note = "The client context, held in the global CLIENT_CLOCK_REF reads."
+
+[[ClientContext.fields]]
+name = "Peers"
+offset = 0x68
+type = "ptr<PeerManager>"
+note = "The client's peer manager: CLIENT_CLOCK_REF mov rcx, [rax+68h], then the ClientPeer getter (sub_1410A73E0)."
+
+[PeerManager]
+note = "The client context's peer manager."
+
+[[PeerManager.fields]]
+name = "ClientPeer"
+offset = 0x38
+type = "ptr<Peer>"
+note = "The client's peer: its getter sub_1410A73E0 is mov rax, [rcx+38h]; ret."
+
+[Peer]
+note = "A client or server peer, as far as its network clock: CLIENT_CLOCK_REF and SERVER_CLOCK_REF pass peer+8 to sub_1404D30B0, which works on the stopwatch at +0xA0 of that (lea rbx, [rcx+0A0h])."
+
+[[Peer.fields]]
+name = "Stopwatch"
+offset = 0xA8
+type = "Stopwatch"
+note = "The network time stopwatch; race times and pursuit tech durations are deadlines on it."
+
+[Stopwatch]
+size = 0x20
+note = "Counts QueryPerformanceCounter time from its last read; advanced by STOPWATCH_ADVANCE (sub_1401343F0) whenever it is read. 0x20, the end of Total, is the least size the code shows."
+
+[[Stopwatch.fields]]
+name = "LastQpc"
+offset = 0x0
+type = "u64"
+note = "QueryPerformanceCounter at the last read: STOPWATCH_ADVANCE sub rdx, [rbx]; mov [rbx], rax; add [rbx+8], rdx."
+
+[[Stopwatch.fields]]
+name = "Total"
+offset = 0x18
+type = "f64"
+note = "Total time in seconds, from the ticks at +0x08: sub_1401343F0 cvtsi2sd xmm1, qword ptr [rbx+8]; movsd qword ptr [rbx+18h], xmm1."
+
+[PhysicsWorld]
+note = "A physics world; the client's is held in the global CLIENT_PHYSICS_WORLD_REF reads."
+
+[[PhysicsWorld.fields]]
+name = "PhysicsManager"
+offset = 0x50
+type = "ptr<HavokPhysicsManager>"
+note = "The world's physics manager: CLIENT_PHYSICS_WORLD_REF mov rcx, [rcx+50h]."
+
+[HavokPhysicsManager]
+note = "A physics world's manager, in rsi through its update (sub_1405308B0), where PHYSICS_ENABLE_CHECK sits."
+
+[[HavokPhysicsManager.fields]]
+name = "Settings"
+offset = 0x1C0
+type = "ptr<PhysicsSettings>"
+note = "PHYSICS_ENABLE_CHECK mov rax, [rsi+1C0h]; cmp byte ptr [rax+3Ch], 0: with Enable clear, the update takes the branch for physics off, which skips the vehicle simulation and the world step but still processes added and removed bodies."
+
+[EntityUpdatePass]
+note = "A pass of the entity update dispatcher (sub_14024DE70), in rsi at ENTITY_UPDATE_CALL and ENTITY_PREPARE_CALL."
+
+[[EntityUpdatePass.fields]]
+name = "Realm"
+offset = 0xEC
+type = "i32"
+note = "Realm the pass updates, 0 for the client: ENTITY_UPDATE_CALL movsxd rax, dword ptr [rsi+0ECh]."
+
+[UpdateInfo]
+size = 0x20
+note = "What the entity update dispatcher passes to an updater's prepare and update (r15 at ENTITY_PREPARE_CALL, r13 at ENTITY_UPDATE_CALL), and what ClientAiDirectorEntity's update takes in rdx. 0x20 covers every field past the frame time; the real size is not known."
+
+[[UpdateInfo.fields]]
+name = "Dt"
+offset = 0x08
+type = "f32"
+note = "The frame time, the only field ClientAiDirectorEntity's update reads; carried from the hook; no direct reference found."
+
+[[UpdateInfo.fields]]
+name = "Pass"
+offset = 0x14
+type = "u32"
+note = "The pass being run; carried from the hook; no direct reference found."
+
+[EntityUpdater]
+note = "An entity updater the dispatcher prepares and updates, in rcx at ENTITY_PREPARE_CALL and ENTITY_UPDATE_CALL."
+
+[[EntityUpdater.fields]]
+name = "Name"
+offset = 0x08
+type = "ptr<void>"
+note = "The updater's class name, or the TypeInfoData that holds it; carried from the hook; no direct reference found."
+
+[EmitterManager]
+note = "The particle emitter manager; its constructor stores it in the global at EMITTER_MANAGER_REF."
+
+[[EmitterManager.fields]]
+name = "TimeScale"
+offset = 0x3A18
+type = "f32"
+note = "Every emitter update multiplies its frame time by it, 1 unless changed; a frame time of 0 or less skips the update altogether. EMITTER_MANAGER_REF (the constructor) mov qword ptr [rdi+3A18h], 3F800000h stores 1.0f."
+
+[AudioMixer]
+note = "The audio mixer, held in the global AUDIO_MIXER_REF reads; setMixGroupPause (sub_141080C70, MIX_GROUP_PAUSE) takes it in rcx."
+
+[[AudioMixer.fields]]
+name = "GroupStates"
+offset = 0x16F0
+type = "ptr<MixGroupEntry>"
+note = "The mix group table: a MixGroupEntry per group, GroupStride bytes apart, the root first, then GroupCount more. MIX_GROUP_PAUSE imul ecx, [r11+16F8h]; add rcx, [r11+16F0h] finds a group's state from its GroupIndex."
+
+[[AudioMixer.fields]]
+name = "GroupStride"
+offset = 0x16F8
+type = "u32"
+note = "Bytes between two entries of GroupStates."
+
+[[AudioMixer.fields]]
+name = "GroupCount"
+offset = 0x1700
+type = "u32"
+note = "Number of groups after the root: setMixGroupPause visits entries 1 up to [r11+1700h]."
+
+[MixGroupEntry]
+note = "The mixer's state of one mix group, an entry of AudioMixer.GroupStates. Its pause count is the dword at +0x0C (setMixGroupPause inc or dec dword ptr [rcx+0Ch]); a group is paused while the counts along its chain of parents add up above 0."
+
+[[MixGroupEntry.fields]]
+name = "Group"
+offset = 0x0
+type = "ptr<MixGroup>"
+note = "The group: setMixGroupPause mov rax, [r8]; movzx eax, word ptr [rax+22h], its ParentGroupIndex."
+
+[GinsuPlayer]
+note = "Player of the Ginsu granular synth, which plays car engines; in rcx, then rbx, through its render on the audio thread (sub_1410313A0, GINSU_RENDER_ACTIVE). Its data is a GinsuPlayerNodeData."
+
+[[GinsuPlayer.fields]]
+name = "Channels"
+offset = 0x52
+type = "u8"
+note = "Channels it renders: GINSU_RENDER_ACTIVE movzx eax, byte ptr [rcx+52h], copied to the render context."
+
+[[GinsuPlayer.fields]]
+name = "HasData"
+offset = 0x88
+type = "u8"
+note = "Whether it has engine data: GINSU_RENDER_ACTIVE cmp byte ptr [rcx+88h], 0; without, the render returns early with nothing rendered."
+
+[[GinsuPlayer.fields]]
+name = "SamplesRequested"
+offset = 0x8C
+type = "i32"
+note = "Output samples the current render call produces, the block's length: the render cmp [rbx+8Ch], ebp."
+
+[[GinsuPlayer.fields]]
+name = "SampleRate"
+offset = 0x210
+type = "f32"
+note = "The sample rate the render reports as produced: mov eax, [rcx+210h]; mov [rdx+0C4B8h], eax."
+
+[[GinsuPlayer.fields]]
+name = "SlewRemaining"
+offset = 0x218
+type = "f32"
+note = "Samples left in the frequency slew: GINSU_SLEW_RESTART movss dword ptr [rbx+218h], xmm3 restarts it at its full length (33 ms) whenever SlewTarget changes."
+
+[[GinsuPlayer.fields]]
+name = "SlewStart"
+offset = 0x21C
+type = "f32"
+note = "Frequency the slew starts from, the Frequency at its restart: GINSU_SLEW_RESTART mov eax, [rbx+224h]; mov [rbx+21Ch], eax."
+
+[[GinsuPlayer.fields]]
+name = "SlewTarget"
+offset = 0x220
+type = "f32"
+note = "Frequency the slew moves to, the target the game sets once per frame: GINSU_SLEW_RESTART ucomiss xmm0, dword ptr [rbx+220h] restarts the slew when the target at +0x58 differs, then stores it here."
+
+[[GinsuPlayer.fields]]
+name = "Frequency"
+offset = 0x224
+type = "f32"
+note = "Current frequency: after the restart check the render sets it to SlewStart + (SlewTarget - SlewStart) * (full - SlewRemaining) / full, evaluated before the block's samples are counted off."
+
+[GinsuRenderContext]
+note = "What a Ginsu player renders into, in rdx at the render's entry and r13 later (GINSU_RENDER_ACTIVE mov r13, rdx)."
+
+[[GinsuRenderContext.fields]]
+name = "Output"
+offset = 0xC490
+type = "ptr<AudioBuffer>"
+note = "The output buffer: the render mov rax, [r13+0C490h]."
+
+[[GinsuRenderContext.fields]]
+name = "Samples"
+offset = 0xC4B4
+type = "i32"
+note = "Samples the render produced: mov [rdx+0C4B4h], esi."
+
+[[GinsuRenderContext.fields]]
+name = "SampleRate"
+offset = 0xC4B8
+type = "f32"
+note = "Sample rate of what the render produced, the player's SampleRate: mov [rdx+0C4B8h], eax."
+
+[AudioBuffer]
+note = "A render context's output buffer."
+
+[[AudioBuffer.fields]]
+name = "Data"
+offset = 0x08
+type = "ptr<f32>"
+note = "The samples, channel after channel, Stride floats apart; carried from the hook; no direct reference found."
+
+[[AudioBuffer.fields]]
+name = "Stride"
+offset = 0x12
+type = "u16"
+note = "Channel stride in floats: the Ginsu render movzx eax, word ptr [r12+12h]."
+
+[UIWidgetEntity]
+
+[[UIWidgetEntity.fields]]
+name = "Data"
+offset = 0x28
+type = "ptr<UIWidgetEntityData>"
+note = "The widget's entity data: setShown (WIDGET_SET_SHOWN) mov r8, [rbx+28h]."
+
+[ClientRaceUIWidgetEntity]
+
+[[ClientRaceUIWidgetEntity.fields]]
+name = "Shown"
+offset = 0x128
+type = "u8"
+note = "Whether the widget is shown: setShown (WIDGET_SET_SHOWN) cmp [rcx+128h], dl returns early when it does not change, else mov [rbx+128h], dil."
+
+[ClientUIMenuRootWidgetEntity]
+note = "The in-game tabbed menu (map, settings), shown both as the free-roam pause menu and in hideouts. The game keeps the live one in a global, set while the menu exists and cleared at MENU_ROOT_CLEAR."
+
+[[ClientUIMenuRootWidgetEntity.fields]]
+name = "Tab"
+offset = 0x1C0
+type = "u32"
+note = "Index of the selected tab: selectTab (MENU_SELECT_TAB) mov [rbx+1C0h], ecx."
+
+[[ClientUIMenuRootWidgetEntity.fields]]
+name = "SubMenu"
+offset = 0x1C8
+type = "ptr<ClientUISubMenuWidgetEntity>"
+note = "The current submenu: selectTab (MENU_SELECT_TAB) mov rcx, [rcx+1C8h] for the old one, then mov [rbx+1C8h], rdi with the new one from rdx."
+
+# Map cursor
+
+[ClientUISubMenuWidgetEntity]
+
+[[ClientUISubMenuWidgetEntity.fields]]
+name = "SecondaryVtable"
+offset = 0x190
+type = "ptr<void>"
+note = "Vtable of a second base: the world map widget's constructor (sub_1409A1F10) stores off_1415A8968 here, whose slot 2 is the map cursor update (sub_1409AA8E0). That update gets this+0x190 in rcx and keeps it in rbx, so MAP_CURSOR_DECAY, MAP_CURSOR_IMPULSE and MAP_CURSOR_MOVE address the widget's fields from here; it passes lea rcx, [rbx-190h] to the zoom update."
+
+[ClientUISubMenuMapWidgetEntity]
+
+[[ClientUISubMenuMapWidgetEntity.fields]]
+name = "CursorPosition"
+offset = 0x360
+type = "Vec4"
+note = "The map cursor's position: MAP_CURSOR_MOVE addps xmm1, [rbx+1D0h]; movaps [rbx+1D0h], xmm1 adds the velocity times the frame time squared, rbx being SecondaryVtable's address."
+
+[[ClientUISubMenuMapWidgetEntity.fields]]
+name = "CursorVelocity"
+offset = 0x390
+type = "Vec4"
+note = "The map cursor's velocity, per frame: MAP_CURSOR_DECAY mulps xmm0, [rbx+200h] scales it by 1 - FrictionalForce, MAP_CURSOR_IMPULSE addps xmm2, [rbx+200h] adds the stick input, rbx being SecondaryVtable's address."
+
+[[ClientUISubMenuMapWidgetEntity.fields]]
+name = "ZoomRate"
+offset = 0x4F4
+type = "f32"
+note = "The map's zoom rate: the zoom update (sub_1409B4AF0, MAP_ZOOM_STEP) mulss xmm2, [rcx+4F4h] times the frame time squared, added to the zoom at +0x4E8."
+
+# Delayed events
+
+[Entity]
+
+[[Entity.fields]]
+name = "Flags"
+offset = 0x18
+type = "u32"
+note = "Entity flags; bit 0 is the realm, which picks the DelayEntity updater: DELAY_ENTITY_CANCEL (sub_140227F10) mov eax, [rbx+18h]; lea rcx, [updaters]; and eax, 1; mov rcx, [rcx+rax*8]."
+
+[DelayEntity]
+
+[[DelayEntity.fields]]
+name = "Pending"
+offset = 0x30
+type = "u8"
+note = "Events the entity has queued on its updater and not yet sent: DELAY_ENTITY_CANCEL (sub_140227F10) cmp byte ptr [rcx+30h], 0 skips the cancel when none are."
+
+# Listener offset
+
+[AudioListener]
+note = "The audio object the hood camera's listener offset entity adds its offset to once per sim tick; in rbx through the listener's per-frame update (sub_14034C2D0, LISTENER_OFFSET_APPLY), which applies the offset and then clears it."
+
+[[AudioListener.fields]]
+name = "Offset"
+offset = 0x110
+type = "f32[3]"
+note = "The listener offset the sim ticks added up since the listener last applied it, in the camera's axes: LISTENER_OFFSET_APPLY movdqa xmm1, [rbx+110h], then each lane times one of the camera's axes."
+
+[SimTick]
+note = "The object whose address SIM_TICK_REF stores in a global (sub_14027ED90: mov [global], rbx)."
+
+[[SimTick.fields]]
+name = "Counter"
+offset = 0x60
+type = "ptr<u32>"
+note = "The sim tick counter, a dword; carried from the hook; no direct reference found."
+
+# Movie player lock
+
+[MovieSlot]
+note = "A UI movie slot: in rdi through its update (sub_14035A740, MOVIE_POLL_PLAYER), in rcx at its stop (MOVIE_STOP)."
+
+[[MovieSlot.fields]]
+name = "Player"
+offset = 0x08
+type = "ptr<MoviePlayer>"
+note = "The movie player playing in the slot, or null: MOVIE_POLL_PLAYER mov rcx, [rdi+8]; test rcx, rcx."
+
+[MoviePlayer]
+note = "A UI movie player; MOVIE_PLAYER_FREE (sub_1404C7F90) is its destructor body."
+
+[[MoviePlayer.fields]]
+name = "Lock"
+offset = 0x10
+type = "u8[0x28]"
+note = "Its critical section, an RTL_CRITICAL_SECTION, taken by every player method: MOVIE_PLAYER_FREE lea rcx, [rbx+10h]; jmp DeleteCriticalSection."
+
+# NavMesh unload
+
+[NavMeshEntry]
+note = "An entry of the navmesh manager's list, in rbx through its unregister (sub_140AA14A0, NAVMESH_UNREGISTER_QUEUE), which finds it by the navmesh's 16-byte id at +0x10."
+
+[[NavMeshEntry.fields]]
+name = "Handle"
+offset = 0x20
+type = "ptr<NavPowerRecord>"
+note = "NavPower handle of the resource added for the navmesh, a pointer to NavPower's record of it. The unregister queues its address (lea rcx, [rbx+20h]); bfx::RemoveResource (NAVPOWER_REMOVE_RESOURCE) takes such an address and reads the record from it (sub_1410AD880: mov rdi, [rdi])."
+
+[NavPowerRecord]
+note = "NavPower's record of a resource, behind a NavPower handle."
+
+[[NavPowerRecord.fields]]
+name = "Flags"
+offset = 0x08
+type = "u32"
+note = "State in bits 24-27, reference count in bits 0-23: RemoveResource's worker (sub_1410AD880) mov eax, [rdi+8]; shl eax, 4; sar eax, 1Ch reads the state and rewrites it with and dword ptr [rdi+8], 0F4FFFFFFh; or dword ptr [rdi+8], 4000000h. The reference count is carried from the hook; no direct reference found."
+
+# Wind animation
+
+[RigidMeshInstance]
+note = "A rigid mesh instance as the rigid mesh renderer (sub_1406AEBC0) builds it, in rsi: the list entry's pointer less 8 (mov rsi, [rdx]; add rsi, -8). The name is ours: neither reflection nor RTTI names it."
+
+[[RigidMeshInstance.fields]]
+name = "WindPhase"
+offset = 0x8C
+type = "f32"
+note = "Wind animation phase; each build adds a step derived from the wind's strength: WIND_RIGID_STEP and WIND_RIGID_STEP_2 addss xmm2, [rsi+8Ch], then store it back."
+
+[StaticMeshInstance]
+note = "A static mesh instance as the static mesh renderer (sub_140299BA0) builds it, in rsi: the list entry's pointer less 0x20 (mov rsi, [r15]; add rsi, -20h). The name is ours: neither reflection nor RTTI names it."
+
+[[StaticMeshInstance.fields]]
+name = "WindPhase"
+offset = 0x134
+type = "f32"
+note = "Wind animation phase; each build adds a step derived from the wind's strength: WIND_STATIC_STEP addss xmm5, [rsi+134h] and WIND_STATIC_STEP_2 addss xmm2, [rsi+134h], then store it back."
+
+# Trace
+
+[ReflectedObject]
+note = "Any object with reflection, as far as its type can be asked for. The name is ours."
+
+[[ReflectedObject.fields]]
+name = "vtable"
+offset = 0x0
+type = "ptr<void>"
+note = "Its vtable, a ReflectedObjectVtable."
+
+[[ReflectedObject.vtable]]
+name = "GetType"
+index = 0
+type = "fn(ptr<Self>) -> ptr<TypeInfo>"
+note = "getType(): the object's most derived type. SETTINGS_APPLY_TYPED calls it on a settings object: mov rax, [rsi]; mov rcx, rsi; call qword ptr [rax]."
+
+[TypeInfo]
+note = "Reflection's runtime record of a type, an entry of the type list the structs are generated from."
+
+[[TypeInfo.fields]]
+name = "Data"
+offset = 0x0
+type = "ptr<TypeInfoData>"
+note = "The type's static description; the generator reads every reflected type through it."
+
+[TypeInfoData]
+note = "The static description of a type."
+
+[[TypeInfoData.fields]]
+name = "Name"
+offset = 0x0
+type = "ptr<void>"
+note = "The type's name, a zero-terminated string; the generator reads every reflected type's name from it."
+
+[Message]
+note = "A message the message manager dispatches, in rdx at MESSAGE_DISPATCH (sub_140117E50, which moves it to r14). A reflected object: its getType() is vtable slot 0."
+
+[[Message.fields]]
+name = "Category"
+offset = 0x08
+type = "u32"
+note = "The message's category: the dispatch mov edx, [r14+8]; cmp [r14+8], ecx."
+
+[[Message.fields]]
+name = "Type"
+offset = 0x0C
+type = "u32"
+note = "The message's type id within its category; carried from the hook; no direct reference found."
+
+[AreaEntry]
+note = "An entry of a NavPower area tree, in r14 through the tree rebuild (sub_1410DBFF0, AREA_ENTRY_LOAD). Its bounding box is at +0xE8 (the rebuild lea r8, [r14+0E8h]) and its tree node at +0x100."
+
+[[AreaEntry.fields]]
+name = "Object"
+offset = 0x20
+type = "ptr<AreaObject>"
+note = "The object holding the area's data: AREA_ENTRY_LOAD mov rax, [r14+20h]. After a level unloads it may no longer be committed."
+
+[AreaObject]
+note = "The object an AreaEntry holds the area's data in."
+
+[[AreaObject.fields]]
+name = "Value"
+offset = 0x14
+type = "f32"
+note = "A float the rebuild scales and subtracts from the entry's bound, its meaning unknown: AREA_ENTRY_LOAD movss xmm2, dword ptr [rax+14h]; mulss xmm2, xmm8. The last field the rebuild reads."
+
+[AreaTree]
+note = "A NavPower area tree, in rdi through its rebuild (sub_1410DBFF0, AREA_ENTRY_LOAD), which loops over the entry pointers at +0x28: mov r14, [rdi+rax*8+28h]."
+
+[[AreaTree.fields]]
+name = "Count"
+offset = 0x24
+type = "i32"
+note = "Number of entry slots: the rebuild mov ecx, [rdi+24h]; cmp ebx, ecx."
