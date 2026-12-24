@@ -1091,10 +1091,9 @@ namespace games::nfs::rivals {
             const LightUpdate update =
                 mem::start_lifetime_as<const fb::ClientRaceLightComponentVtable>(vtable)
                     ->OnPostPhysicsUpdateSync;
-            const auto     original   = mem::address_of(update);
-            constexpr auto k_prologue = std::to_array<std::uint8_t>({0x40, 0x55, 0x53, 0x57});
-            if (!std::ranges::equal(mem::span_at<const std::uint8_t>(original, k_prologue.size()),
-                                    k_prologue)) {
+            const auto                 original   = mem::address_of(update);
+            constexpr std::string_view k_prologue = "\x40\x55\x53\x57\x48\x8D\x6C\x24\x80";
+            if (!entry_matches(original, k_prologue)) {
                 logger::get()->warn("NFSRivals VehicleInterpolationHook: light component vtable "
                                     "0x{:X} is not as expected, headlights left at the tick rate",
                                     vtable);
@@ -1183,11 +1182,9 @@ namespace games::nfs::rivals {
             const auto       vtable = mem::insn::read_rel(vtable_ref + 3);
             const AeroUpdate update =
                 mem::start_lifetime_as<const fb::ClientAnimationComponentVtable>(vtable)->Update;
-            const auto     original = mem::address_of(update);
-            constexpr auto k_prologue =
-                std::to_array<std::uint8_t>({0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08});
-            if (!std::ranges::equal(mem::span_at<const std::uint8_t>(original, k_prologue.size()),
-                                    k_prologue)) {
+            const auto                 original   = mem::address_of(update);
+            constexpr std::string_view k_prologue = "\x48\x8B\xC4\x48\x89\x58\x08";
+            if (!entry_matches(original, k_prologue)) {
                 logger::get()->warn("NFSRivals VehicleInterpolationHook: active aero vtable 0x{:X} "
                                     "is not as expected, aero left at the tick rate",
                                     vtable);
